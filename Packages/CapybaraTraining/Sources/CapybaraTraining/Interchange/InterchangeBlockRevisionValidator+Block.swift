@@ -1,0 +1,171 @@
+import Foundation
+
+/// The rules for the block as the revision leaves it, and the preview's old → new (issue #762).
+/// Split from `InterchangeBlockRevisionValidator` for length.
+nonisolated extension InterchangeBlockRevisionValidator.Check {
+    // MARK: The block afterwards
+
+    mutating func checkFinalState(
+        _ block: InterchangeWeekPlanState.Block, weekNames: [String], operations: [InterchangeBlockRevisionOperation],
+        finals: [InterchangeBlockRevisionValidator.FinalDay]
+    ) {
+        var touched = Set(operations.map(\.weekIndex))
+        touched.formUnion(operations.compactMap(\.oldWeekIndex))
+        let dayCalendar = self.calendar
+        let weekDates = Dictionary(grouping: finals, by: \.week)
+            .mapValues { days in days.map { dayCalendar.startOfDay(for: $0.date) } }
+        let dates = { (week: Int) -> [Date] in weekDates[week] ?? [] }
+        for week in block.weeks.count..<weekNames.count where dates(week).isEmpty {
+            error(.emptyWeek, weekNames[week], "The new week has no days.")
+        }
+        // An existing week the revision empties stays in the block as an empty week.
+        for week in touched.sorted() where week < block.weeks.count && dates(week).isEmpty {
+            warning(.emptyWeek, weekNames[week], "No day is left in this week; it stays in the block, empty.")
+        }
+        for week in touched.sorted() {
+            guard let first = dates(week).min(), let last = dates(week).max(),
+                  let span = calendar.dateComponents([.day], from: first, to: last).day,
+                  span > InterchangeHistoryValidator.maxWeekSpanDays else { continue }
+            error(.weekTooLong, weekNames[week], "The week's days span \(span + 1) days; a week holds at most 7.")
+        }
+        // Weeks stay in order: each one's days come after the previous (non-empty) week's.
+        var previous: (week: Int, last: Date)?
+        for week in weekNames.indices {
+            guard let first = dates(week).min(), let last = dates(week).max() else { continue }
+            if let previous, first <= previous.last, touched.contains(week) || touched.contains(previous.week) {
+                error(
+                    .datesNotAscending, weekNames[week],
+                    "The week's days must come after those of \(weekNames[previous.week])."
+                )
+            }
+            previous = (week, last)
+        }
+        checkOtherBlocks(block, weekNames: weekNames, operations: operations)
+        checkSameDayStrength(weekNames: weekNames, operations: operations, finals: finals)
+    }
+
+    /// A day the revision puts on the calendar may not land inside another block.
+    mutating func checkOtherBlocks(
+        _ block: InterchangeWeekPlanState.Block, weekNames: [String], operations: [InterchangeBlockRevisionOperation]
+    ) {
+        let others = library.blockSpans.filter { $0.id != block.id }
+        for operation in operations where operation.kind != .remove && !operation.isRide {
+            let day = calendar.startOfDay(for: operation.newDate)
+            guard let other = others.first(where: {
+                calendar.startOfDay(for: $0.firstDay) <= day && day <= calendar.startOfDay(for: $0.lastDay)
+            }) else { continue }
+            error(
+                .revisionOverlapsBlock, label(weekNames[operation.weekIndex], day),
+                "The day falls inside the block “\(other.name)”."
+            )
+        }
+    }
+
+    mutating func checkSameDayStrength(
+        weekNames: [String], operations: [InterchangeBlockRevisionOperation],
+        finals: [InterchangeBlockRevisionValidator.FinalDay]
+    ) {
+        let strength = finals.filter { !$0.isRide && $0.status != .skipped }
+            .map { calendar.startOfDay(for: $0.date) }
+        let counts = Dictionary(grouping: strength, by: { $0 }).mapValues(\.count)
+        var warned: Set<Date> = []
+        for operation in operations where operation.kind != .remove && !operation.isRide {
+            let day = calendar.startOfDay(for: operation.newDate)
+            guard (counts[day] ?? 0) > 1, warned.insert(day).inserted else { continue }
+            warning(
+                .weekSameDayStrength, label(weekNames[operation.weekIndex], day),
+                "Two strength sessions land on this day."
+            )
+        }
+    }
+
+    /// Every planned main lift (or a variation's base) needs a 1RM the block or Settings holds;
+    /// a revision can't add one.
+    mutating func checkOneRepMaxes(_ block: InterchangeWeekPlanState.Block) {
+        for (lift, name) in content.plannedLifts {
+            if case .existing(let id) = lift,
+               block.pinnedOneRepMaxIDs.contains(id) || library.oneRepMaxExerciseIDs.contains(id) {
+                continue
+            }
+            error(
+                .missingOneRepMax, "days",
+                "\(name) has no 1RM in the block or in Settings, and a revision can't set one, so no weights "
+                    + "can be suggested. Plan it in a new block with a start 1RM, or set its 1RM on the phone."
+            )
+        }
+    }
+
+    // MARK: Preview
+
+    /// Old → new per week and day; nil unless every touched existing day carries its content.
+    func diff(
+        _ block: InterchangeWeekPlanState.Block, weekNames: [String], operations: [InterchangeBlockRevisionOperation]
+    ) -> InterchangeBlockDiff? {
+        let days = Dictionary(
+            block.weeks.flatMap(\.days).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let newByKey = Dictionary(
+            (plan.newExercises ?? []).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        var changes: [Int: [InterchangeBlockDiff.DayChange]] = [:]
+        for operation in operations {
+            let old = operation.dayId.flatMap { days[$0]?.content }
+            if operation.dayId != nil, old == nil { return nil }
+            let change: InterchangeBlockDiff.DayChange
+            switch operation.kind {
+            case .remove:
+                guard let old else { return nil }
+                change = InterchangeBlockDiff.removed(old)
+            case .add:
+                change = InterchangeBlockDiff.added(newLine(
+                    operation, old: nil, newByKey: newByKey,
+                    weekPercent: weekPercent(operation.weekIndex, block: block)
+                ))
+            case .change:
+                guard let old else { return nil }
+                let new = newLine(
+                    operation, old: old, newByKey: newByKey,
+                    weekPercent: weekPercent(operation.weekIndex, block: block)
+                )
+                var compared = InterchangeBlockDiff.compared(old: old, new: new)
+                if operation.movesDate || operation.changesWeek {
+                    compared.change = .changed
+                    if operation.movesDate { compared.oldDate = old.date }
+                }
+                change = compared
+            }
+            changes[operation.weekIndex, default: []].append(change)
+        }
+        let weeks = changes.keys.sorted().map { index in
+            InterchangeBlockDiff.WeekChange(
+                name: weekNames[index], oldName: nil, change: index >= block.weeks.count ? .added : .changed,
+                days: changes[index] ?? []
+            )
+        }
+        return InterchangeBlockDiff(weeks: weeks)
+    }
+
+    /// The day as the revision leaves it, in the preview's terms.
+    func newLine(
+        _ operation: InterchangeBlockRevisionOperation, old: InterchangePlanSummary.DayLine?,
+        newByKey: [String: InterchangePlan.NewExercise], weekPercent: Int?
+    ) -> InterchangePlanSummary.DayLine {
+        var line = old
+            ?? InterchangePlanSummary.DayLine(date: operation.newDate, note: "", exercises: [], ride: nil)
+        line.date = operation.newDate
+        if let note = operation.newNote { line.note = note }
+        switch operation.content {
+        case .exercises(let slots):
+            line.exercises = slots.map { InterchangePlanSummary.line($0, library: library, newByKey: newByKey) }
+            line.ride = nil
+        case .ride(let session):
+            line.exercises = []
+            line.ride = InterchangePlanSummary.rideLine(
+                session, library: library, planTemplates: plan.rideTemplates ?? [], weekPercent: weekPercent ?? 0
+            )
+        case nil:
+            break
+        }
+        return line
+    }
+}

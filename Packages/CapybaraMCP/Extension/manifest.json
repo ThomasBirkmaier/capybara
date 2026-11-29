@@ -1,0 +1,59 @@
+{
+  "manifest_version": "0.3",
+  "name": "capybara",
+  "display_name": "Capybara Training",
+  "version": "1.28.0",
+  "description": "Reads the training export of the Capybara iOS app from your iCloud folder and saves plans for the app to import. Local only.",
+  "long_description": "Capybara writes its training data (capybara.export v2) into a folder you chose on the iPhone, usually iCloud Drive › Capybara-Claude. This extension lets Claude ask that data targeted questions (exercise history, weekly e1RM and volume, block review) and check a plan with the app's own import rules before saving it as a .capyplan file in the folder's Plans/. Coached athletes have their own subfolders (Athletes/<name>/); every tool can work with one of them. It also keeps a small coach notebook per athlete (Coach/coach-notes.json: complaints, work week, agreements, decisions), which the app shows as Coach notes. It reads only that folder, writes only new .capyplan files into Plans/ and that notebook, and never connects to the internet.",
+  "author": {
+    "name": "Thomas Birkmaier"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ThomasBirkmaier/capybara"
+  },
+  "license": "MIT",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/capybara-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/capybara-mcp",
+      "args": ["--folder", "${user_config.exchange_folder}"],
+      "env": {}
+    }
+  },
+  "user_config": {
+    "exchange_folder": {
+      "type": "directory",
+      "title": "Claude exchange folder",
+      "description": "The folder chosen in Capybara under Settings › Claude exchange (usually iCloud Drive › Capybara-Claude).",
+      "required": true,
+      "default": "${HOME}/Library/Mobile Documents/com~apple~CloudDocs/Capybara-Claude"
+    }
+  },
+  "tools": [
+    { "name": "planning_guide", "description": "The current planning and coaching guide, packed with this extension: the core first, one topic per task." },
+    { "name": "format_doc", "description": "The file formats the guide refers to (plan-v1 by section, export-v2, export-v1)." },
+    { "name": "export_status", "description": "How fresh the export is and what happened to the plans in the folder." },
+    { "name": "list_athletes", "description": "The own profile and the coached athletes, each with their own folder." },
+    { "name": "profile", "description": "Power profile, current 1RMs, running 1RM estimates, open blocks with training days, typical session length, recent ride bests." },
+    { "name": "focus", "description": "The athlete's focus per main lift and the bike, and where they stand against it." },
+    { "name": "week_details", "description": "One week of a block with block, week and day ids and checksums, for week plans and weekly sheets." },
+    { "name": "ride_templates", "description": "The interval library for ride days." },
+    { "name": "coach_notes", "description": "The coach notebook: complaints, work week, agreements, decisions and preferences." },
+    { "name": "update_coach_notes", "description": "Changes single entries of the coach notebook and saves it, checked against its limits." },
+    { "name": "list_exercises", "description": "The exercise library with current 1RMs, filtered by name, category or kind." },
+    { "name": "exercise_history", "description": "One exercise over a date range: planned and logged sets, e1RM per set." },
+    { "name": "weekly_series", "description": "Weekly e1RM, hard sets, RPE per main lift and ride weeks, as in the app's Statistics." },
+    { "name": "training_load", "description": "Weekly training load of strength and bike with fitness, fatigue and form, and blocks compared." },
+    { "name": "list_activities", "description": "Imported activities (Strava, bike computer) with their figures and totals per sport." },
+    { "name": "list_blocks", "description": "Every block with status, dates and progress." },
+    { "name": "block_review", "description": "Plan against what was done for one block." },
+    { "name": "validate_plan", "description": "Checks a capybara.plan with the app's import rules." },
+    { "name": "patch_plan", "description": "Changes a checked plan draft at a few places (JSON Pointer) and checks it again." },
+    { "name": "save_plan", "description": "Saves a valid capybara.plan as .capyplan into Plans/ of the exchange folder." }
+  ],
+  "compatibility": {
+    "platforms": ["darwin"]
+  }
+}

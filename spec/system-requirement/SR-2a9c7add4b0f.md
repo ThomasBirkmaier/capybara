@@ -1,0 +1,25 @@
+---
+id: 66227d60-1617-42d8-b6b7-2a9c7add4b0f
+type: system-requirement
+status: draft
+title: Add, swap and copy rides in a block
+requirement-type: functional
+acceptance-criteria:
+  - key: q055
+    text: Given a week, when its dates are worked out, then they run seven days from its first day, and weeks between two weeks are whole and at least one.
+  - key: tft6
+    text: Given a library ride, when it is added on a strength day's date, then a ride day follows that strength day; swapping changes the ride and drops only the day's own percentage; removing deletes it.
+  - key: b55r
+    text: Given a started or ridden ride, when it is to be swapped or removed, then that is not allowed.
+  - key: kmj6
+    text: Given a week percentage, when it is set, then it is limited to a range, 0 means none, it adds to a day's own percentage, and the preview's watts follow it.
+  - key: s1mm
+    text: Given a week's rides, when they are copied one or two weeks on, then they keep their weekday, skip dates already taken and rides already planned, and a library ride keeps its library reference.
+packages:
+  - { id: d2fa0dc1-1c81-4c50-90ba-ce0e9bdab847, version: n2:579a061a26fb802c, title: Planning rides }
+verification-method: test
+derives-from:
+  - { id: 403de636-cc0d-4f35-87a6-222f5e208d38, version: n2:01cdbe8cacbc54e1, title: Plan rides next to strength training }
+---
+
+The app SHALL let the athlete add a ride from the library to a week, swap or remove a planned ride, scale a week's rides by a percentage, and copy a week's rides to a later week.

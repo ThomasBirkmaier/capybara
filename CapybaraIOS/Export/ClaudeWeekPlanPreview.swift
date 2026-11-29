@@ -1,0 +1,124 @@
+import SwiftUI
+import CapybaraTraining
+
+/// The preview of a week plan from Claude (issue #518), inside `ClaudePlanImportSheet`: the block
+/// and week, Claude's reasoning, the warnings, the adjusted 1RM factors (issue #603), and one row
+/// per named day with its date and note before and after. "Apply" (the sheet's toolbar) writes
+/// exactly these changes.
+struct ClaudeWeekPlanPreview: View {
+    let plan: InterchangeValidatedWeekPlan
+    /// Set when "Apply" found the data changed since the preview.
+    let importError: String?
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: CapyTheme.space4) {
+                Text(verbatim: plan.blockName.isEmpty ? String(localized: "Unnamed block") : plan.blockName)
+                    .font(.capyCardHeading)
+                Text(verbatim: plan.weekName)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if let createdBy = plan.plan.createdBy, !createdBy.isEmpty {
+                    Text("Planned by \(createdBy)")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .capyListRow()
+        } footer: {
+            if plan.factorChanges.isEmpty {
+                Text("Only these days change: their date and note. Nothing is added or deleted.")
+            } else if plan.changes.isEmpty {
+                Text("Only the factors below change. Nothing is added or deleted.")
+            } else {
+                Text("Only these days (date and note) and the factors below change. Nothing is added or deleted.")
+            }
+        }
+        if let importError {
+            Section {
+                issueLabel(importError, isError: true)
+                    .capyListRow()
+            }
+        }
+        if !plan.warnings.isEmpty {
+            Section("Warnings") {
+                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
+                    issueLabel(warning.line, isError: false)
+                        .capyListRow()
+                }
+            }
+        }
+        if let note = plan.plan.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            Section("Claude's note") {
+                Text(verbatim: note)
+                    .font(.callout)
+                    .capyListRow()
+            }
+        }
+        ClaudeFactorChangesSection(changes: plan.factorChanges)
+        if !plan.changes.isEmpty {
+            Section("Days") {
+                ForEach(plan.changes, id: \.dayId) { change in
+                    changeRow(change)
+                        .capyListRow()
+                }
+            }
+        }
+    }
+
+    private func changeRow(_ change: InterchangeValidatedWeekPlan.Change) -> some View {
+        HStack(alignment: .top, spacing: CapyTheme.space12) {
+            CapyIconBadge(systemImage: change.isCycling ? "bicycle" : "dumbbell.fill")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: sessionName(change))
+                    .font(.capyCardHeading)
+                if change.movesDate {
+                    Text(verbatim: "\(dayText(change.oldDate)) → \(dayText(change.newDate))")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accent)
+                } else {
+                    Text("Stays on \(dayText(change.oldDate))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let newNote = change.newNote {
+                    if newNote.isEmpty {
+                        Text("Note removed")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Note: \(newNote)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if !change.oldNote.isEmpty {
+                    Text("Note: \(change.oldNote)")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sessionName(_ change: InterchangeValidatedWeekPlan.Change) -> String {
+        guard change.isCycling else { return String(localized: "Strength") }
+        guard let name = change.rideName, !name.isEmpty else { return String(localized: "Ride") }
+        return name
+    }
+
+    private func dayText(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    private func issueLabel(_ text: String, isError: Bool) -> some View {
+        Label {
+            Text(verbatim: text)
+                .font(.footnote)
+        } icon: {
+            Image(systemName: isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(isError ? Color.red : CapyTheme.cautionText)
+        }
+    }
+}

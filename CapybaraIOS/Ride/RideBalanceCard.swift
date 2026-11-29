@@ -1,0 +1,281 @@
+import SwiftUI
+import CapybaraTraining
+
+/// The left/right balance after a ride (issue #495, mockup "11 · Left/right after the ride"):
+/// the whole ride's split with a "balanced" chip and a split bar, the left share as 10-second
+/// means around the 50 % line with the balanced band and the intervals behind it, and one
+/// sentence. Shown by `RiddenRidePage` only when the pedals recorded a balance, and (issue #593)
+/// on an imported ride's page when its file had one.
+struct RideBalanceCard: View {
+    let left: Double
+    /// The left share as 10-second means.
+    let trace: [Double?]
+    /// The planned segments behind the chart; none for an imported ride.
+    var blocks: [RideAnalysis.Block] = []
+    /// The sentence under the chart.
+    var sentence: String?
+
+    init(left: Double, trace: [Double?], blocks: [RideAnalysis.Block] = [], sentence: String?) {
+        self.left = left
+        self.trace = trace
+        self.blocks = blocks
+        self.sentence = sentence
+    }
+
+    /// A ride in Capybara, with its intervals.
+    init(summary: RideAnalysis.Summary, left: Double) {
+        self.init(
+            left: left, trace: summary.balanceTrace, blocks: summary.blocks,
+            sentence: summary.balanceNote.map { note in
+                RideBalanceText.sentence(note, intervals: summary.intervals, hasIntervals: summary.hasIntervals)
+            }
+        )
+    }
+
+    var body: some View {
+        CapyCard(style: .classic) {
+            VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Left / Right")
+                        .capyOverline()
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("Pedals · while pedaling only")
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                }
+                headline
+                RideBalanceSplitBar(left: left)
+                RideBalanceChart(trace: trace, blocks: blocks)
+                if let sentence {
+                    Text(sentence)
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private var headline: some View {
+        HStack(alignment: .center, spacing: CapyTheme.space12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Whole ride")
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+                Text(verbatim: RideBalanceText.split(left))
+                    .font(.capyNumL)
+            }
+            Spacer()
+            Text(RideBalanceText.verdict(left))
+                .font(.capyLabel)
+                .foregroundStyle(tint)
+                .padding(.horizontal, CapyTheme.space12)
+                .padding(.vertical, CapyTheme.space4)
+                .background(
+                    RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
+                        .fill(tint.opacity(0.16))
+                )
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Green when balanced, yellow otherwise.
+    private var tint: Color {
+        RideBalance.isBalanced(left) ? CapyTheme.success : RideZoneStyle.color(4)
+    }
+}
+
+// MARK: - Wording
+
+enum RideBalanceText {
+    /// "49 / 51" — left first, whole percent, adding up to 100.
+    static func split(_ left: Double) -> String {
+        let rounded = Int(left.rounded())
+        return "\(rounded) / \(100 - rounded)"
+    }
+
+    static func verdict(_ left: Double) -> String {
+        if RideBalance.isBalanced(left) { return String(localized: "balanced") }
+        return left > 50 ? String(localized: "more left") : String(localized: "more right")
+    }
+
+    /// The sentence under the chart; an interval is named as in the "Per interval" card.
+    static func sentence(_ note: RideBalance.Note, intervals: [RideAnalysis.Interval], hasIntervals: Bool) -> String {
+        switch note {
+        case .even:
+            return hasIntervals
+                ? String(localized: "Almost evenly split, in every interval too.")
+                : String(localized: "Almost evenly split over the whole ride.")
+        case let .evenExcept(number, left):
+            let shares = split(left)
+            let name = intervals.indices.contains(number - 1) ? intervals[number - 1].name : ""
+            let interval = name.isEmpty ? String(localized: "interval \(number)") : "“\(name)”"
+            return left > 50
+                ? String(localized: "Almost evenly split. In \(interval) the left leg did a bit more (\(shares)).")
+                : String(localized: "Almost evenly split. In \(interval) the right leg did a bit more (\(shares)).")
+        case let .uneven(left):
+            return left > 50
+                ? String(localized: "The left leg did a bit more over the ride. A few percent either way is common.")
+                : String(localized: "The right leg did a bit more over the ride. A few percent either way is common.")
+        }
+    }
+}
+
+// MARK: - Split bar
+
+/// One capsule split at the left share: left in the accent colour, right quieter.
+struct RideBalanceSplitBar: View {
+    let left: Double
+
+    var body: some View {
+        HStack(spacing: CapyTheme.space8) {
+            Text(verbatim: "L")
+            GeometryReader { proxy in
+                HStack(spacing: 2) {
+                    Rectangle()
+                        .fill(CapyTheme.accent)
+                        .frame(width: max(0, proxy.size.width * CGFloat(min(max(left, 0), 100) / 100) - 1))
+                    Rectangle()
+                        .fill(CapyTheme.accent.opacity(0.35))
+                }
+            }
+            .frame(height: 8)
+            .clipShape(Capsule())
+            Text(verbatim: "R")
+        }
+        .font(.capyOverline)
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Chart
+
+/// The left share as 10-second means around the dashed 50 % line: up is more left, down more
+/// right. The balanced band (48–52 %) is green, the intervals sit behind as soft stripes. The
+/// scale spans at least ±5 % so a calm ride stays calm. The line draws in once (not with Reduce
+/// Motion).
+struct RideBalanceChart: View {
+    let trace: [Double?]
+    var blocks: [RideAnalysis.Block] = []
+    var height: CGFloat = 90
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: CGFloat = 0
+
+    private var totalSeconds: Int {
+        max(blocks.map(\.end).max() ?? 0, trace.count * 10, 1)
+    }
+
+    /// Half the visible range around 50 %, in percent.
+    private var halfRange: Double {
+        let deviation = trace.compactMap { $0 }.map { abs($0 - 50) }.max() ?? 0
+        return min(50, max(5, deviation.rounded(.up) + 1))
+    }
+
+    var body: some View {
+        VStack(spacing: CapyTheme.space4) {
+            ZStack {
+                Canvas { context, size in
+                    drawBackground(context, size)
+                    drawLine(context, size)
+                }
+                .mask(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Rectangle().frame(width: proxy.size.width * (reduceMotion ? 1 : progress))
+                    }
+                }
+                labels
+            }
+            .frame(height: height)
+            axis
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Left share of the power over the ride"))
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 1.4)) { progress = 1 }
+        }
+    }
+
+    private func x(_ second: Int, _ width: CGFloat) -> CGFloat {
+        CGFloat(second) / CGFloat(totalSeconds) * width
+    }
+
+    private func y(_ left: Double, _ height: CGFloat) -> CGFloat {
+        let half = halfRange
+        return height * CGFloat((50 + half - left) / (2 * half))
+    }
+
+    private func drawBackground(_ context: GraphicsContext, _ size: CGSize) {
+        for block in blocks where block.isInterval {
+            let rect = CGRect(
+                x: x(block.start, size.width), y: 0,
+                width: max(1, x(block.end, size.width) - x(block.start, size.width)), height: size.height
+            )
+            context.fill(Path(rect), with: .color(RideZoneStyle.color(4).opacity(0.07)))
+        }
+        let band = RideBalance.balancedRange
+        let top = y(band.upperBound, size.height)
+        let bottom = y(band.lowerBound, size.height)
+        context.fill(
+            Path(CGRect(x: 0, y: top, width: size.width, height: bottom - top)),
+            with: .color(CapyTheme.success.opacity(0.12))
+        )
+        var middle = Path()
+        middle.move(to: CGPoint(x: 0, y: y(50, size.height)))
+        middle.addLine(to: CGPoint(x: size.width, y: y(50, size.height)))
+        context.stroke(
+            middle, with: .color(.secondary.opacity(0.6)), style: StrokeStyle(lineWidth: 0.5, dash: [3, 3])
+        )
+    }
+
+    private func drawLine(_ context: GraphicsContext, _ size: CGSize) {
+        var path = Path()
+        var isDrawing = false
+        for (index, value) in trace.enumerated() {
+            guard let value else {
+                isDrawing = false
+                continue
+            }
+            let point = CGPoint(x: x(index * 10 + 5, size.width), y: y(value, size.height))
+            if isDrawing { path.addLine(to: point) } else { path.move(to: point) }
+            isDrawing = true
+        }
+        context.stroke(
+            path, with: .color(RideZoneStyle.corridorLine), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)
+        )
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading) {
+            Text("more left")
+            Spacer()
+            HStack {
+                Spacer()
+                Text(verbatim: "50 %")
+            }
+            Spacer()
+            Text("more right")
+        }
+        .font(.capyOverline)
+        .foregroundStyle(.secondary)
+        .allowsHitTesting(false)
+    }
+
+    /// Time marks at 0, a third, two thirds and the end, as on the trace.
+    private var axis: some View {
+        let total = totalSeconds
+        let marks = [0, total / 3, 2 * total / 3, total]
+        let label: (Int) -> String = total < 600 ? { RideFormat.clock($0) } : { "\($0 / 60)′" }
+        return HStack {
+            ForEach(Array(marks.enumerated()), id: \.offset) { index, mark in
+                if index > 0 { Spacer(minLength: 0) }
+                Text(verbatim: label(mark))
+            }
+        }
+        .font(.capyOverline)
+        .foregroundStyle(.secondary)
+    }
+}

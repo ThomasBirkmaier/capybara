@@ -1,0 +1,89 @@
+import SwiftUI
+import CapybaraTraining
+
+/// One session on the Today tab (issue #512): a kind badge, the title (ride name or "Strength")
+/// over "Block · Week", the read-only plan and one start button. Today's first session carries
+/// the screen's one gradient button; every other start (a second session today, "Train now
+/// anyway" on the next one) uses the quiet tinted pill. The first session of a block that hasn't
+/// started yet shows without a button (issue #613).
+struct TodaySessionCard: View {
+    let day: TrainingDay
+    let lines: [TodaySessionPreview.ExerciseLine]
+    /// "Go", "Train now anyway" … `nil` (with `onStart`) shows the card without a start button.
+    var actionTitle: LocalizedStringKey?
+    var isPrimary = true
+    /// Shown above the title when the session isn't today ("Next · Thu, 26 Nov").
+    var eyebrow: String?
+    var onStart: (() -> Void)?
+
+    var body: some View {
+        CapyCard {
+            VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                if let eyebrow {
+                    Text(verbatim: eyebrow)
+                        .capyOverline()
+                        .foregroundStyle(.secondary)
+                }
+                TodaySessionHeader(day: day)
+                TodayPlanContent(day: day, lines: lines, segmentLimit: 5)
+                startButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var startButton: some View {
+        let symbol = day.isCycling ? "bicycle" : "play.fill"
+        if let actionTitle, let onStart {
+            pillButton(actionTitle, symbol: symbol, action: onStart)
+        }
+    }
+
+    @ViewBuilder
+    private func pillButton(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        if isPrimary {
+            GradientPillButton(title: title, systemImage: symbol, expands: true, action: action)
+        } else {
+            TintedPillButton(title: title, systemImage: symbol, action: action)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Kind badge, title and "Block · Week" of a day, shared by the card and the preview sheet.
+struct TodaySessionHeader: View {
+    let day: TrainingDay
+
+    private var tint: Color { day.isCycling ? CapyTheme.accent : CapyTheme.accentAlt }
+
+    private var title: String {
+        if day.isCycling {
+            return day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
+        }
+        return String(localized: "Strength")
+    }
+
+    private var subtitle: String {
+        let block = day.cycle?.block?.name ?? ""
+        let week = day.cycle?.name ?? ""
+        return [block, week].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: CapyTheme.space12) {
+            CapyIconBadge(systemImage: day.isCycling ? "bicycle" : "dumbbell.fill", tint: tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.capySectionTitle)
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

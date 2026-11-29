@@ -1,0 +1,12 @@
+reqseq-workspace: 1
+name: Capybara
+repositories:
+  - name: capybara-ios
+    url: ""
+    main: true
+metamodel:
+  repository: capybara-ios
+  path: metamodel
+evidence:
+  - repository: capybara-ios
+    path: evidence

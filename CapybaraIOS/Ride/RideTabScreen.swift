@@ -1,0 +1,330 @@
+import SwiftUI
+import SwiftData
+import CapybaraTraining
+
+/// The Ride tab (issue #464, mockup "1 · Bike tab"), top to bottom: the title (the tab header
+/// shared with Today, issue #572; the power profile lives in Settings), the paired devices with
+/// "Devices ›", "Ride free", the first three library rides with search, category chips and the
+/// sort button, and "All ›", and the latest rides with "All ›" to the list of every ride (#483;
+/// History shows blocks only).
+///
+/// "Ride free" and "Start" on a library ride create a cycling day for today (`RideTabStart`:
+/// in the running block, else in the "Free rides" container) and open its live route on this
+/// tab's path, ready to start (issue #485). A minimized other session is only ended after the
+/// same take-over prompt the plan's rides use.
+struct RideTabScreen: View {
+    @Environment(AppRouter.self) private var router
+    @Environment(SensorHub.self) private var sensors
+    @Environment(\.modelContext) private var modelContext
+    @Query private var profiles: [AthleteProfile]
+    @Query private var days: [TrainingDay]
+    @Query private var activities: [ExternalActivity]
+    @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
+
+    /// The day whose session holds the stopwatch, for the take-over prompt.
+    private var stopwatchHolder: TrainingDay? {
+        let holderID = ActiveWorkoutState.decode(workoutStateRaw)?.dayId
+        return days.first { $0.id == holderID }
+    }
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// A start waiting for the take-over prompt.
+    @State private var pendingStart: PendingStart?
+    /// Whether this screen keeps the paired devices connected (issue #485) — while it is on
+    /// screen and the app is in the foreground.
+    @State private var holdsLinks = false
+    @State private var isVisible = false
+    /// DEBUG `-openImportedRide` fires once per launch, not on every return to the tab.
+    @State private var didOpenImportedRide = false
+
+    private struct PendingStart: Identifiable {
+        let id = UUID()
+        let template: RideTemplate?
+        let scaling: DailyScaling
+    }
+
+    private var profile: AthleteProfile? { profiles.ownProfile }
+
+    private var templates: [RideTemplate] {
+        RideLibrary.templates + (profile?.customRideTemplates ?? [])
+    }
+
+    /// The latest rides of the own profile, trained or imported (issue #592), newest first.
+    private var recentRides: [RideEntry] {
+        Array(RideEntry.rides(days: days, activities: activities, profileID: profile?.id).prefix(3))
+    }
+
+    /// The stopwatch of a ride that isn't on screen, for the bar that leads back to it.
+    private var ridePeek: ActiveWorkoutState? {
+        guard router.workoutRoute == nil, let state = ActiveWorkoutState.decode(workoutStateRaw),
+              days.contains(where: { $0.id == state.dayId && $0.isCycling && $0.status == .planned })
+        else { return nil }
+        return state
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
+                CapyTabHeader(title: "Ride")
+                deviceRow
+                freeRideButton
+                librarySection
+                recentSection
+            }
+            .padding(.top, CapyTheme.space12)
+            // Issue #572: the same side margin as Today, Plan and Progress, so the headers line up.
+            .padding(.horizontal, CapyTheme.screenMargin)
+            .padding(.bottom, CapyTheme.sectionGap)
+        }
+        .background(CapyTheme.background)
+        .background(alignment: .top) { CapyTheme.backgroundWash.ignoresSafeArea() }
+        // Issue #484: a ride left running (also across a relaunch) has a way back from here too.
+        .safeAreaInset(edge: .bottom) {
+            if let ridePeek {
+                SessionPeekBar(state: ridePeek) {
+                    router.openWorkout(dayID: ridePeek.dayId)
+                }
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.bottom, CapyTheme.space8)
+            }
+        }
+        // Issue #572: Today's header, no bar on the tab root; the power profile sits in Settings.
+        .navigationTitle("Ride")
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        .navigationDestination(for: RideRoute.self) { route in
+            destination(route)
+        }
+        .alert(
+            "Start this session anyway?",
+            isPresented: Binding(get: { pendingStart != nil }, set: { if !$0 { pendingStart = nil } }),
+            presenting: pendingStart
+        ) { pending in
+            Button(String(localized: "Start — end the other session's timer"), role: .destructive) {
+                // Nothing is taken from the other session unless the new ride can open.
+                guard canStart else { return }
+                // Review R-11: a ride that held the stopwatch goes back to planned, its file and
+                // its timeline go (#677). A strength day that held it keeps its time on the day.
+                SessionCoordinator(recordings: sensors, context: modelContext).displaceForNewRide(now: Date())
+                start(pending.template, scaling: pending.scaling)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: { _ in
+            RideTakeOver.message(holder: stopwatchHolder)
+        }
+        // Issue #485: the paired devices connect here already, so the row shows them green
+        // before a ride starts.
+        .onAppear {
+            isVisible = true
+            setLinkHold(scenePhase == .active)
+            openImportedRideIfRequested()
+        }
+        .onDisappear {
+            isVisible = false
+            setLinkHold(false)
+        }
+        .onChange(of: scenePhase) { _, phase in setLinkHold(isVisible && phase == .active) }
+        // A ride that was opened but never got going (or was thrown away) doesn't stay behind.
+        .task {
+            guard (try? await Task.sleep(for: .seconds(1))) != nil, router.workoutRoute == nil else { return }
+            RideTabStart.removeAbandoned(
+                days, stopwatchDayID: ActiveWorkoutState.decode(workoutStateRaw)?.dayId, context: modelContext
+            )
+        }
+    }
+
+    /// DEBUG `-openImportedRide` (with `-seedDemoData`): the newest imported ride's page, once.
+    private func openImportedRideIfRequested() {
+        #if DEBUG
+        guard !didOpenImportedRide, CommandLine.arguments.contains("-openImportedRide"),
+              router.ridePath.isEmpty,
+              let newest = activities.filter(\.sport.isCycling).max(by: { $0.startDate < $1.startDate })
+        else { return }
+        didOpenImportedRide = true
+        router.ridePath.append(.activity(newest.id))
+        #endif
+    }
+
+    /// Holds or lets go of the devices, once per change.
+    private func setLinkHold(_ hold: Bool) {
+        guard hold != holdsLinks else { return }
+        holdsLinks = hold
+        if hold {
+            sensors.holdLinks()
+        } else {
+            sensors.releaseLinks()
+        }
+    }
+
+    // MARK: - Destinations
+
+    @ViewBuilder
+    private func destination(_ route: RideRoute) -> some View {
+        switch route {
+        case .workout(let workout):
+            SessionDestination(dayID: workout.dayID, readOnly: workout.readOnly)
+        case .library:
+            RideLibraryScreen()
+        case .template(let id):
+            if let template = RideLibrary.template(id: id, custom: profile?.customRideTemplates ?? []) {
+                RideTemplateDetailScreen(
+                    template: template,
+                    onStart: { scaling in requestStart(template, scaling: scaling) },
+                    historyKey: RideHistory.key(templateId: template.id, name: template.name, segmentSeconds: [])
+                )
+            } else {
+                ContentUnavailableView("Ride not found", systemImage: "bicycle")
+            }
+        case .history(let key):
+            RideHistoryScreen(key: key)
+        case .allRides:
+            AllRidesScreen()
+        case .devices:
+            DevicesSettingsScreen()
+        case .activity(let id):
+            ImportedActivityScreen(activityID: id, opensRides: true)
+        }
+    }
+
+    // MARK: - Devices
+
+    private var deviceRow: some View {
+        CapyAdaptiveStack(spacing: CapyTheme.space8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: CapyTheme.space8) {
+                    let roles = PairedSensors.Role.allCases.filter { sensors.paired[$0] != nil }
+                    if roles.isEmpty {
+                        Text("No devices paired")
+                            .font(.capyCaption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(roles, id: \.self) { role in
+                        deviceChip(role)
+                    }
+                }
+            }
+            NavigationLink(value: RideRoute.devices) {
+                HStack(spacing: 2) {
+                    Text("Devices")
+                    Image(systemName: "chevron.right")
+                }
+                .font(.capyCaption.weight(.semibold))
+                .foregroundStyle(CapyTheme.accent)
+            }
+        }
+        .padding(.top, CapyTheme.space8)
+    }
+
+    private func deviceChip(_ role: PairedSensors.Role) -> some View {
+        let isConnected = sensors.links[role] == .connected
+        return Label {
+            let status = switch sensors.links[role] {
+            case .connected: String(localized: "connected")
+            case .connecting: String(localized: "connecting")
+            case nil: String(localized: "paired")
+            }
+            Text(verbatim: "\(role.title) · \(status)")
+        } icon: {
+            Image(systemName: isConnected ? "circle.fill" : "circle.dashed")
+                .foregroundStyle(isConnected ? CapyTheme.success : .secondary)
+        }
+        .font(.capyCaption)
+        .lineLimit(1)
+        .padding(.horizontal, CapyTheme.space8)
+        .padding(.vertical, CapyTheme.space4)
+        .background(Capsule().fill(CapyTheme.surfaceRaised))
+    }
+
+    // MARK: - Free ride
+
+    private var freeRideButton: some View {
+        Button {
+            requestStart(nil)
+        } label: {
+            HStack(spacing: CapyTheme.space12) {
+                Image(systemName: "bicycle")
+                    .font(.system(size: 22, weight: .semibold))
+                    .frame(width: 48, height: 48)
+                    .background(Circle().fill(.white.opacity(0.18)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ride free")
+                        .font(.capyCardTitle)
+                    Text("No plan, no fixed end · set ERG watts or resistance as you go")
+                        .font(.capyCaption)
+                        .opacity(0.85)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "play.fill")
+            }
+            .foregroundStyle(.white)
+            .padding(CapyTheme.cardPadding)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(CapyTheme.gradient))
+        }
+        .buttonStyle(.plain)
+        .disabled(profile == nil)
+    }
+
+    // MARK: - Library
+
+    private var librarySection: some View {
+        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+            sectionHeader(String(localized: "Library"), link: String(localized: "All")) {
+                router.ridePath.append(.library)
+            }
+            RideLibraryList(limit: 3) { template in
+                NavigationLink(value: RideRoute.template(template.id)) {
+                    RideLibraryRow(template: template, showsChevron: true)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - Recent rides
+
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+            sectionHeader(String(localized: "Recent rides"), link: String(localized: "All")) {
+                router.ridePath.append(.allRides)
+            }
+            if recentRides.isEmpty {
+                Text("Your rides appear here.")
+                    .font(.capyBody)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(recentRides) { ride in
+                RideEntryRow(entry: ride)
+            }
+        }
+    }
+
+    private func sectionHeader(_ title: String, link: String, action: @escaping () -> Void) -> some View {
+        CapySectionHeader(title: title, link: link, action: action)
+    }
+
+    // MARK: - Starting
+
+    /// Asks first when another session holds the stopwatch, else starts.
+    private func requestStart(_ template: RideTemplate?, scaling: DailyScaling = DailyScaling()) {
+        if ActiveWorkoutState.decode(workoutStateRaw) != nil {
+            pendingStart = PendingStart(template: template, scaling: scaling)
+        } else {
+            start(template, scaling: scaling)
+        }
+    }
+
+    /// A new ride needs the athlete's profile and a free live route.
+    private var canStart: Bool { profile != nil && router.workoutRoute == nil }
+
+    /// Creates today's ride and opens its live route as the tab's only level.
+    private func start(_ template: RideTemplate?, scaling: DailyScaling) {
+        guard canStart, let profile else { return }
+        let day = RideTabStart.makeRide(
+            template: template, scaling: scaling, freeRideName: String(localized: "Free ride"),
+            profile: profile, context: modelContext
+        )
+        router.ridePath = []
+        router.openWorkout(dayID: day.id)
+    }
+}

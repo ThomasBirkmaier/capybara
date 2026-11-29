@@ -1,0 +1,137 @@
+import SwiftUI
+
+/// One wheel of the set-logging sheet (live review K-1). Replaces `Picker(.wheel)`, which writes
+/// its selection only once the wheel has come to rest: a "Save set" tapped while it still spun
+/// logged the value from before the spin, without any sign. This wheel writes the row under the
+/// center line while it scrolls, and reports through `isMoving` until it has settled, so the
+/// sheet keeps Save disabled meanwhile.
+///
+/// Plain `.viewAligned` snapping on a lazy stack; no custom scroll target behavior (CLAUDE.md,
+/// #231/#253). Rows are frozen when the wheel appears, so a list that depends on the current
+/// value (an off-grid weight, RPE's "—" row) can't shift under the finger mid-scroll; it is
+/// rebuilt only when the selection is set from outside to a value the rows don't have ("Type").
+///
+/// Only a scroll by the athlete writes the selection: layout passes while the wheel is idle never
+/// do, so opening the sheet can't change a staged value. A row the binding refuses (RPE "—") or
+/// a settle off the selection scrolls back to the staged value.
+struct SnapWheel<Value: Hashable>: View {
+    let values: [Value]
+    let label: (Value) -> String
+    let accessibilityName: String
+    @Binding var selection: Value
+    @Binding var isMoving: Bool
+
+    static var rowHeight: CGFloat { 38 }
+
+    @State private var rows: [Value]
+    @State private var position: Value?
+    @State private var phase: ScrollPhase = .idle
+
+    init(
+        values: [Value], selection: Binding<Value>, isMoving: Binding<Bool>,
+        accessibilityName: String, label: @escaping (Value) -> String
+    ) {
+        self.values = values
+        self.label = label
+        self.accessibilityName = accessibilityName
+        _selection = selection
+        _isMoving = isMoving
+        _rows = State(initialValue: values)
+        _position = State(initialValue: selection.wrappedValue)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollViewReader { reader in
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 0) {
+                    ForEach(rows, id: \.self) { value in
+                        Text(verbatim: label(value))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Self.rowHeight)
+                            .id(value)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .contentMargins(.vertical, max(0, (proxy.size.height - Self.rowHeight) / 2), for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $position, anchor: .center)
+            .onScrollPhaseChange { _, newPhase in
+                phase = newPhase
+                isMoving = newPhase != .idle
+                if newPhase == .idle { settle() }
+            }
+            .onChange(of: position) { _, newValue in
+                guard phase != .idle, let newValue, newValue != selection else { return }
+                selection = newValue
+            }
+            .onChange(of: selection) { _, newValue in
+                guard position != newValue else { return }
+                if !rows.contains(newValue) { rows = values }
+                position = newValue
+            }
+            // The initial scroll position alone left the wheel resting two rows off the staged
+            // value in the simulator (6 under the center line for a staged 8). Once the wheel is
+            // laid out at its height, the staged row is put under the line again.
+            .task(id: proxy.size.height) {
+                guard phase == .idle else { return }
+                reader.scrollTo(selection, anchor: .center)
+            }
+            .sensoryFeedback(.selection, trigger: position)
+            .background {
+                RoundedRectangle(cornerRadius: CapyTheme.radiusControl / 1.5, style: .continuous)
+                    .fill(CapyTheme.surface)
+                    .frame(height: Self.rowHeight)
+            }
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: 0.3),
+                        .init(color: .black, location: 0.7),
+                        .init(color: .clear, location: 1)
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
+            }
+        }
+        .onDisappear { isMoving = false }
+        .accessibilityElement()
+        .accessibilityLabel(Text(verbatim: accessibilityName))
+        .accessibilityValue(Text(verbatim: label(selection)))
+        .accessibilityAdjustableAction { direction in
+            guard let index = rows.firstIndex(of: selection) else { return }
+            switch direction {
+            case .increment: if index + 1 < rows.count { selection = rows[index + 1] }
+            case .decrement: if index > 0 { selection = rows[index - 1] }
+            @unknown default: break
+            }
+        }
+    }
+
+    /// The wheel came to rest: the row under the center line becomes the selection; a row the
+    /// binding refuses, or a rest that drifted off the selection, scrolls back to the staged value.
+    private func settle() {
+        if let position, position != selection {
+            selection = position
+        }
+        if position != selection {
+            position = selection
+        }
+        growIfAtEnd()
+    }
+
+    /// The rows stop where they started (e.g. 30 reps, or 40 weight steps above the start); a
+    /// wheel resting on its last row takes the rows the fresh list has beyond it, appended only,
+    /// so nothing above the finger moves.
+    private func growIfAtEnd() {
+        guard let last = rows.last, selection == last,
+              let index = values.firstIndex(of: last), index + 1 < values.count else { return }
+        rows.append(contentsOf: values[(index + 1)...])
+    }
+}

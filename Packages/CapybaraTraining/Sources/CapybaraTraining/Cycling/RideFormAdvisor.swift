@@ -1,0 +1,168 @@
+import Foundation
+
+/// The hint during a steady ERG segment when heart rate and power don't match (issue #468):
+/// rule-based, no AI, and nothing changes without the rider's tap.
+///
+/// - **When.** Only in an ERG segment of at least `minimumSegmentSeconds`, from
+///   `settleSeconds` into it (the heart rate lags behind the power), with heart rate and power
+///   recorded and both FTP and heart-rate zones (LTHR or maximum heart rate) in the ride's profile.
+/// - **Rule.** Over the last `windowSeconds`, at least `requiredShare` of the seconds with power
+///   and heart rate have the heart-rate zone `zoneGap` or more above the power zone → suggest
+///   `lowerPercent` ("Heart rate high for this power"). The other way round, in a segment whose
+///   target is at most Z`raiseUpToZone` → suggest `raisePercent`.
+/// - **Locks** (`Memory`). At most one hint per segment, whether it was taken, declined or
+///   ignored; after a "No" none in that direction for the rest of the ride.
+nonisolated public enum RideFormAdvisor {
+
+    public static let minimumSegmentSeconds = 360
+    public static let settleSeconds = 180
+    public static let windowSeconds = 180
+    public static let requiredShare = 0.9
+    public static let zoneGap = 2
+    public static let lowerPercent = -5
+    public static let raisePercent = 3
+    public static let raiseUpToZone = 3
+
+    nonisolated public enum Direction: String, Codable, Equatable, Sendable {
+        /// The heart rate runs high for the power: lower the form.
+        case lower
+        /// The heart rate runs low for an easy power: raise the form.
+        case raise
+
+        public var percent: Int { self == .lower ? RideFormAdvisor.lowerPercent : RideFormAdvisor.raisePercent }
+    }
+
+    /// One hint for one segment.
+    nonisolated public struct Advice: Codable, Equatable, Sendable {
+        public var segment: Int
+        public var direction: Direction
+
+        public init(segment: Int, direction: Direction) {
+            self.segment = segment
+            self.direction = direction
+        }
+    }
+
+    /// What the ride already showed and was told, kept with the running ride
+    /// (`ActiveRideState.formAdvice`) so minimizing or an app kill doesn't bring a hint back.
+    nonisolated public struct Memory: Codable, Equatable, Sendable {
+        /// Segments that had a hint.
+        public var hintedSegments: [Int] = []
+        /// Directions the rider said "No" to.
+        public var declined: [Direction] = []
+        /// The hint on screen, until it is answered or its segment ends.
+        public var pending: Advice?
+
+        public init(hintedSegments: [Int] = [], declined: [Direction] = [], pending: Advice? = nil) {
+            self.hintedSegments = hintedSegments
+            self.declined = declined
+            self.pending = pending
+        }
+
+        /// The hint to show in `segment`, if one is pending there.
+        public func pending(in segment: Int) -> Advice? {
+            pending?.segment == segment ? pending : nil
+        }
+
+        /// Shows `advice`: pending now, and its segment can't get another.
+        public mutating func show(_ advice: Advice) {
+            pending = advice
+            if !hintedSegments.contains(advice.segment) { hintedSegments.append(advice.segment) }
+        }
+
+        /// The rider took the hint.
+        public mutating func accept() {
+            pending = nil
+        }
+
+        /// The rider said "No": no hint in that direction for the rest of the ride.
+        public mutating func decline() {
+            if let direction = pending?.direction, !declined.contains(direction) { declined.append(direction) }
+            pending = nil
+        }
+    }
+
+    /// Where the ride is: segment `index` (`segment`, ridden in `mode`), `intoSegment` seconds in.
+    nonisolated public struct Position: Equatable, Sendable {
+        public var segment: RideSegment
+        public var index: Int
+        public var mode: RideSegment.Mode
+        public var intoSegment: Int
+
+        public init(segment: RideSegment, index: Int, mode: RideSegment.Mode, intoSegment: Int) {
+            self.segment = segment
+            self.index = index
+            self.mode = mode
+            self.intoSegment = intoSegment
+        }
+    }
+
+    /// A new hint at `position`, with the recording up to ride second `second`; nil when none
+    /// is due.
+    public static func advice(
+        at position: Position, second: Int, samples: RideSamples, profile: PowerProfile?, memory: Memory
+    ) -> Advice? {
+        let segment = position.segment, index = position.index, mode = position.mode
+        let intoSegment = position.intoSegment
+        guard mode == .erg, segment.seconds >= minimumSegmentSeconds, intoSegment >= settleSeconds,
+              !memory.hintedSegments.contains(index), memory.pending == nil,
+              profile?.watts(for: .threshold) != nil, !TrainingZones.heartRateZones(profile: profile).isEmpty
+        else { return nil }
+        let end = min(second, samples.count)
+        let start = max(0, end - windowSeconds)
+        var gaps: [Int] = []
+        for offset in start..<end {
+            guard let watts = samples.power[offset], watts > 0, let bpm = samples.heartRate[offset],
+                  let powerZone = TrainingZones.powerZone(for: Double(watts), profile: profile),
+                  let heartRateZone = TrainingZones.heartRateZone(for: Double(bpm), profile: profile) else { continue }
+            gaps.append(heartRateZone.number - powerZone.number)
+        }
+        let needed = Int((Double(windowSeconds) * requiredShare).rounded(.up))
+        guard gaps.count >= needed else { return nil }
+        if !memory.declined.contains(.lower), gaps.filter({ $0 >= zoneGap }).count >= needed {
+            return Advice(segment: index, direction: .lower)
+        }
+        let targetZone = segment.power.flatMap { TrainingZones.powerZone(for: $0.midpoint, profile: profile) }
+        if !memory.declined.contains(.raise), let targetZone, targetZone.number <= raiseUpToZone,
+           gaps.filter({ $0 <= -zoneGap }).count >= needed {
+            return Advice(segment: index, direction: .raise)
+        }
+        return nil
+    }
+}
+
+/// A form change taken during a ride (issue #468): from segment `segment` on, the power targets
+/// are `percent` higher or lower. `second` is the ride time it was taken at, for the result and
+/// the export. Stored on the day (`TrainingDay.rideFormChanges`), so the live ride, its result,
+/// the FIT laps and the export all read the same targets.
+nonisolated public struct RideFormChange: Codable, Equatable, Sendable {
+    public var segment: Int
+    public var second: Int
+    public var percent: Int
+
+    public init(segment: Int, second: Int, percent: Int) {
+        self.segment = segment
+        self.second = second
+        self.percent = percent
+    }
+
+    /// `segments` with every change applied from its segment on, power and ERG watts rounded to
+    /// 5 W; unchanged without changes.
+    public static func apply(_ changes: [RideFormChange], to segments: [RideSegment]) -> [RideSegment] {
+        guard !changes.isEmpty else { return segments }
+        return segments.enumerated().map { index, segment in
+            let factor = changes.filter { $0.segment <= index }
+                .reduce(1.0) { $0 * (1 + Double($1.percent) / 100) }
+            guard factor != 1 else { return segment }
+            var scaled = segment
+            scaled.power = segment.power.map {
+                TargetCorridor.Range(
+                    Double(PowerProfile.roundedToFive($0.lower * factor)),
+                    Double(PowerProfile.roundedToFive($0.upper * factor))
+                )
+            }
+            scaled.ergWatts = segment.ergWatts.map { PowerProfile.roundedToFive(Double($0) * factor) }
+            return scaled
+        }
+    }
+}

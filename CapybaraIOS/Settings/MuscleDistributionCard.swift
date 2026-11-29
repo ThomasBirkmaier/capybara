@@ -1,0 +1,307 @@
+import SwiftUI
+import CapybaraTraining
+
+/// One editable muscle-load row. Percent is an integer 5…100 in 5-point steps; the rows must
+/// add up to exactly 100 % (or the list be empty = unassigned) before the exercise can be saved.
+struct MuscleLoad: Identifiable {
+    let id = UUID()
+    var group: MuscleGroup
+    var percent: Int
+}
+
+/// The exercise editor's muscle-distribution card (design "Exercise Sankey"): a single-source
+/// sankey — the exercise on the left fanning into weighted ribbons toward its muscle groups on
+/// the right — over the editable share rows. Both sankey and rows span the full card width. Each
+/// row is a full-width slider: drag the bar to set its share in 5 % steps, swipe the row left to
+/// remove the group. A hard stop keeps the running total at 100 % — a share can only grow into
+/// the headroom another share frees up. The header total turns green once the shares reach
+/// 100 %. Uses `MuscleGroup.tint` throughout so the same muscle keeps the same color everywhere
+/// in the app.
+struct MuscleDistributionCard: View {
+    let exerciseName: String
+    @Binding var loads: [MuscleLoad]
+
+    private var sum: Int { loads.reduce(0) { $0 + $1.percent } }
+    private var isComplete: Bool { sum == 100 }
+
+    var body: some View {
+        CapyCard {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                if !loads.isEmpty {
+                    MuscleSankey(exerciseName: exerciseName, loads: loads)
+                    rows
+                }
+                addButton
+            }
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            HStack(spacing: 6) {
+                Text("Muscle distribution")
+                    .font(.capyCardHeading)
+                Image(systemName: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !loads.isEmpty {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(verbatim: "\(sum) %")
+                        .font(.headline.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(isComplete ? CapyTheme.success : CapyTheme.cautionText)
+                    Text("Total")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .contentTransition(.numericText(value: Double(sum)))
+                .animation(.snappy, value: sum)
+            }
+        }
+    }
+
+    // MARK: - Rows
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach($loads) { $row in
+                if row.id != loads.first?.id {
+                    Divider().overlay(Color.primary.opacity(0.06))
+                }
+                MuscleLoadRow(
+                    row: $row,
+                    available: availableGroups(for: row),
+                    maxPercent: maxPercent(for: row),
+                    onRemove: { remove(row) }
+                )
+            }
+        }
+    }
+
+    private var addButton: some View {
+        Group {
+            if loads.count < MuscleGroup.allCases.count {
+                Button(action: addLoad) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(CapyTheme.accent)
+                        Text("Add muscle group")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(CapyTheme.accent)
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - Editing
+
+    /// Groups still selectable in `row`'s menu: everything not already used by another row
+    /// (plus `row`'s own current group so it stays selectable).
+    private func availableGroups(for row: MuscleLoad) -> [MuscleGroup] {
+        let usedElsewhere = Set(loads.filter { $0.id != row.id }.map(\.group))
+        return MuscleGroup.allCases.filter { !usedElsewhere.contains($0) }
+    }
+
+    /// Hard stop for `row`: the highest share it may reach is 100 % minus everything the other
+    /// rows already claim — so the running total can never exceed 100 %. To push a share past
+    /// this ceiling the user must first free headroom by lowering another share.
+    private func maxPercent(for row: MuscleLoad) -> Int {
+        100 - (sum - row.percent)
+    }
+
+    /// Appends a row for the first unused group, pre-filling the remaining percent to 100 %
+    /// so the common flows (one group at 100 %, or 70/30, 55/30/15…) land on a valid sum.
+    private func addLoad() {
+        let used = Set(loads.map(\.group))
+        guard let next = MuscleGroup.allCases.first(where: { !used.contains($0) }) else { return }
+        let remaining = max(5, min(100, 100 - sum))
+        withAnimation(.snappy) {
+            loads.append(MuscleLoad(group: next, percent: remaining))
+        }
+    }
+
+    private func remove(_ row: MuscleLoad) {
+        withAnimation(.snappy) {
+            loads.removeAll { $0.id == row.id }
+        }
+    }
+}
+
+// MARK: - Row
+
+/// A full-width slider row. One `simultaneousGesture` (so the List still scrolls vertically)
+/// decides on the first horizontal move, by where the drag began, whether it is a slider scrub
+/// (started on the bar → set the share in 5 % steps, capped at `maxPercent`) or a swipe-to-remove
+/// (started anywhere else → follow the finger, delete past the threshold).
+private struct MuscleLoadRow: View {
+    @Binding var row: MuscleLoad
+    let available: [MuscleGroup]
+    let maxPercent: Int
+    let onRemove: () -> Void
+
+    private enum DragMode { case scrub, swipe, scroll }
+
+    @State private var offsetX: CGFloat = 0
+    @State private var barFrame: CGRect = .zero
+    @State private var rowWidth: CGFloat = 0
+    @State private var mode: DragMode?
+    @State private var stepFeedback = 0
+
+    private var tint: Color { row.group.tint }
+    private let swipeThreshold: CGFloat = 88
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Image(systemName: "trash.fill")
+                .font(.title3)
+                .foregroundStyle(.red)
+                .padding(.horizontal, 10)
+                .opacity(offsetX < -12 ? 1 : 0)
+            content
+                .background(CapyTheme.surface)
+                .offset(x: offsetX)
+        }
+        .coordinateSpace(.named(row.id))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+        .simultaneousGesture(drag)
+        .sensoryFeedback(.selection, trigger: stepFeedback)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                groupMenu
+                Spacer(minLength: 8)
+                Text(verbatim: "\(row.percent) %")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                    .contentTransition(.numericText(value: Double(row.percent)))
+                    .animation(.snappy, value: row.percent)
+            }
+            MuscleShareSlider(tint: tint, fraction: Double(row.percent) / 100)
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(row.id))
+                } action: { barFrame = $0 }
+        }
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+    }
+
+    private var groupMenu: some View {
+        Menu {
+            Picker("Muscle group", selection: $row.group) {
+                ForEach(available, id: \.self) { group in
+                    Label(group.displayName, systemImage: group.symbolName).tag(group)
+                }
+            }
+            Divider()
+            Button(role: .destructive, action: onRemove) {
+                Label("Remove", systemImage: "trash")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(row.group.displayName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint.opacity(0.6))
+            }
+        }
+    }
+
+    // MARK: Gesture
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .named(row.id))
+            .onChanged { value in
+                if mode == nil {
+                    guard abs(value.translation.width) > abs(value.translation.height) else {
+                        mode = .scroll
+                        return
+                    }
+                    mode = barFrame.contains(value.startLocation) ? .scrub : .swipe
+                }
+                switch mode {
+                case .scrub: scrub(toX: value.location.x)
+                case .swipe: offsetX = max(min(0, value.translation.width), -rowWidth)
+                case .scroll, .none: break
+                }
+            }
+            .onEnded { value in
+                defer { mode = nil }
+                guard mode == .swipe else { return }
+                if value.translation.width < -swipeThreshold {
+                    withAnimation(.easeOut(duration: 0.2)) { offsetX = -rowWidth }
+                    onRemove()
+                } else {
+                    withAnimation(.spring(duration: 0.3)) { offsetX = 0 }
+                }
+            }
+    }
+
+    /// Maps a finger x-position on the bar to a share snapped to the nearest 5 %, floored at
+    /// 5 % and capped at `maxPercent` (the hard stop). Emits a selection tick on every change.
+    private func scrub(toX x: CGFloat) {
+        guard barFrame.width > 0 else { return }
+        let fraction = (x - barFrame.minX) / barFrame.width
+        let stepped = (Double(fraction) * 100 / 5).rounded() * 5
+        let target = min(maxPercent, max(5, Int(stepped.rounded())))
+        if target != row.percent {
+            row.percent = target
+            stepFeedback += 1
+        }
+    }
+}
+
+// MARK: - Slider bar
+
+/// A full-width gradient slider: a track, a fill to `fraction` of the width in the group's tint,
+/// and a draggable thumb pinned at the fill's end. Display only — the row owns the drag gesture.
+private struct MuscleShareSlider: View {
+    let tint: Color
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let clamped = min(1, max(0, fraction))
+            let fillWidth = max(10, width * clamped)
+            let thumbX = min(max(fillWidth - 11, 0), width - 22)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 10)
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [tint, tint.opacity(0.55)],
+                            startPoint: .leading, endPoint: .trailing
+                        )
+                    )
+                    .frame(width: fillWidth, height: 10)
+                Circle()
+                    .fill(Color.white)
+                    .overlay(Circle().strokeBorder(tint, lineWidth: 3))
+                    .frame(width: 22, height: 22)
+                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+                    .offset(x: thumbX)
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+            .animation(.snappy, value: fraction)
+        }
+        .frame(height: 26)
+    }
+}

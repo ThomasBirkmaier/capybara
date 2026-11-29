@@ -1,0 +1,81 @@
+# ---------------------------------------------------------------------------
+# macOS
+# ---------------------------------------------------------------------------
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# ---------------------------------------------------------------------------
+# Xcode — build products & user-specific state
+# ---------------------------------------------------------------------------
+build/
+DerivedData/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+
+# Per-developer state — must never be committed (causes merge noise / leaks usernames)
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# ---------------------------------------------------------------------------
+# Swift Package Manager
+# ---------------------------------------------------------------------------
+.build/
+.swiftpm/
+# Package.resolved is deliberately NOT ignored — for an app the resolved dependency
+# graph belongs in version control for reproducible builds. (None yet: no external deps.)
+
+# ---------------------------------------------------------------------------
+# Provisioning / signing — keep secrets out of the repo
+# ---------------------------------------------------------------------------
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.cer
+*.certSigningRequest
+
+# ---------------------------------------------------------------------------
+# IDE
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.playground
+
+# ---------------------------------------------------------------------------
+# Tooling
+# ---------------------------------------------------------------------------
+# Claude Code / agent local state — but the skill pipeline is versioned
+.claude/*
+!.claude/skills/
+
+# Fastlane (if added later)
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# ---------------------------------------------------------------------------
+# Misc
+# ---------------------------------------------------------------------------
+*.log
+*.swp
+*~
+
+# ---------------------------------------------------------------------------
+# Design-review working material (not versioned product assets)
+# ---------------------------------------------------------------------------
+docs/assets/#*/
+
+# Python (tools/)
+__pycache__/

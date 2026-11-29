@@ -1,0 +1,574 @@
+import CapybaraTraining
+import Foundation
+
+/// The tools the server offers Claude (issue #524): their names, descriptions and input schemas,
+/// and the dispatch from a `tools/call` to `ExchangeQueries`, `ExchangeStatus` and `PlanTools`.
+/// Issue #579: every tool takes an optional `athlete` (`list_athletes`) and then reads and writes
+/// that coached athlete's folder `Athletes/<folder>/` instead of the own one.
+public struct CapybaraTools {
+    public struct Tool {
+        public var name: String
+        public var description: String
+        public var inputSchema: JSONValue
+    }
+
+    public let folder: ExchangeFolder
+    public let calendar: Calendar
+    /// Issue #620: the planning guide and format docs packed with the extension.
+    public let guides: GuideLibrary
+    /// Issue #649: the plans checked so far, by id.
+    public let drafts: PlanDrafts
+    /// The clock plan validation uses; injectable for tests.
+    public var now: () -> Date = { Date() }
+
+    /// Issue #649: the default range of `weekly_series` and `training_load` (16 weeks).
+    public static let defaultSeriesDays = 112
+
+    public init(
+        folder: ExchangeFolder, calendar: Calendar = .current, guides: GuideLibrary = GuideLibrary(folder: nil),
+        drafts: PlanDrafts = PlanDrafts()
+    ) {
+        self.folder = folder
+        self.calendar = calendar
+        self.guides = guides
+        self.drafts = drafts
+    }
+
+    // MARK: - Definitions
+
+    public static let tools: [Tool] = dataTools + notebookTools
+
+    private static let dataTools: [Tool] = [
+        Tool(
+            name: "planning_guide",
+            description: """
+                The athlete's current planning and coaching guide for Capybara (German), packed with this \
+                extension. Without arguments: the core (role, tools, notebook, basic rules). Call that first \
+                in every conversation and follow it; it replaces older guides in the project. With topic: the \
+                rules for one task, read once before starting it.
+                """,
+            inputSchema: .object([
+                "type": "object",
+                "properties": .object([
+                    "topic": .object([
+                        "type": "string",
+                        "enum": .array(GuideLibrary.topics.map(JSONValue.string)),
+                        "description": """
+                            block (plan a block), concurrent (strength and bike in one week), injury \
+                            (complaints, illness, breaks, coming back), week (lay out the coming week), review \
+                            (evaluate a block), history (old records), log (scanned weekly sheet).
+                            """
+                    ])
+                ]),
+                "required": [],
+                "additionalProperties": false
+            ])
+        ),
+        Tool(
+            name: "format_doc",
+            description: """
+                One format description the guide refers to, as Markdown. plan-v1 is the capybara.plan file: \
+                pass the section the task needs (block, week, history, log, focus, revision or example), as the \
+                guide says. \
+                export-v2 and export-v1 describe the export files, needed only to read them without this server.
+                """,
+            inputSchema: .object([
+                "type": "object",
+                "properties": .object([
+                    "name": .object([
+                        "type": "string",
+                        "enum": .array(GuideLibrary.formatDocs.map(JSONValue.string)),
+                        "description": "plan-v1, export-v2 or export-v1."
+                    ]),
+                    "section": .object([
+                        "type": "string",
+                        "enum": .array(GuideLibrary.planSections.map { JSONValue.string($0.name) }),
+                        "description": """
+                            plan-v1 only: block (block plan with rides), week (week plan), history (past \
+                            training), log (weekly sheet), focus (the athlete's focus), revision (changing the \
+                            open days of the running block), example (an annotated block plan). Default: all.
+                            """
+                    ])
+                ]),
+                "required": ["name"],
+                "additionalProperties": false
+            ])
+        ),
+        Tool(
+            name: "export_status",
+            description: """
+                How fresh the Capybara export is (exportedAt of the context and history files), and which plans \
+                wait in the folder, were imported or were rejected (the newest five each, the newest rejected one \
+                with the app's error report). Call this first.
+                """,
+            inputSchema: schema([:])
+        ),
+        Tool(
+            name: "list_athletes",
+            description: """
+                The athletes in the exchange folder: the own profile and every coached athlete the user plans \
+                for, with name, id and folder. Pass "athlete" to the other tools to work with a coached athlete.
+                """,
+            inputSchema: .object([
+                "type": "object", "properties": .object([:]), "required": [], "additionalProperties": false
+            ])
+        ),
+        Tool(
+            name: "profile",
+            description: """
+                Everything about the athlete a plan starts from: power profile (FTP, MAP, max heart rate, test \
+                date, and the app's running FTP estimate with its range from the heart rate at steady power), \
+                current 1RMs, the app's running 1RM estimate per main lift with its spread (what the \
+                athlete lifts right now going by every rated set), the categories for new exercises, the \
+                running, planned and last closed block with id and trainingWeekdays, the typical session \
+                (median length, time to the first set, \
+                gap between sets, sets) and the recent rides' bests. Call it with export_status at the start.
+                """,
+            inputSchema: schema([:])
+        ),
+        Tool(
+            name: "focus",
+            description: """
+                The athlete's focus (issue #658) and where they stand against it: per main lift and the bike \
+                its stance (build, maintain, limited), note, goal and floor next to the current and best value \
+                (a lift's current value is its running 1RM estimate, nowBand its spread in kg); \
+                the weekly goals with how many of the last 12 weeks met them; every main lift's and the bike's \
+                figures and the last 12 weeks' ride hours, rides and strength sessions. Call it before every \
+                block plan; plan within the focus and change it only when the athlete asks.
+                """,
+            inputSchema: schema([:])
+        ),
+        Tool(
+            name: "week_details",
+            description: """
+                One week of a block with what a week plan, a revision or a weekly sheet needs: blockId, weekId, \
+                sheetCode and \
+                per day dayId, checksum, date, status, sheetDay (n-th strength day), timing, the exercises in \
+                short and the ride. Default: the running block and the week holding today.
+                """,
+            inputSchema: schema([
+                "block": property("string", "Block name (or part of it), id, or the block part of a sheet code."),
+                "week": property("string", "Week id, name or 1-based number (2 or W2).")
+            ])
+        ),
+        Tool(
+            name: "ride_templates",
+            description: """
+                The interval library for ride days: id, name, category, minutes and segment count as a table. \
+                Pass id for one template's segments (relative targets).
+                """,
+            inputSchema: schema([
+                "id": property("string", "One template's id."),
+                "category": property(
+                    "string",
+                    "Only this category: endurance, sweetSpot, threshold, vo2max, anaerobic, sprint, test, custom."
+                )
+            ])
+        ),
+        Tool(
+            name: "list_exercises",
+            description: """
+                The exercise library as a table: id, name, kind, target, load, category, base exercise, 1RM \
+                factor and current 1RM. Without a filter only the main lifts and the exercises of the recent and \
+                planned blocks; search with query, category or kind, or pass all.
+                """,
+            inputSchema: schema([
+                "query": property("string", "Part of the exercise name, case-insensitive."),
+                "category": property("string", "Only this category (a name from profile's categories)."),
+                "kind": property(
+                    "string", "Only this kind: main_lift, variation, accessory, warm_up, mobility, stretch, rehab."
+                ),
+                "all": property("boolean", "The whole library (default false).")
+            ])
+        ),
+        Tool(
+            name: "exercise_history",
+            description: """
+                Every day an exercise was planned or logged in a date range (default: the last 6 weeks), oldest \
+                first: planned sets, logged sets with the app's e1RM per reliable set (RPE ≥ 7, 1–8 reps) and \
+                the day's best e1RM. Reads the whole history, so it reaches back to the first block.
+                """,
+            inputSchema: schema([
+                "exercise": property("string", "Exercise name (or a unique part of it) or id."),
+                "from": property("string", "First day, yyyy-MM-dd."),
+                "to": property("string", "Last day, yyyy-MM-dd; default today.")
+            ], required: ["exercise"])
+        ),
+        Tool(
+            name: "weekly_series",
+            description: """
+                One row per week across all blocks, the same numbers as the app's Statistics: per main lift \
+                e1RM, hard sets (done and planned) and first-set/planned RPE; for rides count, minutes, kJ and \
+                average power. Tables: liftColumns once, then per lift one array per week; flags (deload) are \
+                0/1. Default range: the last 16 weeks; pass from for older weeks (the answer counts what it \
+                left out).
+                """,
+            inputSchema: schema([
+                "exercise": property("string", "Only this main lift (name or id)."),
+                "from": property("string", "First week start, yyyy-MM-dd."),
+                "to": property("string", "Last week start, yyyy-MM-dd."),
+                "includeRides": property("boolean", "Include the ride weeks (default true; ignored with exercise).")
+            ])
+        ),
+        Tool(
+            name: "training_load",
+            description: """
+                One training load for strength and bike (issue #594), the same numbers as the app's Progress \
+                tab: per week strength, ride and total load, sessions, ride minutes and the fitness (42 d), \
+                fatigue (7 d) and form curve; totals over the range; every block compared (ride hours and load \
+                per week, strength load per week, best 5- and 20-min power) for the blocks in the range. Tables \
+                (columns, rows; flags such as imported are 0/1). Default range: the last 16 weeks; pass from \
+                for more.
+                """,
+            inputSchema: schema([
+                "from": property("string", "First week start, yyyy-MM-dd."),
+                "to": property("string", "Last week start, yyyy-MM-dd."),
+                "includeSessions": property("boolean", "Also list each session's load (default false).")
+            ])
+        ),
+        Tool(
+            name: "list_activities",
+            description: """
+                Imported activities (Strava archive, bike computer; issue #592) in a date range (default: the \
+                last 8 weeks), oldest first: sport, name, description, moving and elapsed time, distance, \
+                climbing, average and max power and heart rate, cadence, energy; plus totals per sport. Rides \
+                trained in Capybara are not included (block_review, weekly_series).
+                """,
+            inputSchema: schema([
+                "sport": property("string", """
+                    Only this sport: ride, indoorRide, run, walk, hike, swim, strength, other, or cycling for \
+                    both kinds of ride.
+                    """),
+                "from": property("string", "First day, yyyy-MM-dd."),
+                "to": property("string", "Last day, yyyy-MM-dd; default today.")
+            ])
+        ),
+        Tool(
+            name: "list_blocks",
+            description: "Every block, oldest first, with id, status, dates, weeks and days done or skipped.",
+            inputSchema: schema([:])
+        ),
+        Tool(
+            name: "block_review",
+            description: """
+                Plan against what was done for one block: per week days and sets, per exercise planned vs \
+                performed sets, mean planned vs logged RPE, tonnage and e1RM from the first to the last week, \
+                session length, rides and day notes. For a variation also its 1RM factor next to the observed \
+                one (mean weekly best e1RM / base 1RM), the basis for a plan's exerciseAdjustments. Default: the \
+                running block, else the last started one.
+                """,
+            inputSchema: schema(["block": property("string", "Block name (or part of it) or id.")])
+        ),
+        Tool(
+            name: "validate_plan",
+            description: """
+                Checks a capybara.plan (block plan, week plan with "kind": "week", past training with \
+                "kind": "history", the sets of a hand-filled weekly sheet with "kind": "log", or a revision of \
+                the running block with "kind": "revision") with exactly the rules of the app's import, \
+                against the library and blocks of the latest export. Returns every error and warning at once and a \
+                draft id: fix findings with patch_plan and save with \
+                save_plan by that id, never by sending the plan again. Writes nothing into the folder. \
+                summary.replaces names the block a block plan replaces ("replacesBlockId", only while that \
+                block hasn't begun) or that the app offers to update instead.
+                """,
+            inputSchema: schema(["plan": planProperty], required: ["plan"])
+        ),
+        Tool(
+            name: "patch_plan",
+            description: """
+                Changes a draft from validate_plan at a few places and checks it again: each change is a JSON \
+                Pointer path (e.g. /weeks/2/days/0/exercises/1/sets/3/rpe) with op set (default; "-" appends \
+                to an array), insert (into an array before the index) or remove. Returns the new verdict and \
+                the new draft id. Much cheaper than sending the plan again.
+                """,
+            inputSchema: schema([
+                "draft": property("string", "The draft id from validate_plan or an earlier patch_plan."),
+                "changes": .object([
+                    "type": "array",
+                    "description": "The changes, applied in order.",
+                    "items": .object([
+                        "type": "object",
+                        "properties": .object([
+                            "path": property("string", "JSON Pointer into the plan."),
+                            "op": .object(["type": "string", "enum": ["set", "insert", "remove"]]),
+                            "value": .object(["description": "The new value (any JSON); not for remove."])
+                        ]),
+                        "required": ["path"]
+                    ])
+                ])
+            ], required: ["draft", "changes"])
+        ),
+        Tool(
+            name: "save_plan",
+            description: """
+                Validates a plan once more and, only when it has no errors, saves it as <name>.capyplan in \
+                Plans/ of the exchange folder, where Capybara offers it for import. Pass the draft id from \
+                validate_plan or patch_plan (plan only without a draft). Never overwrites a file. Only call \
+                this after the athlete said go.
+                """,
+            inputSchema: schema([
+                "draft": property("string", "The draft id from validate_plan or patch_plan."),
+                "plan": planProperty,
+                "fileName": property(
+                    "string",
+                    "File name without extension; default: the block name (history: its first day; "
+                        + "log: block and week)."
+                )
+            ])
+        )
+    ]
+
+    private static let planProperty: JSONValue = .object([
+        "type": ["object", "string"],
+        "description": "The plan as a JSON object (or as JSON text), format capybara.plan version 1."
+    ])
+
+    static func property(_ type: String, _ description: String) -> JSONValue {
+        .object(["type": .string(type), "description": .string(description)])
+    }
+
+    /// Issue #579: which athlete a tool works with.
+    private static let athleteProperty = property("string", """
+        A coached athlete (name or id from list_athletes). Default: the own profile; for validate_plan and \
+        save_plan the athlete the plan's athleteId names.
+        """)
+
+    /// Every tool's input schema, with the optional `athlete` (issue #579).
+    static func schema(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
+        var properties = properties
+        properties["athlete"] = athleteProperty
+        return .object([
+            "type": "object",
+            "properties": .object(properties),
+            "required": .array(required.map(JSONValue.string)),
+            "additionalProperties": false
+        ])
+    }
+}
+
+// MARK: - Calls
+
+extension CapybaraTools {
+    /// Runs one tool. Bad arguments and unreadable files throw an `ExchangeError` for Claude.
+    public func call(_ name: String, arguments: JSONValue) throws(ExchangeError) -> JSONValue {
+        let athletes = ExchangeAthletes(root: folder)
+        let athlete = arguments["athlete"]?.stringValue
+        switch name {
+        case "planning_guide", "format_doc":
+            return .string(try guideTool(name, arguments: arguments))
+        case "export_status":
+            let target = try athletes.resolve(athlete)
+            return try ExchangeStatus(folder: target)
+                .status(coachedAthletes: target === folder ? folder.athleteFolderNames() : [])
+        case "list_athletes":
+            return try athletes.list()
+        case "profile", "focus", "week_details", "ride_templates", "list_exercises":
+            return try planningTool(name, arguments: arguments, in: athletes.resolve(athlete))
+        case "coach_notes", "update_coach_notes":
+            return try notesTool(name, arguments: arguments, in: athletes.resolve(athlete))
+        case "exercise_history", "weekly_series", "training_load":
+            return try seriesTool(name, arguments: arguments, in: athletes.resolve(athlete))
+        case "list_activities":
+            let queries = try makeQueries(athletes.resolve(athlete))
+            let range = try queries.range(
+                from: arguments["from"]?.stringValue, to: arguments["to"]?.stringValue,
+                defaultDays: InterchangeCompactExport.contextActivityDays
+            )
+            return try queries.activities(sport: arguments["sport"]?.stringValue, in: range)
+        case "list_blocks", "block_review":
+            return try blockTool(name, arguments: arguments, in: athletes.resolve(athlete))
+        case "validate_plan", "patch_plan", "save_plan":
+            return try planTool(name, arguments: arguments, athletes: athletes, athlete: athlete)
+        default:
+            throw ExchangeError("Unknown tool \(name).")
+        }
+    }
+
+    /// `planning_guide` and `format_doc` (issue #620): the Markdown packed with the extension.
+    private func guideTool(_ name: String, arguments: JSONValue) throws(ExchangeError) -> String {
+        if name == "planning_guide" {
+            if let topic = arguments["topic"], !topic.isNull {
+                guard let name = topic.stringValue else { throw ExchangeError("\"topic\" must be a text.") }
+                return try guides.topic(name)
+            }
+            return try guides.guide(version: MCPServer.version, waitingVersion: waitingExtensionVersion())
+        }
+        return try guides.formatDoc(arguments["name"]?.stringValue, section: arguments["section"]?.stringValue)
+    }
+
+    /// Issue #620: the version of the extension the app left in `Claude Desktop/` of the exchange
+    /// folder, when it should replace this one: stamp against stamp, never a downgrade (review M2).
+    private func waitingExtensionVersion() -> String? {
+        guard let waiting = folder.waitingExtensionStamp(),
+              InterchangeClaudeExtension.offersUpdate(
+                  runningVersion: MCPServer.version, runningStamp: guides.packedStamp(), waitingStamp: waiting
+              ) else { return nil }
+        return InterchangeClaudeExtension.version(ofStamp: waiting)
+    }
+
+    /// `coach_notes` and `update_coach_notes` (issue #662): the athlete's notebook.
+    private func notesTool(
+        _ name: String, arguments: JSONValue, in target: ExchangeFolder
+    ) throws(ExchangeError) -> JSONValue {
+        let notes = CoachNotesTools(folder: target, calendar: calendar)
+        if name == "coach_notes" { return try notes.read() }
+        return try notes.update(arguments["changes"], now: now())
+    }
+
+    /// `profile`, `week_details` and `ride_templates` (issue #649), `focus` (issue #658) and
+    /// `list_exercises`.
+    private func planningTool(
+        _ name: String, arguments: JSONValue, in target: ExchangeFolder
+    ) throws(ExchangeError) -> JSONValue {
+        let queries = try makeQueries(target)
+        switch name {
+        case "profile":
+            return queries.profile()
+        case "focus":
+            return queries.focus()
+        case "week_details":
+            return try queries.weekDetails(
+                queries.resolveBlock(arguments["block"]?.stringValue), week: arguments["week"]?.stringValue
+            )
+        case "ride_templates":
+            return try queries.rideTemplates(
+                id: arguments["id"]?.stringValue, category: arguments["category"]?.stringValue
+            )
+        default:
+            return queries.exercises(
+                matching: arguments["query"]?.stringValue, category: arguments["category"]?.stringValue,
+                kind: arguments["kind"]?.stringValue, all: arguments["all"]?.boolValue ?? false
+            )
+        }
+    }
+
+    /// `list_blocks` and `block_review`.
+    private func blockTool(
+        _ name: String, arguments: JSONValue, in target: ExchangeFolder
+    ) throws(ExchangeError) -> JSONValue {
+        let queries = try makeQueries(target)
+        if name == "list_blocks" { return queries.blocks() }
+        return queries.blockReview(try queries.resolveBlock(arguments["block"]?.stringValue))
+    }
+
+    /// `validate_plan`, `patch_plan` and `save_plan`: all resolve the athlete from the plan itself.
+    /// Issue #649: the first two store the checked plan as a draft and answer with its id.
+    private func planTool(
+        _ name: String, arguments: JSONValue, athletes: ExchangeAthletes, athlete: String?
+    ) throws(ExchangeError) -> JSONValue {
+        let plan = try planData(name, arguments)
+        let target = try athletes.resolve(athlete, planAthleteID: InterchangeAthlete.peekAthleteID(in: plan))
+        let tools = PlanTools(folder: target, calendar: calendar)
+        if name == "save_plan" {
+            return try tools.save(plan, fileName: arguments["fileName"]?.stringValue, now: now())
+        }
+        let verdict = try tools.validate(plan, now: now())
+        guard case .object(var members) = verdict.value else { return verdict.value }
+        members["draft"] = .string(drafts.store(plan))
+        members["next"] = .string(verdict.isValid
+            ? "Valid. After the athlete's go: save_plan with this draft id."
+            : "Fix every error with patch_plan on this draft id (only the changed values), then check again.")
+        return .object(members)
+    }
+
+    private func makeQueries(_ target: ExchangeFolder) throws(ExchangeError) -> ExchangeQueries {
+        ExchangeQueries(data: try target.load(), calendar: calendar, now: now())
+    }
+
+    private func exerciseHistory(_ arguments: JSONValue, in target: ExchangeFolder) throws(ExchangeError) -> JSONValue {
+        guard let name = arguments["exercise"]?.stringValue else { throw ExchangeError("\"exercise\" is required.") }
+        let queries = try makeQueries(target)
+        let exercise = try queries.resolveExercise(name)
+        let range = try queries.range(
+            from: arguments["from"]?.stringValue, to: arguments["to"]?.stringValue, defaultDays: 42
+        )
+        return queries.exerciseHistory(exercise, in: range)
+    }
+
+    /// `exercise_history`, and `weekly_series` and `training_load`, both per week over a range of dates.
+    private func seriesTool(
+        _ name: String, arguments: JSONValue, in target: ExchangeFolder
+    ) throws(ExchangeError) -> JSONValue {
+        if name == "exercise_history" { return try exerciseHistory(arguments, in: target) }
+        if name == "weekly_series" { return try weeklySeries(arguments, in: target) }
+        let queries = try makeQueries(target)
+        let range = try seriesRange(arguments, queries: queries)
+        return queries.trainingLoad(in: range, includeSessions: arguments["includeSessions"]?.boolValue ?? false)
+    }
+
+    private func weeklySeries(_ arguments: JSONValue, in target: ExchangeFolder) throws(ExchangeError) -> JSONValue {
+        let queries = try makeQueries(target)
+        var exercise: ExchangeData.Exercise?
+        if let name = arguments["exercise"]?.stringValue, !name.isEmpty {
+            exercise = try queries.resolveExercise(name)
+        }
+        let range = try seriesRange(arguments, queries: queries)
+        return queries.weeklySeries(
+            exercise: exercise, in: range, includeRides: arguments["includeRides"]?.boolValue ?? true
+        )
+    }
+
+    /// Issue #649: without either date the last `defaultSeriesDays` up to half a year ahead (so the
+    /// planned weeks of a block are in); with only `to`, the `defaultSeriesDays` before it.
+    private func seriesRange(
+        _ arguments: JSONValue, queries: ExchangeQueries
+    ) throws(ExchangeError) -> ClosedRange<Date> {
+        let from = arguments["from"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        let to = arguments["to"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        if to != nil {
+            return try queries.range(from: from, to: to, defaultDays: Self.defaultSeriesDays)
+        }
+        let today = calendar.startOfDay(for: now())
+        let start = calendar.date(byAdding: .day, value: -Self.defaultSeriesDays, to: today) ?? today
+        let end = calendar.date(byAdding: .day, value: 182, to: today) ?? today
+        return try queries.range(
+            from: from ?? ExchangeDates.day(start, calendar: calendar),
+            to: ExchangeDates.day(end, calendar: calendar), defaultDays: 0
+        )
+    }
+
+    /// The plan as file bytes: from `draft` (issue #649), patched by `changes` for `patch_plan`;
+    /// otherwise the `plan` argument — a JSON object is re-encoded, a string is taken as JSON text.
+    private func planData(_ name: String, _ arguments: JSONValue) throws(ExchangeError) -> Data {
+        if let id = arguments["draft"]?.stringValue, !id.isEmpty {
+            let stored = try drafts.plan(id)
+            guard name == "patch_plan" else { return stored }
+            return try patchedDraft(stored, changes: arguments["changes"])
+        }
+        guard name != "patch_plan" else { throw ExchangeError("\"draft\" is required: the id from validate_plan.") }
+        switch arguments["plan"] {
+        case .object?: return arguments["plan"]?.encoded() ?? Data()
+        case .string(let text)?: return Data(text.utf8)
+        default:
+            throw ExchangeError("""
+                Pass "draft" (the id validate_plan returned) or "plan" (the plan as a JSON object or JSON text).
+                """)
+        }
+    }
+
+    /// `patch_plan`: the draft with every change applied in order.
+    private func patchedDraft(_ stored: Data, changes: JSONValue?) throws(ExchangeError) -> Data {
+        guard case .array(let changes)? = changes, !changes.isEmpty else {
+            throw ExchangeError("\"changes\" must list at least one change.")
+        }
+        var plan: JSONValue
+        do {
+            plan = try JSONValue.decode(stored)
+        } catch {
+            throw ExchangeError(
+                "The draft is no JSON, so it can't be patched. Pass the whole plan to validate_plan."
+            )
+        }
+        for change in changes {
+            guard let path = change["path"]?.stringValue else {
+                throw ExchangeError("Every change needs a \"path\" (a JSON Pointer).")
+            }
+            let opName = change["op"]?.stringValue ?? "set"
+            guard let operation = JSONValue.PatchOperation(rawValue: opName) else {
+                throw ExchangeError("Unknown op \"\(opName)\" at \(path): use set, insert or remove.")
+            }
+            plan = try plan.patched(path, operation: operation, value: change["value"])
+        }
+        return plan.encoded()
+    }
+}

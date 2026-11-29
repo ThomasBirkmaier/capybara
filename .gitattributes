@@ -1,0 +1,12 @@
+# Text files are stored with LF line endings.
+* text=auto eol=lf
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.fit binary
+*.mcpb binary
+
+# Xcode's project file doesn't count towards the repository's language statistics.
+*.pbxproj linguist-generated

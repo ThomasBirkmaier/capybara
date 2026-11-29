@@ -1,0 +1,250 @@
+import Foundation
+import SwiftData
+
+/// Issue #516: one edit made to a planned day, recorded so it can be offered for the coming weeks
+/// ("Also apply to the coming weeks?"). An edit is replayed as a change, never as the resulting
+/// state, so a later week keeps its own progression: "+1 set" adds a set there too, "RPE +0.5"
+/// raises that week's RPE by 0.5. Exercises are matched by their catalog id (`Exercise.id`).
+nonisolated public enum PlanChange: Equatable, Sendable {
+    /// Which value of a set row a step changes.
+    public enum Field: Equatable, Sendable {
+        case reps, rpe, weight, duration
+    }
+
+    /// A new exercise; copied from the source day's planned exercise `plannedID` as it is when
+    /// the change is applied.
+    case addExercise(plannedID: UUID, exerciseID: UUID)
+    case removeExercise(exerciseID: UUID)
+    case replaceExercise(from: UUID, to: UUID)
+    case addSet(exerciseID: UUID)
+    case removeSet(exerciseID: UUID, index: Int)
+    case step(exerciseID: UUID, field: Field, index: Int, delta: Int)
+    /// The same step on every set of the exercise (the card's one-line "sets × reps @ RPE").
+    case stepAll(exerciseID: UUID, field: Field, delta: Int)
+    case toggleAMRAP(exerciseID: UUID, index: Int)
+}
+
+/// The edits of one planning session on a day, in order. Edits to an exercise added in the same
+/// session are folded into its add (the add copies the finished exercise), so nothing is applied
+/// twice. The fold goes by the planned exercise edited (`PlannedExercise.id`), so an edit of an
+/// exercise that was already on the day is kept even when the same catalog exercise was added too.
+nonisolated public struct PlanChangeLog: Equatable, Sendable {
+    public private(set) var changes: [PlanChange] = []
+
+    public init() {}
+
+    public var isEmpty: Bool { changes.isEmpty }
+
+    public mutating func clear() { changes.removeAll() }
+
+    /// Records `change`, made on the planned exercise `plannedID` (ignored for an add, which
+    /// names its own).
+    public mutating func record(_ change: PlanChange, on plannedID: UUID? = nil) {
+        if case .addExercise = change {
+            changes.append(change)
+            return
+        }
+        guard let plannedID, let index = addIndex(of: plannedID) else {
+            changes.append(change)
+            return
+        }
+        switch change {
+        case let .replaceExercise(_, to):
+            changes[index] = .addExercise(plannedID: plannedID, exerciseID: to)
+        case .removeExercise:
+            changes.remove(at: index)
+        default:
+            break
+        }
+    }
+
+    private func addIndex(of plannedID: UUID) -> Int? {
+        changes.lastIndex {
+            if case let .addExercise(id, _) = $0 { return id == plannedID }
+            return false
+        }
+    }
+}
+
+/// Replays a day's `PlanChangeLog` onto the same day of the coming weeks.
+@MainActor
+public enum PlanPropagation {
+
+    /// What the replay needs besides the log, supplied by the planner screen.
+    public struct Context {
+        /// The catalog exercise for an id (for "replace").
+        public var exercise: (UUID) -> Exercise?
+        /// The weight step for a planned exercise (its own step or the global one, issue #510).
+        public var weightStep: (PlannedExercise) -> Double
+
+        public init(
+            exercise: @escaping (UUID) -> Exercise?,
+            weightStep: @escaping (PlannedExercise) -> Double
+        ) {
+            self.exercise = exercise
+            self.weightStep = weightStep
+        }
+    }
+
+    /// The days a change to `day` is offered for: the strength day in the same place (n-th
+    /// strength day of its week) of every later week of the block that is still planned and holds
+    /// no training data. Rides and trained days are never touched.
+    public static func targetDays(after day: TrainingDay) -> [TrainingDay] {
+        guard !day.isCycling, let cycle = day.cycle, let block = cycle.block else { return [] }
+        let strength = cycle.sortedDays.filter { !$0.isCycling && $0.rideOrigin == nil }
+        guard let slot = strength.firstIndex(where: { $0.id == day.id }) else { return [] }
+        return block.sortedCycles
+            .filter { $0.sortOrder > cycle.sortOrder }
+            .compactMap { later in
+                let days = later.sortedDays.filter { !$0.isCycling && $0.rideOrigin == nil }
+                return days.indices.contains(slot) ? days[slot] : nil
+            }
+            .filter { $0.status == .planned && !BlockPlanner.holdsTrainingData($0) }
+    }
+
+    /// Applies `log` to every target day of `source` and saves once. Returns how many days
+    /// changed. An edit that doesn't fit a day (the exercise isn't there, the set doesn't exist)
+    /// is skipped for that day.
+    @discardableResult
+    public static func apply(
+        _ log: PlanChangeLog, from source: TrainingDay, context: ModelContext, using helpers: Context
+    ) -> Int {
+        guard !log.isEmpty else { return 0 }
+        var changedDays = 0
+        for target in targetDays(after: source) {
+            var changed = false
+            for change in log.changes {
+                let fitted = apply(change, to: target, from: source, context: context, helpers)
+                changed = changed || fitted
+            }
+            if changed { changedDays += 1 }
+        }
+        context.saveChanges()
+        return changedDays
+    }
+
+    /// Applies one change to one day; false when it didn't fit.
+    private static func apply(
+        _ change: PlanChange, to day: TrainingDay, from source: TrainingDay,
+        context: ModelContext, _ helpers: Context
+    ) -> Bool {
+        switch change {
+        case let .addExercise(plannedID, exerciseID):
+            guard firstPlanned(exerciseID, in: day) == nil,
+                  let original = source.exercises.first(where: { $0.id == plannedID }) else { return false }
+            copy(original, to: day, context: context)
+            return true
+        case let .removeExercise(id):
+            guard let planned = firstPlanned(id, in: day) else { return false }
+            day.exercises.removeAll { $0.id == planned.id }
+            context.delete(planned)
+            return true
+        case let .replaceExercise(from, to):
+            guard let planned = firstPlanned(from, in: day), let replacement = helpers.exercise(to) else {
+                return false
+            }
+            replace(planned, with: replacement, helpers)
+            return true
+        case let .addSet(id), let .removeSet(id, _), let .step(id, _, _, _), let .stepAll(id, _, _),
+             let .toggleAMRAP(id, _):
+            guard let planned = firstPlanned(id, in: day),
+                  let updated = setPlans(after: change, on: planned, helpers) else { return false }
+            planned.updateSetPlans(updated)
+            return true
+        }
+    }
+
+    /// The set rows of `planned` after a set-level change; nil when it doesn't fit (no such set).
+    private static func setPlans(
+        after change: PlanChange, on planned: PlannedExercise, _ helpers: Context
+    ) -> [SetPlan]? {
+        let plans = planned.resolvedSetPlans
+        switch change {
+        case .addSet:
+            return PlanEditor.addingSet(to: plans, base: planned.baseSetPlan)
+        case let .removeSet(_, index):
+            // The same row where it exists, else the last one: "one set fewer" still holds.
+            let row = plans.indices.contains(index) ? index : plans.count - 1
+            return PlanEditor.removingSet(from: plans, at: row)
+        case let .step(_, field, index, delta):
+            return stepped(planned, field: field, index: index, delta: delta, helpers)
+        case let .stepAll(_, field, delta):
+            return steppingAll(planned, field: field, delta: delta, weightStep: helpers.weightStep(planned))
+        case let .toggleAMRAP(_, index):
+            return PlanEditor.togglingAMRAP(in: plans, at: index)
+        case .addExercise, .removeExercise, .replaceExercise:
+            return nil
+        }
+    }
+
+    /// `field` stepped by `delta` on every set of `planned`, weights by `weightStep`; nil without
+    /// sets. Shared with the planner's one-line card so both step the same way.
+    public static func steppingAll(
+        _ planned: PlannedExercise, field: PlanChange.Field, delta: Int, weightStep: Double
+    ) -> [SetPlan]? {
+        var plans = planned.resolvedSetPlans
+        guard !plans.isEmpty else { return nil }
+        for index in plans.indices {
+            if let updated = stepped(plans, field: field, index: index, delta: delta, weightStep: weightStep) {
+                plans = updated
+            }
+        }
+        return plans
+    }
+
+    private static func stepped(
+        _ planned: PlannedExercise, field: PlanChange.Field, index: Int, delta: Int, _ helpers: Context
+    ) -> [SetPlan]? {
+        stepped(
+            planned.resolvedSetPlans, field: field, index: index, delta: delta,
+            weightStep: helpers.weightStep(planned)
+        )
+    }
+
+    private static func stepped(
+        _ plans: [SetPlan], field: PlanChange.Field, index: Int, delta: Int, weightStep: Double
+    ) -> [SetPlan]? {
+        switch field {
+        case .reps: return PlanEditor.steppingReps(in: plans, at: index, by: delta)
+        case .rpe: return PlanEditor.steppingRPE(in: plans, at: index, by: delta)
+        case .duration: return PlanEditor.steppingDuration(in: plans, at: index, by: delta)
+        case .weight:
+            return PlanEditor.steppingWeight(in: plans, at: index, by: delta, increment: weightStep)
+        }
+    }
+
+    private static func firstPlanned(_ exerciseID: UUID, in day: TrainingDay) -> PlannedExercise? {
+        day.sortedExercises.first { $0.exercise?.id == exerciseID }
+    }
+
+    /// Same rules as the planner's own "Replace exercise": a weight planned for another load mode
+    /// doesn't carry over (#430); a time or reps target is seeded only when the slot has none.
+    private static func replace(_ planned: PlannedExercise, with replacement: Exercise, _ helpers: Context) {
+        if let previous = planned.exercise, previous.load != replacement.load {
+            planned.clearPlannedWeights()
+        }
+        planned.exercise = replacement
+        if SetTarget.needsHoldSeed(currentDuration: planned.plannedDurationManual, target: replacement.target) {
+            planned.plannedDurationManual = replacement.holdSeedSeconds
+        }
+        if SetTarget.needsRepsSeed(currentReps: planned.plannedReps, target: replacement.target) {
+            planned.plannedReps = 8
+        }
+    }
+
+    private static func copy(_ original: PlannedExercise, to day: TrainingDay, context: ModelContext) {
+        let planned = PlannedExercise()
+        planned.exercise = original.exercise
+        planned.exerciseNameSnapshot = original.exerciseNameSnapshot
+        planned.plannedSets = original.plannedSets
+        planned.plannedReps = original.plannedReps
+        planned.targetRPE = original.targetRPE
+        planned.plannedWeightManual = original.plannedWeightManual
+        planned.plannedDurationManual = original.plannedDurationManual
+        planned.setPlanOverrides = original.setPlanOverrides
+        planned.sortOrder = (day.sortedExercises.last?.sortOrder ?? -1) + 1
+        planned.day = day
+        day.exercises.append(planned)
+        context.insert(planned)
+    }
+}

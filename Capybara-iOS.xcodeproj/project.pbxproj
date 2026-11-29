@@ -1,0 +1,578 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		45CAB100000000000000A003 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45CAB100000000000000A002 /* BuildInfo.swift */; };
+		45CAB100000000000000E00C /* CapybaraTraining in Frameworks */ = {isa = PBXBuildFile; productRef = 45CAB100000000000000E00A /* CapybaraTraining */; };
+		45CAB100000000000000B00B /* CapybaraLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 45CAB100000000000000B002 /* CapybaraLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		45CAB100000000000000B00D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 453511C12FDD2F3700C65B2A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 45CAB100000000000000B001;
+			remoteInfo = CapybaraLiveActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		45CAB100000000000000B00C /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				45CAB100000000000000B00B /* CapybaraLiveActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		45CAB100000000000000A002 /* BuildInfo.swift */ = {isa = PBXFileReference; explicitFileType = sourcecode.swift; path = BuildInfo.swift; sourceTree = DERIVED_FILE_DIR; };
+		45CAB100000000000000D002 /* Capybara-iOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Capybara-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		45CAB100000000000000F001 /* CLAUDE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CLAUDE.md; sourceTree = "<group>"; };
+		45CAB100000000000000F002 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		45CAB100000000000000B002 /* CapybaraLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CapybaraLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		45CAB100000000000000D006 /* CapybaraIOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CapybaraIOS;
+			sourceTree = "<group>";
+		};
+		45CAB100000000000000F006 /* docs */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = docs;
+			sourceTree = "<group>";
+		};
+		45CAB100000000000000B006 /* CapybaraLiveActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CapybaraLiveActivity;
+			sourceTree = "<group>";
+		};
+		45CAB100000000000000B00A /* CapybaraShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CapybaraShared;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		45CAB100000000000000D004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				45CAB100000000000000E00C /* CapybaraTraining in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		45CAB100000000000000B004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		453511C02FDD2F3700C65B2A = {
+			isa = PBXGroup;
+			children = (
+				45CAB100000000000000F001 /* CLAUDE.md */,
+				45CAB100000000000000F002 /* README.md */,
+				45CAB100000000000000D006 /* CapybaraIOS */,
+				45CAB100000000000000B00A /* CapybaraShared */,
+				45CAB100000000000000B006 /* CapybaraLiveActivity */,
+				45CAB100000000000000F006 /* docs */,
+				45CAB100000000000000A002 /* BuildInfo.swift */,
+				453511CA2FDD2F3700C65B2A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		453511CA2FDD2F3700C65B2A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				45CAB100000000000000D002 /* Capybara-iOS.app */,
+				45CAB100000000000000B002 /* CapybaraLiveActivity.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		45CAB100000000000000D001 /* Capybara-iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 45CAB100000000000000D009 /* Build configuration list for PBXNativeTarget "Capybara-iOS" */;
+			buildPhases = (
+				45CAB100000000000000A001 /* Generate BuildInfo.swift */,
+				45CAB100000000000000D003 /* Sources */,
+				45CAB100000000000000D004 /* Frameworks */,
+				45CAB100000000000000D005 /* Resources */,
+				45CAB100000000000000A010 /* Pack Claude extension */,
+				45CAB100000000000000B00C /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				45CAB100000000000000B00E /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				45CAB100000000000000D006 /* CapybaraIOS */,
+				45CAB100000000000000B00A /* CapybaraShared */,
+			);
+			name = "Capybara-iOS";
+			packageProductDependencies = (
+				45CAB100000000000000E00A /* CapybaraTraining */,
+			);
+			productName = "Capybara-iOS";
+			productReference = 45CAB100000000000000D002 /* Capybara-iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		45CAB100000000000000B001 /* CapybaraLiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 45CAB100000000000000B009 /* Build configuration list for PBXNativeTarget "CapybaraLiveActivity" */;
+			buildPhases = (
+				45CAB100000000000000B003 /* Sources */,
+				45CAB100000000000000B004 /* Frameworks */,
+				45CAB100000000000000B005 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				45CAB100000000000000B006 /* CapybaraLiveActivity */,
+				45CAB100000000000000B00A /* CapybaraShared */,
+			);
+			name = CapybaraLiveActivity;
+			packageProductDependencies = (
+			);
+			productName = CapybaraLiveActivity;
+			productReference = 45CAB100000000000000B002 /* CapybaraLiveActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		453511C12FDD2F3700C65B2A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2640;
+				LastUpgradeCheck = 2650;
+				TargetAttributes = {
+					45CAB100000000000000D001 = {
+						CreatedOnToolsVersion = 26.4.1;
+					};
+					45CAB100000000000000B001 = {
+						CreatedOnToolsVersion = 26.4.1;
+					};
+				};
+			};
+			buildConfigurationList = 453511C42FDD2F3700C65B2A /* Build configuration list for PBXProject "Capybara-iOS" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 453511C02FDD2F3700C65B2A;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				45CAB100000000000000E0C1 /* XCLocalSwiftPackageReference "Packages/CapybaraTraining" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 453511CA2FDD2F3700C65B2A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				45CAB100000000000000D001 /* Capybara-iOS */,
+				45CAB100000000000000B001 /* CapybaraLiveActivity */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		45CAB100000000000000D005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		45CAB100000000000000B005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		45CAB100000000000000A001 /* Generate BuildInfo.swift */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/.git/HEAD",
+				"$(SRCROOT)/.git/logs/HEAD",
+			);
+			name = "Generate BuildInfo.swift";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/BuildInfo.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nSR=\"$SRCROOT\"\nBRANCH=unknown\nCOMMIT=unknown\nif [ -f \"$SR/.git/HEAD\" ]; then\n  HEADLINE=$(cat \"$SR/.git/HEAD\" 2>/dev/null || echo \"\")\n  case \"$HEADLINE\" in\n    \"ref: refs/heads/\"*)\n      BRANCH=\"${HEADLINE#ref: refs/heads/}\"\n      ;;\n    ?*)\n      BRANCH=detached\n      COMMIT=$(printf '%s' \"$HEADLINE\" | cut -c1-7)\n      ;;\n  esac\nfi\nif [ \"$COMMIT\" = \"unknown\" ] && [ -f \"$SR/.git/logs/HEAD\" ]; then\n  LAST=$(tail -n1 \"$SR/.git/logs/HEAD\" 2>/dev/null || echo \"\")\n  SHA=$(printf '%s' \"$LAST\" | cut -d' ' -f2)\n  if [ -n \"$SHA\" ]; then COMMIT=$(printf '%s' \"$SHA\" | cut -c1-7); fi\nfi\nBUILD_DATE=$(date +%Y-%m-%dT%H:%M:%S%z)\nVERSION=\"${MARKETING_VERSION} (${CURRENT_PROJECT_VERSION})\"\n# Escape backslashes and double quotes so the values stay valid inside the generated\n# Swift string literals (git permits \" in ref names).\nesc() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'; }\nVERSION=$(esc \"$VERSION\")\nBRANCH=$(esc \"$BRANCH\")\nCOMMIT=$(esc \"$COMMIT\")\nBUILD_DATE=$(esc \"$BUILD_DATE\")\nmkdir -p \"$DERIVED_FILE_DIR\"\ncat > \"$DERIVED_FILE_DIR/BuildInfo.swift\" <<EOF\n// Generated at build time by the \"Generate BuildInfo.swift\" run-script phase. Do not edit.\nenum BuildInfo {\n    static let version = \"$VERSION\"\n    static let branch = \"$BRANCH\"\n    static let commit = \"$COMMIT\"\n    static let buildDate = \"$BUILD_DATE\"\n}\nEOF\n";
+		};
+		45CAB100000000000000A010 /* Pack Claude extension */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Pack Claude extension";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# Issue #620: the Mac extension and the planning guide travel with the app.\n\"$SRCROOT/Packages/CapybaraMCP/Extension/pack-into-app.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		45CAB100000000000000D003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				45CAB100000000000000A003 /* BuildInfo.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		45CAB100000000000000B003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		45CAB100000000000000B00E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 45CAB100000000000000B001 /* CapybaraLiveActivity */;
+			targetProxy = 45CAB100000000000000B00D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		453511EA2FDD2F3900C65B2A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		453511EB2FDD2F3900C65B2A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		45CAB100000000000000D007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 85MBLM5G92;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "CapybaraIOS-Support/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		45CAB100000000000000D008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 85MBLM5G92;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "CapybaraIOS-Support/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		45CAB100000000000000B007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 85MBLM5G92;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "CapybaraLiveActivity-Support/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Capybara;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios.LiveActivity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		45CAB100000000000000B008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 85MBLM5G92;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "CapybaraLiveActivity-Support/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Capybara;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios.LiveActivity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		453511C42FDD2F3700C65B2A /* Build configuration list for PBXProject "Capybara-iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				453511EA2FDD2F3900C65B2A /* Debug */,
+				453511EB2FDD2F3900C65B2A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		45CAB100000000000000D009 /* Build configuration list for PBXNativeTarget "Capybara-iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				45CAB100000000000000D007 /* Debug */,
+				45CAB100000000000000D008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		45CAB100000000000000B009 /* Build configuration list for PBXNativeTarget "CapybaraLiveActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				45CAB100000000000000B007 /* Debug */,
+				45CAB100000000000000B008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		45CAB100000000000000E0C1 /* XCLocalSwiftPackageReference "Packages/CapybaraTraining" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/CapybaraTraining;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		45CAB100000000000000E00A /* CapybaraTraining */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CapybaraTraining;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 453511C12FDD2F3700C65B2A /* Project object */;
+}

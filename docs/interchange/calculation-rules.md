@@ -1,0 +1,567 @@
+# Calculation rules behind the numbers in the export
+
+This file writes down the rules by which the app computes the derived numbers: 1RM estimate, weekly
+series, training load and the figures of the rides. `export-v2.md` and `export-v1.md` say **what**
+is in which field; this file says **how** it is computed, precisely enough to recompute it without
+the code.
+
+That is exactly what the second calculator `tools/recalc` does (issue #667): it knows only this
+documentation, recomputes an export and reports every deviation. When a rule in the calculation core
+changes, this file changes with it, otherwise the second calculator raises an alarm.
+
+Rounding everywhere means rounding half away from zero.
+
+## Strength
+
+### Which exercise, which set counts
+
+- A slot on a day counts for the exercise that was **done**: `loggedExerciseId` if there was a
+  substitute, otherwise `exerciseId`. That holds for the slot's plan and log.
+- A set counts as **done** if its measure is above 0: the weight for `loaded`, the duration for timed
+  exercises, otherwise the reps. `skipped` in the export is exactly the opposite of that.
+- **Tonnage** of a day: sum of reps × weight over the done sets of the `loaded` exercises.
+
+### RPE table
+
+The table has a single row. A set sits at position `e = reps + (10 − RPE)`, the estimated reps to
+failure:
+
+| e | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| % of 1RM | 100 | 95.5 | 92.2 | 89.2 | 86.3 | 83.7 | 81.1 | 78.6 | 76.2 | 73.9 | 71.6 | 69.4 | 67.2 | 65.0 | 62.8 |
+
+- The RPE is limited to 6 to 10. Values in between (RPE 7.5) lie on a straight line between their
+  neighbours. Beyond `e = 15` the last value stays.
+- Up to `e = 10` these are the published RTS values (Tuchscherer). From `e = 11` the app continues
+  the row in a straight line; the published table falls more steeply there (70.7 / 68.0 / 65.3 / 62.6
+  / 59.9). Whether this stays is open (issue #667).
+
+### Personal load curve (`profile.loadCurves`, #734)
+
+The table fits the average. Every main lift of an athlete has a curve of its own that bends the
+table with one number, the **slope** `s`:
+
+`share = table share × exp(s × (e − 1) ÷ 10)`
+
+with `e` as in the table (RPE limited to 6 to 10, `e` to 1 to 15). A single at RPE 10 stays 100 %:
+the 1RM is a true single. A negative `s` means long sets are harder for the athlete than the table
+says.
+
+- **Where it applies.** Everywhere the app turns a 1RM into a weight or a set into a 1RM: suggested
+  and planned weights (also for `plannedRpe` and the tonnage), e1RM, running 1RM estimate, record
+  check, weekly series and `focus`. A variation reads its base exercise's curve, every other exercise
+  the table. Not for the strain of the training load and not for the estimated 1RM of an imported
+  old block (`InterchangeHistoryOneRepMaxes`, which stays on the table).
+- **In force** only once the main lift was measured on at least **20 calendar days**
+  (`personal: true`); before that the app calculates with `s = 0`, that is, exactly with the table.
+  In force, `s` is rounded to three decimals (as it stands in `profile.loadCurves`) and limited to
+  −0.25 to +0.25; beyond that a longer set would no longer get lighter.
+- **Learning.** From the measurements of the running 1RM estimate (see there) of all the athlete's
+  main lifts, but only those with RPE ≥ 7. One shared Kalman filter in the logarithm. State: `m` per
+  main lift (log 1RM), one shared slope `a` of the athlete and per main lift a deviation `d`. Start:
+  `a = d = 0`, variance of `a` 0.08², each `d` 0.04², no covariances.
+  - Order: by calendar day, then exercise ID (upper case, ascending), then the order of the
+    exercise's measurements.
+  - Before the measurements of a later day, the variance of every `m` grows by
+    `calendar days × 0.004²`.
+  - Measurement: `y = ln(weight) − ln(table share)`, `f = (e − 1) ÷ 10`, row `h` with 1 at the
+    exercise's `m`, `f` at `a` and `f` at the exercise's `d`; noise `R` = error² as in the running
+    estimate.
+  - An exercise's first measurement sets `m = y − f × (a + d)` and strikes the row and column of `m`
+    from the covariance, with variance `R`.
+  - Every further one: `S = h·P·hᵀ + R`, `K = P·hᵀ ÷ S`, `x = x + K × (y − h·x)`, `P = P − K·(h·P)`.
+  - Result per exercise: `slope = a + d`, `deviation = √(P[a,a] + P[d,d] + 2 P[a,d])` (to three
+    decimals), `measuredDays` = calendar days with at least one such measurement.
+- It is always computed from the whole history, nothing is stored: sets imported later take effect
+  the next time the app opens.
+- The session itself (suggestions, record check, summary after the session) and the record check of
+  a read-in weekly sheet learn only from the days before the training day, so a set is never checked
+  with a curve it moved itself. Export, weekly series, history and `focus` read all sets with the
+  export's curve.
+- Assumes: the athlete rates short and long sets equally honestly and trains more than one rep
+  range.
+  If not: a habit in rating (say, rating long sets too easy) looks like a different curve and is
+  learned with it; whoever trains only one range gives the slope hardly anything to learn, and it
+  stays near 0.
+
+### Estimated 1RM (e1RM)
+
+`e1RM = weight ÷ share` (share by the exercise's curve). Only a **reliable** set counts as an
+estimate: RPE ≥ 7 and at most 8 reps. Lighter or longer sets give no e1RM and never a record.
+
+### Weekly series (`weeklySeries.lifts`)
+
+A week is a cycle. Per main lift (`main_lift`, weight × reps) and week:
+
+- `weekStart`: date of the cycle's first day.
+- `e1rmKg`: best e1RM of the week's reliable sets.
+- `hardSets`, `plannedHardSets`: sets of this exercise with RPE ≥ 7; a done set without a logged RPE
+  counts with its planned one.
+- `firstSetRpe`: per completed day the RPE of the **first done set with the day's highest weight**
+  (the top set, not the set that came first in time), averaged over the days of the week.
+- `plannedRpe`: per day the planned RPE of the planned top set, averaged over the days of the week.
+  The top set is the first planned set with the highest planned weight. If it has no RPE, the value
+  is missing for that day.
+  - The planned weight of a set is the weight the app suggests for it: `the day's 1RM × share` (by
+    the curve, since `rulesVersion` 4) from reps and RPE, rounded to the exercise's weight step
+    (`weightStepKg`, 0.5 kg here without a step of its own; a half rounds up).
+  - The weight entered in the plan (`weightKg`) counts only for a set without a suggestion, that is,
+    without a 1RM for the day, without reps or without RPE. In a plan with entered weights the top
+    set can therefore be a different one than the heaviest entered set.
+  - The day's 1RM is the value frozen in the block (`plannedOneRepMaxes`), otherwise the newest
+    state from `oneRepMaxHistory` whose day is not after the training day. If there is none, a
+    running or planned block takes the oldest state, a closed block none. An exercise without a value
+    of its own calculates with its base exercise's 1RM × factor.
+- `deload`: if the week carries a flag, it applies. Otherwise it is a deload if the cycle's name
+  contains "Deload" or its planned hard sets **of all exercises** are below 60 % of the median of the
+  block's weeks. Only weeks with at least one planned hard set go into the median; a week without
+  one is never a deload because of its volume. With an even number of weeks, the median is the mean
+  of the two middle values (since `rulesVersion` 3, issue #667; before that the upper of the two).
+  Assumes: a deload is flagged or named as one, or it plans clearly fewer sets from RPE 7.
+  If not: an unflagged deload with as many sets from RPE 7 at less weight counts as a normal week; a
+  normal week planned shorter (holiday) counts as a deload.
+
+### Current 1RMs
+
+`oneRepMaxes` in the context file is, per exercise, the newest value from `oneRepMaxHistory`. An
+adopted suggestion (`projected`) stays, even if the set behind it is changed later (issue #668).
+
+### Running 1RM estimate (#664, in the export since #708)
+
+What the athlete can lift right now, from all rated sets of a main lift (weight × reps) instead of
+from a max attempt. It stands as `now` with `nowBand` in `focus.standing`, and its highest level
+since #745 as `best`.
+
+**Measurements.**
+- What counts are the done sets of the main lift itself (also when logged as a substitute, not its
+  variations) on completed days, per calendar day in the order day, slot, set.
+- Sets directly after one another with the same weight and the same reps are a **group**. A group
+  gives at most one measurement: its first set with a usable rating.
+- Usable is a set with a weight above 0, 1 to 12 reps, RPE 6 to 10 and
+  `e = reps + (10 − RPE)` at most 15.
+- Measured value: `weight ÷ share` by the exercise's curve, as for the e1RM, but here also for sets
+  below RPE 7 and above 8 reps.
+- Error of a measurement (as a share): 2 % + 1 % per rep in reserve (`10 − RPE`) + 0.4 % per rep
+  beyond the first + 1.5 % per group already measured on the same day (at most two count).
+
+**Filter.** Computed in the natural logarithm of the measured value, with mean `m` and variance
+`v`:
+- The first measurement sets `m` = its value and `v` = error².
+- Before the measurements of a later day, `v` grows by `calendar days since the last measured day ×
+  0.004²`.
+- Every further measurement: `g = v ÷ (v + error²)`, then `m = m + g × (value − m)` and
+  `v = v × (1 − g)`.
+- State after a day: estimate `exp(m)`, spread `√v`.
+
+**State at the export.** The last state up to the day of the export; its spread grows by the days
+since (`√(v + days × 0.004²)`).
+- `now` = estimate, `nowBand` = estimate × spread × 1.28 (80 % band, ± kg), both to one decimal.
+- `nowDate` = last measured day, `nowSessions` = measured days of the last 42 days (the day 42 days
+  ago no longer counts), `nowRecent` = `nowSessions > 0`.
+
+**Highest level** (`best`, since #745, `rulesVersion` 6): the largest estimate `exp(m)` among all
+states up to the day of the export (without the grown spread), the earliest on a tie; `bestDate` is
+its day. A single strong day pulls the estimate along only by its share `g`, not all the way.
+
+Assumes: the RPE is honest and scatters only randomly around the table (or the curve), and strength
+changes slowly (by about 0.4 % per square root of the days).
+If not: a break leaves the centre where it is and only lets the band grow; a real loss shows only
+with the next sets. Good days are rated with more reserve and so count less, which puts the estimate
+somewhat low (by 0.4 % in the simulation of #750). The first measured day is an unsmoothed state and
+can remain `best`. The main lift's traffic light (only in the app, not in the export) compares the
+estimate with the one six weeks earlier, so for a young exercise with that first state; since #750
+the change must therefore also reach `√(spread then² − spread now²)`, which is how much an
+unsmoothed reference scatters. A real gain of 1 % per week thus shows about two weeks later for a new
+exercise (from week 5 to 7 instead of 2 to 5); for established exercises nothing changes.
+
+### Learned factor of a variation (`profile.learnedFactors`, #735)
+
+What a variation's sets say about its factor. It is learned for every variation with a load, reps as
+its target, a factor above 0 and a main lift as its base. The app only suggests the learned factor;
+the entered one stays in force until the athlete adopts it.
+
+**Measured days.**
+- What counts are the variation's measurements as in the running 1RM estimate (groups, errors), read
+  with the base exercise's curve, but only reliable sets: RPE ≥ 7 and 1 to 8 reps.
+- One value per calendar day: the mean of the logarithms weighted by 1 ÷ error², with the variance of
+  the most precise set (error² of the smallest error), because the sets of one day are not
+  independent.
+
+**Filter.** In the logarithm of the factor, with mean `m` and variance `v`:
+- Start: `m = ln(entered factor)`, `v = 0.08²`.
+- Per measured day, the last state of the base exercise's running estimate from an earlier day
+  (estimate `B`, spread `b`, age `a` calendar days). If it is missing or `a` is above 42, the day
+  measures nothing and doesn't count.
+- Before every further measured day, `v` grows by `calendar days since the last × 0.002²`.
+- Measurement `w = day value − ln(B)`, noise `r = day variance + b² + a × 0.004²`;
+  `g = v ÷ (v + r)`, then `m = m + g × (w − m)` and `v = v × (1 − g)`.
+- Result: `factor = exp(m)`, `deviation = √v`, `measuredDays` = days counted. Without a counted day,
+  no entry.
+
+**Suggestion** (`proposed`): at least 6 measured days, `|ln(factor ÷ entered)|` above 0.03 and above
+`deviation`, and, rounded to 0.01, still different from the entered factor; then the rounded value.
+In the export, `factor` and `deviation` are given to three decimals.
+
+Assumes: the base exercise was measured in the 42 days before the variation's day, and its estimate
+is still right on that day.
+If not: without a fresh measurement of the base exercise the day learns nothing; if its estimate is
+off (say, after a break from the base exercise), the error moves into the factor.
+
+## Training load (`trainingLoad`)
+
+### Load of a session
+
+- **Strength** (`sessionRPE`): mean RPE × minutes ÷ 6.
+  - What counts is a strength day that isn't skipped and has at least one done set of an exercise of
+    the kinds `main_lift`, `variation` or `accessory`. Sets of other kinds (warm-up, mobility, rehab)
+    count neither as a set nor with their RPE.
+  - RPE: mean of the rated ones among these sets, 7 without a rated set.
+  - Time: the day's stopwatch time. Without a stopwatch time, 180 s per set. If the stopwatch time is
+    below 30 s per set, the sets were entered afterwards and the clock only measured the typing; then
+    180 s per set count as well (since issue #667). At most 4 hours.
+  - Date: start of the session (`startedAt`), otherwise the day's date.
+  - Assumes: the mean RPE of the sets and the time of the session describe its effort.
+    If not: long rests between the sets raise the load without more work, many light sets lower the
+    mean RPE; a session entered afterwards counts with 180 s per set, however long it was.
+- **Ride with power** (`power`): hours × (NP ÷ FTP)² × 100. The ride's NP, otherwise its average
+  power. FTP: for a session ridden in Capybara the value it was started with, otherwise that of the
+  ride's day (see "Power profile of a day").
+- **Ride without power but with heart rate** (`heartRate`): hours × (avg HR ÷ threshold HR)² × 100.
+  Threshold HR = the day's LTHR if the profile has one, otherwise 0.9 × the day's max HR.
+  Assumes: heart rate follows the load, and the day's LTHR or max HR is right.
+  If not: heat, fatigue or illness raise the heart rate and with it the load; a threshold HR that is
+  too high lowers it squared (5 % too high, about 9 % less load).
+- **Otherwise** (`sessionRPE`): RPE × minutes ÷ 6, a ride without RPE counts with 5.
+- The intensity (NP ÷ FTP, HR ÷ threshold HR) is capped at 1.5.
+- Time of an imported ride: the moving time, without it the total time.
+
+### Fitness, fatigue, form
+
+Daily load = sum of the loads of the sessions that began on that calendar day. For every day from
+the first day of the data until today, also for days without training:
+
+```
+fitness += (daily load − fitness) ÷ 42
+fatigue += (daily load − fatigue) ÷ 7
+form     = fitness − fatigue
+```
+
+Both curves start before the first day with the mean daily load of the first 42 days (since #652;
+before that at 0). The weekly table begins on Monday and shows the curve on the last day of the week,
+in the running week today.
+
+### Blocks
+
+A block reaches from its first day to the end of its last day, at most to the export.
+`weeks` = duration ÷ 7 days, at least 1. The "per week" values are sums over the sessions in this
+period ÷ `weeks`. The container for free rides and blocks in planning are missing.
+
+### Strain
+
+The `strain` of a strength session is the sum over the sets: the exercise's factor × reps ×
+e^(10.4 × (table share − 1)), with the table share from reps and RPE (7 without RPE). The exercise's
+factor is not in the export, so the value can't be recomputed from it.
+
+## Rides
+
+### Series
+
+All figures compute on a series with one value per second. Heart rate, power and cadence are rounded
+to whole numbers per data point; a heart rate of 0 is not a measured value.
+
+**Gaps:** a gap of at most 10 s between two measured values is filled with the value before it.
+Longer gaps (pauses) stay gaps.
+
+### Figures
+
+- **NP:** 30-s moving average of the power, its fourth power averaged, of that the fourth root.
+  Computed over the seconds with a value of the filled series, longer gaps are cut out (since #652;
+  before that every gap was cut out). Below 30 s, no value.
+- **Bests** (5 s, 1 min, 5 min, 20 min): highest mean over the window, rounded to whole watts. For
+  imported rides on the filled series; a remaining gap counts as 0 W.
+- **20-minute heart rate:** highest 20-min mean of the heart rate, same rules.
+- **Held max heart rate:** the highest value not undercut for 5 s in a row (the largest minimum of a
+  5-s window without a gap). A single outlier of the strap thus doesn't count.
+- **Work:** sum of the power per second ÷ 1000, in kJ.
+- **Decoupling (Pa:HR):** over the work seconds with power above 0 and a heart rate: power ÷ heart
+  rate of the first half against the second, `(first − second) ÷ first × 100`. Work seconds are the
+  session's intervals (segments whose power target reaches at least 90 % of the hardest one),
+  without intervals the whole ride. Below 120 such seconds, no value.
+
+### Table of imported activities
+
+The file wins where it has a summary of its own (FIT: the `session` message; TCX: distance as the
+sum of the laps). Otherwise from the data points: average power and average heart rate as the mean
+of the points (heart rate without zeros), cadence only while pedalling (above 0), distance the last
+distance value, otherwise the length of the track.
+
+### Power profile of a day (#631)
+
+For every ride the FTP, MAP, max HR and LTHR of its **start time** apply, each value on its own:
+
+1. **Known:** the newest entry from `profile.powerHistory` or starting value of a session ridden in
+   Capybara that lies on or before that time and has the value. Today's profile applies from the
+   beginning of its test day (without a test date from when the athlete was created) and wins as long
+   as no newer point has the value; if it lacks a value an older point had, the value is gone from
+   then on.
+2. **Estimated** from the rides of the time:
+   - **FTP and MAP** (since `rulesVersion` 5, #746; since `rulesVersion` 9 with #758): every ride
+     with the value (> 0) and `time − 730 × 24 hours < start ≤ time` counts with
+     `share × value × discount` (FTP: share 95 %, value the best 20 min; MAP: share 100 %, value the
+     best 5 min). Age = `(time − start)` in days as a decimal (seconds ÷ 86 400); discount = 1 up to
+     an age of 90 days, up to 365 days `max(0.9; 1 − 0.005 × (age − 90) ÷ 7)` (0.5 % per week, but
+     not below 90 %), after that `0.9 − 0.005 × (age − 365) ÷ 7`. The estimate is the highest of
+     these values, rounded to whole numbers (halves up); with fewer than 3 rides with the value in
+     these 730 days there is none. Up to `rulesVersion` 8: only the 365 days, discount without a
+     floor (`1 − 0.005 × (age − 90) ÷ 7`); a ride dropped out after a year at about 85 %.
+     Assumes: without new evidence, form falls by at most 0.5 % per week and not below 90 % in the
+     first year (Coyle 1984: after 8 weeks of rest the loss levels off).
+     If not: after a long break or illness the estimate is too high until an entry in the history or
+     a test replaces it; load and IF of such rides then come out too low.
+     Up to `rulesVersion` 4: FTP = 95 % of the best 20 min, MAP = best 5 min of the rides starting in
+     the 90 × 24 hours up to and including this ride, from at least 3 rides with the value; in quiet
+     phases the estimate thus fell with the easy rides.
+   - **Max heart rate** (since `rulesVersion` 5; since `rulesVersion` 9 with #758): every ride with a
+     held max heart rate and a start from `min(beginning of the calendar year of the time, time −
+     1826 × 24 hours)` until before the end of that calendar year (so also later rides of the same
+     year) counts with `max HR − discount`, the discount as for the LTHR (0 up to an age of 365 days,
+     after that `(age − 365) ÷ 365` beats; a later ride has age 0). The max HR is the highest of these
+     values, rounded (halves up), from 150. Up to `rulesVersion` 8: without a discount and only
+     `time − 730 × 24 hours`; after two years without a new peak it dropped overnight to that of the
+     easy rides.
+     Assumes: max heart rate falls with age by about 0.7 beats per year (Gellish 2007) and is reached
+     at least once in five years.
+     If not: a max heart rate that fell faster stays too high; the heart-rate zones from the max HR
+     then come out too high.
+     Up to `rulesVersion` 4: only the rides of the calendar year; every January started afresh.
+   - **LTHR** (since #743, since `rulesVersion` 8 with #756, since `rulesVersion` 9 five years with
+     #758): every **hard** ride starting in the 1826 × 24 hours up to and including this time (up to
+     `rulesVersion` 8: 730) counts with `95 % × 20-minute heart rate − discount`; age as for FTP and
+     MAP, discount = 0 up to an age of 365 days, after that `(age − 365) ÷ 365` beats (1 beat per
+     year). The LTHR is the highest of these values, rounded (halves up); a ride is hard if its best
+     20 min reach at least 95 % of the FTP of its own start time (by this rule, without starting
+     values). One ride is enough. A newer, lower hard ride therefore doesn't lower the LTHR. Up to
+     `rulesVersion` 7: 95 % of the highest 20-minute heart rate of the hard rides of the 365 × 24
+     hours, without a discount; a year without a full 20-minute effort thus lowered the LTHR to the
+     heart rate of an only nearly hard ride. If the value lies below 85 % of the max HR of that time,
+     it doesn't count. That way quiet weeks don't pull the LTHR down. Since `rulesVersion` 5 the
+     estimated FTP holds the harder ride of the year before, so the best ride of a quiet period is no
+     longer hard by itself as long as a harder effort lies within the year. A limit remains: if an
+     athlete has only easy rides all year, the FTP is estimated from them alone, and the best of them
+     always reaches the 95 %.
+     Assumes: the LTHR hardly changes with training but falls with max HR by at most about one beat
+     per year, and in the five years before there is at least one ride with 20 minutes at threshold.
+     If not: if the LTHR does fall faster, the estimate stays too high for up to five years until an
+     entry replaces it. Without a hard ride the LTHR is borrowed. With only easy rides the best one
+     counts as hard and the LTHR comes out far too low (by 20 % in the simulation of #750); only the
+     85 % limit at the estimated max HR catches that, a few beats apart. Without an entered max HR,
+     the running FTP estimate reads this LTHR.
+3. **Borrowed:** otherwise the oldest known value, last of all that of today's profile. Counts as
+   estimated.
+
+A session ridden in Capybara keeps the values it was started with. The LTHR counts only if today's
+profile has one. Sprint and anaerobic power are never estimated.
+
+### Limits from physiology (#758)
+
+Without new evidence, no estimate may fall faster than a human being can. For this the tests
+(`PhysiologyLimitsTests`) go through every day of an athlete who stops completely after two hard
+weeks or only rides easy:
+
+| Value | Limit without new evidence | Source |
+| --- | --- | --- |
+| FTP, MAP (estimate of the day and running FTP estimate) | at most 0.5 % per week, not below 90 % of the evidence in the first year; no jump as long as evidence counts (two years) | Coyle 1984, Mujika & Padilla 2000 |
+| LTHR | at most 1 beat per year after the first year; no jump as long as a hard ride counts (five years) | Lucía 2000, Gellish 2007 |
+| Max heart rate | as LTHR | Tanaka 2001, Gellish 2007 |
+
+When the evidence ends (FTP and MAP after two, LTHR and max HR after five years), the borrowed value
+applies again. The strict floor of the running FTP estimate (95 % of the best 20 min of the 90 days)
+stays strict on purpose: it says only what was ridden for sure.
+
+### Steady segments (#712)
+
+A steady segment is a stretch of a ride with calm power and the heart rate that settles with it. It
+is searched for on the series (imported rides: filled; a second without power counts as 0 W), only
+as far as power and heart rate both reach:
+
+1. Smooth the power: per second `i` the mean of the seconds `i − 15` to `i + 14`, at the edges as
+   far as present.
+2. From the first second with smoothed power from 80 W, the segment grows as long as the smoothed
+   power of the next second deviates by at most `max(6 W, 4 %)` from the mean of the segment's
+   smoothed power so far.
+3. From 360 s it counts, and the search continues at its end. If it is shorter, the search continues
+   30 s after its beginning; below 80 W one second on.
+4. Heart rate: a measured value is a heart rate above 40. Of the seconds from the segment's 180th
+   on, more than 90 % must have a measured value, otherwise the segment doesn't count. Its heart
+   rate is the mean of the measured values of the 60 s up to second `min(length, 1200)` of the
+   segment, so the drift of a long segment stays out.
+5. Per segment: start second, length, mean power (unsmoothed), heart rate and the mean power of the
+   ride before it, the last three to one decimal.
+
+For the FTP estimate a segment **counts** if it begins before second 3600 of the ride, its power
+reaches at least 90 % of the strongest earlier segment of the same ride (otherwise it is a recovery
+with a heart rate still raised) and, if it begins after second 300, the ride before it averaged no
+more than 110 % of its power.
+
+Assumes: after three minutes at calm power the heart rate has settled, and in the first hour of a
+ride it depends only on the power.
+If not: a segment after a hard phase of the ride that the rules don't recognise as such carries too
+high a heart rate and lowers the estimate.
+
+### Running FTP estimate (`profile.thresholdEstimate`, #712)
+
+For athletes without an FTP test. Two sources:
+
+- **Floor** (`floorWatts`): 95 % of the best 20 min of the rides with
+  `reference day − 90 × 24 hours < start ≤ reference day` from at least 3 rides with the value,
+  rounded (the FTP estimate rule from "Power profile of a day" up to `rulesVersion` 4: without older
+  rides and without a discount, separately since #746). Rides below the limit make it too low, never
+  too high.
+- **From heart rate:** a line of heart rate against power through the counting segments of the rides
+  with `reference day − 84 days < start ≤ reference day`, read at the threshold heart rate.
+
+**Threshold heart rate** (`thresholdHeartRateSource`):
+1. the entered LTHR (`entered`);
+2. otherwise, since #736, learned from hard rides (`learned`): the same rule as the LTHR in the
+   power profile of a day, at the reference day (since #756: rides with `reference day − 730 days <
+   start ≤ reference day`, since #758 (`rulesVersion` 9) `reference day − 1826 days`, a ride older
+   than 365 days with a discount of 1 beat per year beyond that; before that 365 days without a
+   discount), hard rides by the FTP of their day (entered, otherwise estimated);
+   `thresholdHeartRateRide` is the start of the ride with the highest value, the newer one on a tie.
+   It doesn't count if it lies below 85 % of the entered max HR (then the rides were "hard" only
+   against an FTP estimated from themselves);
+3. otherwise 89 % of the entered max HR (rounded, `assumed`).
+
+`thresholdHeartRateAssumed` is `true` only in case 3. Without any of these there is only the floor.
+**Aerobic heart rate:** 80 % of the threshold heart rate, rounded.
+
+**Line:** weighted least squares, the weight per segment its length `w`. With `W = Σw`,
+`x̄ = Σw·P ÷ W`, `ȳ = Σw·HR ÷ W`, `Sxx = Σw·(P − x̄)² ÷ W`, `Sxy = Σw·(P − x̄)·(HR − ȳ) ÷ W`:
+slope `b = Sxy ÷ Sxx`, intercept `a = ȳ − b·x̄`. It applies only with at least 5 rides with a
+counting segment (`n`), at least 40 W between the lightest and the heaviest segment and
+`0.25 ≤ b ≤ 1.0` beats per watt.
+
+**Power at a heart rate `h`:** `P(h) = (h − a) ÷ b`. **Spread** (80 %):
+`s² = Σw·(HR − a − b·P)² ÷ W × n ÷ (n − 2)`, then
+`band(h) = 1.28 × √( s² ÷ b² × (1 ÷ n + (P(h) − x̄)² ÷ (Sxx × n)) )`. The rides, not the segments,
+are the sample, because the segments of one ride share the same day.
+
+**Estimate:** `heartRateWatts = P(threshold HR)` and `heartRateBand = band(threshold HR)`, both to
+one decimal; it counts only up to a band of 30 W. Then `low = max(floor, P − band)`,
+`high = max(low, P + band)` and `watts` = `P`, limited to `low`…`high`; all three rounded to whole
+watts (from the unrounded values).
+
+**Carrying forward** (#736, since `rulesVersion` 9 with #758): if no heart-rate estimate counts on
+the reference day (no line, or its band is too wide), the newest counting heart-rate estimate from a
+ride day `T` with `reference day − 730 days ≤ T < reference day` applies (computed on the ride day
+itself, with its window). Its `P` falls with the discount of FTP and MAP above (age = reference day −
+`T` in days as a decimal): `P × discount`. Its spread grows by `0.01 × P × weeks` (with the fallen
+`P`), with `weeks` = full 7 days between `T` and the reference day; then `low`, `high` and `watts` as
+above. `carriedFrom` is `T`; `heartRateWatts` (already fallen), `heartRateBand` (already grown) and
+`rides` are those of `T`. Up to `rulesVersion` 8: at most 180 days, without a discount, and only
+without a line; after that the estimate fell overnight to the floor.
+
+If there is no carried-forward one, `watts`, `low` and `high` are the floor. Without either, the
+section is missing.
+
+**Aerobic power:** `aerobicWatts = P(aerobic HR)` from the same line, even if the band at threshold
+is too wide; without a line it is missing.
+
+**Suggestion** (`proposedWatts`), against the entered FTP `F`, from the state on the reference day
+and the one 14 days before (both must exist): upwards if the smaller of the two `low` is at least
+`F + 5`, to that `low`, rounded down to 5 W. Downwards if the heart-rate estimate counts both times,
+neither of the two is carried forward, and the larger of the two `high` is at most `F − 5`, to that
+`high`, rounded up to 5 W. The floor alone never lowers it. For a carried-forward estimate, only the
+floor counts upwards instead of its `low` (0 without one). The app changes nothing by itself.
+
+`segments` carries the counting segments of the 98 days up to the export (84 + 14), for a
+carried-forward estimate of the 828 days (730 + 84 + 14), so both can be recomputed.
+
+Since #748, when heart rate carries it, the estimate also stands, converted to 20 minutes, as the
+bike's `now` in `focus.standing` (see "Focus").
+
+Assumes: heart rate and power lie on one line across all rides of the window, reaching up to the
+threshold, and the threshold heart rate is right.
+If not: a heart rate raised across all rides (heat, fatigue) lowers the estimate, by about 2.3 W per
+beat at 0.43 beats per watt; a threshold heart rate 2 beats too high raises it by about 5 W. After 90
+days without a hard ride the floor falls to 95 % of the best easy ride, and then the line alone holds
+the estimate.
+
+### Verdicts on a session (app only, #748)
+
+Not in the export, but from the same measurement: watts per heartbeat (efficiency) of the same
+session scatter by about 2.4 % per ride at the same power (the change from ride to ride by 3.4 %,
+standard deviation). The app therefore calls a session "fitter" or "less fit" (the session's history,
+the block review) only if, among the rides with an efficiency, from four rides the mean of the last
+two deviates by at least 4 % from the mean of the first two, with two or three rides the last one by
+at least 6 % from the first. The bike traffic light needs at least 4 rides in the 42 days across at
+least 14 days; it is rising or falling if the fitted change reaches at least 2 % and at least 1.65
+times its standard error `0.025 × 42 ÷ √Σ(day − mean day)²`.
+Assumes: efficiency scatters by about 2.4 % per ride, approximately normally distributed; the
+thresholds are set so that with unchanged form about one verdict in ten is wrong.
+If not: with more scatter the app judges wrongly more often, with less it overlooks small real
+changes for longer.
+
+### Zones
+
+- Power, share of FTP: Z1 below 55 %, Z2 up to below 75 %, Z3 up to below 90 %, Z4 up to below
+  105 %, Z5 up to below 120 %, Z6 above.
+- Heart rate from the LTHR (Friel): Z1 below 81 %, Z2 81–89 %, Z3 90–93 %, Z4 94–99 %, Z5 from
+  100 %.
+- Heart rate from max HR, if the profile has no LTHR: limits at 60, 70, 80 and 90 %.
+
+## Focus (`focus`, #658)
+
+The context file's `focus` section shows, per main lift and for the bike, where the athlete stands:
+
+- Strength: the values are the e1RMs per calendar day, as in the exercise's history: the day's best
+  reliable set from the done sets of the main lift itself (also when it was logged as a substitute;
+  variations don't count), completed days only. A day whose sessions all lie in deload weeks (rule as
+  `deload` of the weekly series) doesn't count. Only main lifts with weight and reps have values.
+- Bike: the best 20-minute power of every ride, with the time of the ride (trained and imported
+  rides).
+- `nowDate`, `bestDate`: for strength the calendar day (start of day), for the bike the time of the
+  ride.
+- `recent` (since #708): the highest value of the last 42 days before the export; the earliest on a
+  tie. Missing if there is none there.
+- `now` of a main lift with measurements (since #708): the running 1RM estimate, see "Running 1RM
+  estimate".
+- `now` of the bike (since #748, `rulesVersion` 7): the running FTP estimate at the export (see
+  "Running FTP estimate") converted to 20 minutes, `now = watts ÷ 0.95`, and
+  `nowBand = (high − low) ÷ 2 ÷ 0.95`, both from the whole-number `watts`, `low`, `high` and rounded
+  to one decimal. `nowSessions` = `rides` of the heart-rate estimate. Carried forward (`carriedFrom`
+  is set): `nowDate = carriedFrom`, `nowRecent = false`; otherwise `nowDate` = start of the newest
+  ride with a counting segment up to the export, `nowRecent = true`. `recent` and `best` stay the
+  best 20 minutes.
+  Assumes: the heart-rate estimate counts, from the line at the export or carried forward
+  (`heartRateWatts` is set); no imported ride is still waiting for its segments.
+  If not: as for "`now` otherwise"; the floor alone (`floorWatts`) is only what was ridden.
+- `now` otherwise (bike without a heart-rate estimate or export before `rulesVersion` 7, main lift
+  without a measurement, export before #708): `recent`; if there is none, the newest value of all,
+  then `nowRecent = false`.
+- `best` of a main lift with measurements (since #745, `rulesVersion` 6): the highest level of the
+  running 1RM estimate up to the export, see "Running 1RM estimate" › "Highest level"; `bestDate` is
+  its day.
+- `best` otherwise (bike, main lift without a measurement, export before `rulesVersion` 6): the
+  highest value of all (the earliest on a tie).
+- Values rounded to one decimal, ride hours to two.
+- `weeks`: the last 12 weeks (ISO weeks, Monday first) up to the week of the export, with ride hours
+  (`rideMinutes` ÷ 60), rides (`rideSessions`) and strength sessions (`strengthSessions`) from the
+  weeks of `trainingLoad`; weeks without training stand with 0.
+- A weekly target is met in a week if its value reaches at least the minimum; the running week is
+  open until then, every earlier one not met.
+
+## What the second calculator can't check yet
+
+For the `focus` section (#658), the bike needs the recordings of the imported rides
+(`--recordings`); without them it stays unchecked, except for a `now` from the FTP estimate (#748),
+which it recomputes from the exported segments.
+
+For the FTP estimate (#712), it recomputes line, estimate, spread and aerobic power from the exported
+segments, the segments of the imported rides only with the recordings. It takes floor and suggestion
+as they stand: for those it would need the rides of 90 days and the state of two weeks earlier, so
+also the series of the sessions ridden in Capybara. It takes an LTHR learned from hard rides (#736)
+as it stands too: the export doesn't carry the rides' 20-minute heart rates.
+
+Zone times are not in the export. The power profile of the ride's day and the estimates can only be
+checked with an export that has the columns `ftpThen`, `maxHrThen` and `lthrThen` (since #631).

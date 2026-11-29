@@ -1,0 +1,130 @@
+import SwiftUI
+
+/// Horizontal swipe actions for rows outside a `List` (swipe-right = primary/complete,
+/// swipe-left = destructive/remove). Attached as `.simultaneousGesture` so the surrounding
+/// ScrollView's vertical pan is never blocked; an axis lock decides on the first movement
+/// whether the drag belongs to the row (horizontal) or the scroll (vertical). Left swipes
+/// follow the finger across the whole row (Apple-Mail-style): past `fullSwipeFraction` of
+/// the width the release reports a full swipe (`isFullSwipe == true`, caller acts
+/// immediately), a shorter one past the threshold reports a partial swipe (caller may
+/// confirm first). If the SwiftUI feel ever proves insufficient, the escape hatch is
+/// `UIGestureRecognizerRepresentable` wrapping a `UIPanGestureRecognizer` with a velocity
+/// direction check.
+struct SwipeableRow<Content: View>: View {
+    var rightSystemImage = "checkmark.circle.fill"
+    var rightTint: Color = CapyTheme.success
+    var leftSystemImage = "trash.fill"
+    var leftTint: Color = CapyTheme.destructive
+    /// Custom drag gestures are invisible to VoiceOver — callers that want the two swipe
+    /// outcomes reachable non-gesturally supply a label for one or both; a nil label omits
+    /// that action entirely (e.g. a right swipe that is a no-op for this caller). Declared
+    /// ahead of the closure properties so multiple-trailing-closure call sites stay valid.
+    var rightActionLabel: String?
+    var leftActionLabel: String?
+    let onSwipeRight: () -> Void
+    let onSwipeLeft: (_ isFullSwipe: Bool) -> Void
+    @ViewBuilder var content: Content
+
+    private enum DragAxis {
+        case horizontal
+        case vertical
+    }
+
+    @State private var offsetX: CGFloat = 0
+    @State private var rowWidth: CGFloat = 0
+    @State private var axis: DragAxis?
+
+    private let threshold: CGFloat = 80
+    /// Fraction of the row width beyond which a left swipe counts as a full swipe.
+    private let fullSwipeFraction: CGFloat = 0.6
+
+    var body: some View {
+        accessibleContent(
+            content
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { width in
+                    rowWidth = width
+                }
+                .offset(x: offsetX)
+                .background(alignment: .leading) {
+                    revealIcon(rightSystemImage, tint: rightTint, visible: offsetX > 12)
+                }
+                .background(alignment: .trailing) {
+                    revealIcon(leftSystemImage, tint: leftTint, visible: offsetX < -12)
+                }
+                .simultaneousGesture(dragGesture)
+        )
+    }
+
+    /// Exposes the two swipe outcomes as named accessibility actions so VoiceOver users have a
+    /// non-gestural path to whatever the drag gesture would otherwise trigger. A left-swipe
+    /// action always acts as a full swipe (no confirmation) since there is no "act on release
+    /// past the threshold" concept for a discrete accessibility action.
+    @ViewBuilder
+    private func accessibleContent(_ view: some View) -> some View {
+        switch (rightActionLabel, leftActionLabel) {
+        case let (right?, left?):
+            view
+                .accessibilityAction(named: Text(right)) { onSwipeRight() }
+                .accessibilityAction(named: Text(left)) { onSwipeLeft(true) }
+        case let (right?, nil):
+            view.accessibilityAction(named: Text(right)) { onSwipeRight() }
+        case let (nil, left?):
+            view.accessibilityAction(named: Text(left)) { onSwipeLeft(true) }
+        case (nil, nil):
+            view
+        }
+    }
+
+    private func revealIcon(_ systemImage: String, tint: Color, visible: Bool) -> some View {
+        Image(systemName: systemImage)
+            .font(.title3)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .opacity(visible ? 1 : 0)
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 15)
+            .onChanged { value in
+                if axis == nil {
+                    axis = abs(value.translation.width) > abs(value.translation.height)
+                        ? .horizontal : .vertical
+                }
+                guard axis == .horizontal else { return }
+                offsetX = rubberBanded(value.translation.width)
+            }
+            .onEnded { value in
+                defer { axis = nil }
+                guard axis == .horizontal else { return }
+                let translation = value.translation.width
+                if translation > threshold {
+                    onSwipeRight()
+                } else if isFullSwipe(translation) {
+                    // Mail-style full swipe: act without confirmation. The row itself always
+                    // springs back below — the caller removes it from the underlying list, so
+                    // it animates out by leaving the tree rather than by sliding off-screen.
+                    onSwipeLeft(true)
+                } else if translation < -threshold {
+                    onSwipeLeft(false)
+                }
+                withAnimation(CapyTheme.Motion.move) { offsetX = 0 }
+            }
+    }
+
+    private func isFullSwipe(_ translation: CGFloat) -> Bool {
+        rowWidth > 0 && translation < -rowWidth * fullSwipeFraction
+    }
+
+    /// Right swipes follow up to the trigger threshold, then progressively stiffer.
+    /// Left swipes follow the finger 1:1 across the whole row so a full swipe is reachable.
+    private func rubberBanded(_ translation: CGFloat) -> CGFloat {
+        if translation < 0 {
+            return max(translation, -max(rowWidth, threshold))
+        }
+        return translation <= threshold
+            ? translation
+            : threshold + (translation - threshold) * 0.3
+    }
+}

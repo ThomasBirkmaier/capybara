@@ -1,0 +1,98 @@
+import CapybaraTraining
+import SwiftUI
+import UIKit
+
+/// Read-only "About" sub-screen: build/version metadata generated at build time into
+/// `BuildInfo` (see the "Generate BuildInfo.swift" run-script build phase). Tapping a row
+/// copies its value to the clipboard — handy when reporting an issue; "Copy all" copies
+/// all four values as one labeled, multi-line string.
+struct VersionInfoScreen: View {
+    private enum Field {
+        case version, branch, commit, buildDate, all
+    }
+
+    @State private var copiedField: Field?
+    @State private var copyGeneration = 0
+
+    var body: some View {
+        List {
+            Section {
+                row(.version, label: "Version", value: BuildInfo.version)
+                row(.branch, label: "Build branch", value: BuildInfo.branch, monospaced: true)
+                row(.commit, label: "Commit", value: BuildInfo.commit, monospaced: true)
+                row(.buildDate, label: "Build date", value: BuildInfo.buildDate, monospaced: true)
+                row(.all, label: "Copy all", copies: allValuesPayload)
+            } footer: {
+                Text("Identifies the exact build — useful when reporting an issue.")
+            }
+        }
+        .capyListBackground()
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// One tappable copy row. Value rows show and copy `value`; an action row
+    /// (the aggregate "Copy all") shows no value and copies `copies` instead.
+    private func row(
+        _ field: Field, label: LocalizedStringKey, value: String? = nil,
+        monospaced: Bool = false, copies payload: String? = nil
+    ) -> some View {
+        Button {
+            if let payload = payload ?? value {
+                copy(payload, as: field)
+            }
+        } label: {
+            HStack {
+                Text(label)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if copiedField == field {
+                    Text("Copied")
+                        .foregroundStyle(.secondary)
+                } else if let value {
+                    Text(verbatim: value)
+                        .monospaced(monospaced)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .capyListRow()
+    }
+
+    /// Clipboard payload for "Copy all": deliberately plain English labels
+    /// (a bug-report artifact, so it stays deterministic across locales).
+    private var allValuesPayload: String {
+        """
+        Version: \(BuildInfo.version)
+        Build branch: \(BuildInfo.branch)
+        Commit: \(BuildInfo.commit)
+        Build date: \(BuildInfo.buildDate)
+        """
+    }
+
+    /// Uses a generation token (issue #323) so a same-value re-tap before the previous
+    /// indicator expired starts its own timer rather than inheriting the stale one: comparing
+    /// only `field` let the FIRST tap's timer clear the SECOND tap's indicator early.
+    private func copy(_ value: String, as field: Field) {
+        UIPasteboard.general.string = value
+        copiedField = field
+        copyGeneration += 1
+        let generation = copyGeneration
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            if CopyFeedback.shouldClear(expiring: generation, current: copyGeneration) {
+                copiedField = nil
+            }
+        }
+    }
+}
+
+#Preview {
+    NavigationStack {
+        VersionInfoScreen()
+    }
+}

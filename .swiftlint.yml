@@ -1,0 +1,71 @@
+# SwiftLint configuration for Capybara iOS.
+# Encodes the coding conventions from CLAUDE.md so they're enforced, not just hoped for.
+# Install: `brew install swiftlint` — run `swiftlint` from the repo root.
+
+included:
+  - CapybaraIOS
+  - CapybaraShared
+  - CapybaraLiveActivity
+  - Packages/CapybaraTraining/Sources
+  - Packages/CapybaraMCP/Sources
+
+excluded:
+  - CapybaraIOS/Assets.xcassets
+  - Packages/CapybaraTraining/.build
+  - Packages/CapybaraMCP/.build
+  - "**/*.generated.swift"
+
+# --- Opt-in rules that match our conventions --------------------------------
+opt_in_rules:
+  - force_unwrapping          # CLAUDE.md: "No force unwraps (!) in production code."
+  - empty_count
+  - first_where
+  - last_where
+  - contains_over_first_not_nil
+  - sorted_first_last
+  - redundant_nil_coalescing
+  - closure_spacing
+  - explicit_init
+  - toggle_bool
+  - unneeded_parentheses_in_closure_argument
+
+# --- Severity tuning ---------------------------------------------------------
+force_unwrapping:
+  severity: error             # production force-unwraps are a hard no
+
+force_cast:
+  severity: error
+force_try:
+  severity: error
+
+line_length:
+  warning: 120
+  error: 160
+  ignores_comments: true
+  ignores_urls: true
+
+type_body_length:
+  warning: 400
+  error: 600
+
+file_length:
+  warning: 600
+  error: 1200
+  ignore_comment_only_lines: true
+
+identifier_name:
+  excluded: [id, x, y, w, h, r, to, db, kg, lb]   # short names are idiomatic in geometry/stats/unit code
+
+# --- Project-specific rules (CLAUDE.md) -------------------------------------
+custom_rules:
+  no_dispatch_main_async:
+    name: "No DispatchQueue.main.async"
+    regex: 'DispatchQueue\.main\.async'
+    message: "CLAUDE.md: use @MainActor and await instead of DispatchQueue.main.async."
+    severity: error
+
+  no_try_optional_save:
+    name: "No silent try? save()"
+    regex: 'try\?\s*[\w.]*\bsave\s*\('
+    message: "CLAUDE.md: persist via modelContext.saveChanges() — never `try? save()`."
+    severity: error

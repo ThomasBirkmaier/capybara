@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Capybara in context: what goes into the app, what it does, and what leaves it on request">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a93a3"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7561f"/></marker></defs>
+<rect x="400" y="12" width="160" height="38" rx="19" fill="#ffffff" stroke="#1b1f27" stroke-width="1.3"/>
+<text x="480" y="36" font-size="13" font-weight="600" text-anchor="middle" fill="#1b1f27">Athlete</text>
+<path d="M480,50 L480,88" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="320" y="90" width="320" height="300" rx="14" fill="#f3edfc" stroke="#7a3fd1" stroke-width="2"/>
+<text x="480" y="120" font-size="20" font-weight="700" text-anchor="middle" fill="#7a3fd1">Capybara</text>
+<text x="480" y="138" font-size="11.5" text-anchor="middle" fill="#5d6573">iPhone app · the one place the training lives</text>
+<rect x="336" y="150" width="140" height="58" rx="8" fill="#ffffff" stroke="#7a3fd1" stroke-opacity="0.45"/>
+<text x="346" y="172" font-size="13" font-weight="600" fill="#1b1f27">Plan</text>
+<text x="346" y="191" font-size="11" fill="#5d6573">blocks, strength and rides</text>
+<rect x="484" y="150" width="140" height="58" rx="8" fill="#ffffff" stroke="#7a3fd1" stroke-opacity="0.45"/>
+<text x="494" y="172" font-size="13" font-weight="600" fill="#1b1f27">Train</text>
+<text x="494" y="191" font-size="11" fill="#5d6573">set by set, 1RM and RPE</text>
+<rect x="336" y="216" width="140" height="58" rx="8" fill="#ffffff" stroke="#7a3fd1" stroke-opacity="0.45"/>
+<text x="346" y="238" font-size="13" font-weight="600" fill="#1b1f27">Ride</text>
+<text x="346" y="257" font-size="11" fill="#5d6573">smart trainer in ERG</text>
+<rect x="484" y="216" width="140" height="58" rx="8" fill="#ffffff" stroke="#7a3fd1" stroke-opacity="0.45"/>
+<text x="494" y="238" font-size="13" font-weight="600" fill="#1b1f27">Progress</text>
+<text x="494" y="257" font-size="11" fill="#5d6573">1RM, load, power profile</text>
+<rect x="336" y="284" width="288" height="56" rx="8" fill="#e9defa" stroke="#7a3fd1" stroke-dasharray="3 3"/>
+<text x="346" y="305" font-size="13" font-weight="600" fill="#1b1f27">↻ Learns the athlete over time</text>
+<text x="346" y="324" font-size="11" fill="#5d6573">1RM, load curve, FTP and LTHR from own data</text>
+<text x="480" y="368" font-size="11" text-anchor="middle" fill="#5d6573">on-device store · no account · no server · no AI inside</text>
+<rect x="20" y="104" width="220" height="52" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="32" y="123" font-size="13" font-weight="600" fill="#1b1f27">Bluetooth sensors</text>
+<text x="32" y="140" font-size="11.5" fill="#5d6573">trainer, power pedals, HR strap</text>
+<path d="M240,130 L318,150" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="20" y="184" width="220" height="52" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="32" y="203" font-size="13" font-weight="600" fill="#1b1f27">Activity files</text>
+<text x="32" y="220" font-size="11.5" fill="#5d6573">Strava archive, FIT, GPX, TCX</text>
+<path d="M240,210 L318,214" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="20" y="264" width="220" height="52" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="32" y="283" font-size="13" font-weight="600" fill="#1b1f27">Apple Maps</text>
+<text x="32" y="300" font-size="11.5" fill="#5d6573">tiles for an imported ride’s map</text>
+<path d="M240,290 L318,290" fill="none" stroke="#b7561f" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#b)"/>
+<rect x="720" y="92" width="220" height="48" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="732" y="111" font-size="13" font-weight="600" fill="#1b1f27">Calendar</text>
+<text x="732" y="128" font-size="11.5" fill="#5d6573">sessions as events</text>
+<path d="M640,116 L718,116" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="720" y="152" width="220" height="48" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="732" y="171" font-size="13" font-weight="600" fill="#1b1f27">Strava</text>
+<text x="732" y="188" font-size="11.5" fill="#5d6573">FIT file via the share sheet</text>
+<path d="M640,176 L718,176" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="720" y="212" width="220" height="48" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="732" y="231" font-size="13" font-weight="600" fill="#1b1f27">Photos</text>
+<text x="732" y="248" font-size="11.5" fill="#5d6573">ride summary as an image</text>
+<path d="M640,236 L718,236" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="720" y="272" width="220" height="48" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="732" y="291" font-size="13" font-weight="600" fill="#1b1f27">PDF</text>
+<text x="732" y="308" font-size="11.5" fill="#5d6573">block plan and report</text>
+<path d="M640,296 L718,296" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="720" y="332" width="220" height="48" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="732" y="351" font-size="13" font-weight="600" fill="#1b1f27">Lock screen</text>
+<text x="732" y="368" font-size="11.5" fill="#5d6573">rest timer</text>
+<path d="M640,356 L718,356" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="720" y="82" font-size="11" text-anchor="start" fill="#5d6573">on request</text>
+<text x="20" y="94" font-size="11" text-anchor="start" fill="#5d6573">comes in</text>
+<rect x="20" y="440" width="250" height="52" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="32" y="459" font-size="13" font-weight="600" fill="#1b1f27">Backup folder</text>
+<text x="32" y="476" font-size="11.5" fill="#5d6573">written after every session</text>
+<path d="M320,360 L145,360 L145,438" fill="none" stroke="#b7561f" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#b)"/>
+<rect x="340" y="440" width="280" height="52" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="352" y="459" font-size="13" font-weight="600" fill="#1b1f27">Claude exchange folder</text>
+<text x="352" y="476" font-size="11.5" fill="#5d6573">export out, checked plan files in</text>
+<path d="M460,390 L460,438" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M500,438 L500,390" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="700" y="440" width="240" height="52" rx="8" fill="#ffffff" stroke="#8a93a3" stroke-width="1.2"/>
+<text x="712" y="459" font-size="13" font-weight="600" fill="#1b1f27">Claude</text>
+<text x="712" y="476" font-size="11.5" fill="#5d6573">plans with you, outside the app</text>
+<path d="M620,466 L698,466" fill="none" stroke="#8a93a3" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M20,522 L48,522" stroke="#8a93a3" stroke-width="1.4"/>
+<text x="56" y="526" font-size="11" text-anchor="start" fill="#5d6573">you start it</text>
+<path d="M140,522 L168,522" stroke="#b7561f" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="176" y="526" font-size="11" text-anchor="start" fill="#5d6573">runs by itself</text>
+</svg>
