@@ -35,7 +35,7 @@ The screens use the app's demo data.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/context-diagram-dark.svg">
-  <img src="docs/assets/context-diagram-light.svg" alt="Capybara in context: sensors and activity files come in; the app plans, trains, rides, reviews and learns the athlete; calendar events, FIT files, images, PDFs and backups go out on request; Claude plans with the athlete through a folder, outside the app.">
+  <img src="docs/assets/context-diagram-light.svg" alt="Capybara in context: Bluetooth sensors, a Garmin Edge and activity files come in; the app plans, trains, rides, reviews and learns the athlete; calendar events, FIT files, images, PDFs and backups go out on request; Claude plans with the athlete through a folder, outside the app.">
 </picture>
 
 ## What it does
@@ -43,17 +43,42 @@ The screens use the app's demo data.
 - **Plan** blocks of strength and ride days (block → cycle → day → exercise), with progression and deloads.
 - **Train** set by set, with loads from your 1RM and target RPE, PR detection and a rest timer on the lock screen.
 - **Ride** on a smart trainer in ERG mode, with power, cadence and heart rate over Bluetooth.
+- **Import** rides from a Garmin Edge over Bluetooth, from files or from a Strava archive, without duplicates.
 - **Review** 1RM trends, blocks, training load across lifting and riding, and your power profile.
 - **Learn the athlete**: 1RM from everyday sets, a personal load curve, exercise factors, FTP and LTHR from
   rides. It starts from general rules and adapts as data grows.
 - **Plan with Claude**, outside the app: export into a folder, get a plan file back, checked and previewed
   before it is imported.
 
+## Devices
+
+Rides use the open Bluetooth standards, so any device that speaks them should work:
+
+| Role | Bluetooth service | Tested with |
+| --- | --- | --- |
+| Smart trainer, ERG mode | Fitness Machine Service (FTMS) with its control point | Wahoo KICKR (v6) |
+| Power meter, cadence, left/right balance | Cycling Power Service | Favero Assioma pedals |
+| Heart rate | Heart Rate Service | Polar H10 |
+| Bike computer, ride import | Garmin's own Bluetooth file protocol (Multi-Link, GFDI), read only | Garmin Edge 840 |
+
+ANT+, trainers without FTMS and stand-alone speed or cadence sensors are not supported. A paired Garmin
+Edge hands over the rides Capybara doesn't have yet, also the ones Garmin Connect already synced, and
+stays paired with Garmin Connect; Garmin doesn't document this protocol, so a firmware update can break
+it. Other rides come in as FIT, GPX or TCX files or a Strava archive; rides and strength days go out as
+FIT files. Details: [Compatible devices](https://thomasbirkmaier.github.io/capybara-web/docs/reference/devices/).
+
 ## Your data
 
 Training data stays in a local store on the phone. It leaves only when you ask for it: calendar events, a
 PDF, a FIT file or image through the share sheet, a backup into a folder you pick, or an export for Claude.
 The one automatic network request is Apple's map tiles for the map of an imported ride.
+
+## Specified with ReqSeq
+
+Everything the app does is written down as a requirement in `spec/`, kept with
+[ReqSeq](https://thomasbirkmaier.github.io/ReqSeq-web/) ([source](https://github.com/ThomasBirkmaier/ReqSeq)).
+Each acceptance criterion names the tests that check it, and every change runs them. Read it at
+[thomasbirkmaier.github.io/capybara-web/spec](https://thomasbirkmaier.github.io/capybara-web/spec/).
 
 ## Build
 
@@ -72,7 +97,7 @@ Tests and linting: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 | `Packages/CapybaraMCP/` | optional MCP server for Claude Desktop ([setup](docs/interchange/mcp-server.md)) |
 | `docs/interchange/` | file formats and [calculation rules](docs/interchange/calculation-rules.md) |
 | `docs/design/` | the design language the UI follows |
-| `spec/` | requirements with acceptance criteria, each criterion tied to a test |
+| `spec/` | requirements with acceptance criteria, each criterion tied to a test, kept with ReqSeq |
 | `tools/recalc/` | a second calculator in Python that recalculates an export from the docs alone |
 
 The Xcode project and scheme are called `Capybara-iOS`, the app itself Capybara. About 2,300 Swift Testing

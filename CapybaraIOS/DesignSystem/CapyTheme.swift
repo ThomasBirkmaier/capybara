@@ -182,8 +182,8 @@ enum CapyTheme {
 
 // MARK: - Elevation (§2.4)
 
-/// Elevation levels. Dark mode has no visible shadows on the near-black background, so raised
-/// surfaces elevate via a white tint mixed into the fill; light mode keeps soft shadows.
+/// Elevation levels. Cards are flat in both appearances (issue #803); dark mode raises a
+/// surface via a white tint mixed into the fill, and only overlays cast a shadow.
 enum CapyElevation {
     /// e1 — cards.
     case card
@@ -206,85 +206,21 @@ private struct CapyElevatedBackground: ViewModifier {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.background(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(level.fill(for: colorScheme))
-                .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
-        )
-    }
-
-    private var shadowColor: Color {
-        switch (level, colorScheme) {
-        case (.card, .dark): .clear
-        case (.card, _): .black.opacity(0.06)
-        case (.overlay, .dark): .black.opacity(0.40)
-        case (.overlay, _): .black.opacity(0.18)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        switch level {
+        case .card:
+            // Cards are flat (issue #803): no shadow, in either appearance.
+            content.background(shape.fill(level.fill(for: colorScheme)))
+        case .overlay:
+            // Overlays (menus, celebration, dialogs) float above the screen and keep theirs.
+            content.background(
+                shape
+                    .fill(level.fill(for: colorScheme))
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.40 : 0.18), radius: 24, y: 8)
+            )
         }
-    }
-
-    private var shadowRadius: CGFloat { level == .card ? 12 : 24 }
-    private var shadowY: CGFloat { level == .card ? 4 : 8 }
-}
-
-/// Dynamic extension of §2.4 elevation: where `CapyElevation` is a fixed per-surface level,
-/// "lift" is an animatable 0…1 `intensity` — a card can crossfade smoothly into and out of
-/// depth (e.g. focus gain/loss in `SnapCardStack`) rather than snapping between two fixed
-/// elevation states. `variant` layers a state on top of `intensity`: `.pressed` is the
-/// press-down look for follow-up interactive surfaces, `.floating` is the picked-up look
-/// driving the hold-and-drag reorder's lifted card (issue #289) — see `CardLift.Variant`. Dark
-/// recipe (issue #191, extending #184): rim light + tight white bloom + tint, no black shadow —
-/// on the black-anchored dark ramp a shadow reads as mud, not depth.
-private struct CapyLift: ViewModifier {
-    let intensity: Double
-    var variant: CardLift.Variant = .none
-    var radius: CGFloat = CapyTheme.radiusCard
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        let style = CardLift.style(intensity: intensity, variant: variant, isDark: colorScheme == .dark)
-        content
-            .background(
-                // Shadow (light) and bloom (dark) both live on a background rect, never on
-                // `.shadow` directly on content — a semi-transparent dimmed card mid-animation
-                // must not cast per-glyph shadows. The fill fades in with intensity so it stays
-                // invisible at the neutral rest state.
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(CapyElevation.card.fill(for: colorScheme).opacity(intensity))
-                    .shadow(
-                        color: .black.opacity(style.shadowOpacity),
-                        radius: style.shadowRadius,
-                        y: style.shadowYOffset
-                    )
-                    .shadow(
-                        color: .white.opacity(style.bloomOpacity),
-                        radius: style.bloomRadius,
-                        y: 0
-                    )
-            )
-            .overlay(
-                // Dark-mode bloom wash: a faint white tint instead of a shadow, matching §2.4's
-                // "no visible shadows on near-black" rule.
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.white.opacity(style.tintOpacity))
-                    .allowsHitTesting(false)
-            )
-            .overlay(
-                // Dark-mode rim: a top-weighted light edge — "light edge on a physical object" —
-                // so the focused card separates from the near-black stack without a shadow.
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(style.rimOpacity),
-                                     Color.white.opacity(style.rimOpacity * 0.35)],
-                            startPoint: .top, endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-                    .allowsHitTesting(false)
-            )
-            .scaleEffect(style.scale)
     }
 }
 
@@ -348,33 +284,18 @@ extension View {
     }
 
     /// The ride-style card surface (`CapyCardStyle.rim`, issue #525): flat `surface` at
-    /// `radiusCardRim`. Dark mode draws a top-weighted 1 pt rim light (white 10 % fading out)
-    /// instead of a shadow; light mode keeps the soft e1 shadow.
+    /// `radiusCardRim`, with no shadow, rim light or glow in either appearance (issue #803).
     func capyRimSurface(radius: CGFloat = CapyTheme.radiusCardRim) -> some View {
         modifier(CapyRimSurface(radius: radius))
     }
 
-    /// Elevated rounded-rect surface per §2.4 — card fill plus scheme-appropriate depth
-    /// (soft shadow in light, white surface tint in dark).
+    /// Elevated rounded-rect surface per §2.4 — the level's fill (a white tint in dark mode);
+    /// only `.overlay` casts a shadow, cards are flat (issue #803).
     func capyElevatedBackground(
         _ level: CapyElevation = .card,
         radius: CGFloat = CapyTheme.radiusCard
     ) -> some View {
         modifier(CapyElevatedBackground(level: level, radius: radius))
-    }
-
-    /// The animatable "lift" token (dynamic extension of §2.4, issue #184): shadow (light) or
-    /// rim light + tight white bloom + tint (dark, issue #191) plus scale, driven by `intensity`
-    /// (0…1, clamped) so depth can crossfade smoothly rather than snap between fixed elevation
-    /// levels. `variant` is `.pressed`, the press-down look reserved for follow-up interactive
-    /// surfaces, or `.floating`, the picked-up look for the hold-and-drag reorder's lifted card
-    /// (issue #289) — see `CardLift.Variant`.
-    func capyLift(
-        intensity: Double,
-        variant: CardLift.Variant = .none,
-        radius: CGFloat = CapyTheme.radiusCard
-    ) -> some View {
-        modifier(CapyLift(intensity: intensity, variant: variant, radius: radius))
     }
 
     /// Themed `List` surface: swaps the system grouped background for the lilac
@@ -404,34 +325,13 @@ extension View {
 private struct CapyRimSurface: ViewModifier {
     let radius: CGFloat
 
-    @Environment(\.colorScheme) private var colorScheme
-
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let isDark = colorScheme == .dark
-        content
-            .background(
-                shape
-                    .fill(CapyTheme.surface)
-                    .shadow(color: isDark ? .clear : .black.opacity(0.06), radius: 12, y: 4)
-            )
-            .overlay {
-                // Dark mode only (issue #563): in light mode this stroke ran from fully
-                // transparent white to clear, invisible, yet every card rasterised its gradient
-                // again on each frame of the next-set breathing animation, measured as more than
-                // half of the training screen's main-thread time in the simulator.
-                if isDark {
-                    shape
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.10), .clear],
-                                startPoint: .top, endPoint: .center
-                            ),
-                            lineWidth: 1
-                        )
-                        .allowsHitTesting(false)
-                }
-            }
+        // Flat in both appearances (issue #803): no shadow in light mode and no rim light in
+        // dark mode. Cards separate from the background by their surface colour alone.
+        content.background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(CapyTheme.surface)
+        )
     }
 }
 

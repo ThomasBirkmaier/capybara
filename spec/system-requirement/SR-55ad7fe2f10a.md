@@ -10,9 +10,7 @@ acceptance-criteria:
   - key: vygw
     text: Given finished exercises are hidden, when the cards are shown, then the open ones keep their order, all show when the athlete reveals them or every exercise is finished, and a read-only day shows all.
   - key: pxff
-    text: Given the focused card becomes hidden, when the cards are shown again, then the focus moves to the first visible card, or the next card when one is removed.
-  - key: gx53
-    text: Given a short last card, when the stack is scrolled to the end, then it can still be scrolled to the top of the screen.
+    text: Given the focused card becomes hidden, when the cards are shown again, then the focus moves to the first visible card.
 packages:
   - { id: 517ffd01-1331-4312-b758-e159745dcf07, version: n2:fb0ec387d004d0c9, title: Strength session }
 verification-method: test

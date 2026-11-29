@@ -12,6 +12,8 @@ import CapybaraTraining
     enum Phase: Equatable {
         case idle
         case reading(done: Int, total: Int)
+        /// Issue #799: an import from the paired Garmin Edge, before its preview.
+        case edge(GarminEdgeImporter.Progress)
         case preview(ActivityImportPreview)
         /// `balanced`: rides already imported that got their left/right balance (issue #593);
         /// `named`: activities already imported that got their name or description (issue #622).
@@ -35,8 +37,10 @@ import CapybaraTraining
     }
 
     var isBusy: Bool {
-        if case .reading = phase { return true }
-        return false
+        switch phase {
+        case .reading, .edge: true
+        default: false
+        }
     }
 
     /// Whether `url` is an activity file this import reads.
@@ -78,11 +82,74 @@ import CapybaraTraining
         }
     }
 
-    /// Back to the start; a running read stops.
+    /// Back to the start; a running read stops, and so does an import from the Edge.
     func reset() {
         task?.cancel()
         task = nil
+        if case .edge = phase {
+            edgeRun = UUID()
+            GarminEdgeBluetooth.shared.disconnect()
+        }
         phase = .idle
+    }
+
+    // MARK: Garmin Edge (issue #799)
+
+    @ObservationIgnored private let edgeImporter = GarminEdgeImporter()
+    /// The current Edge import; a cancelled or replaced one neither changes the phase nor
+    /// ends the connection of the one after it.
+    @ObservationIgnored private var edgeRun = UUID()
+
+    /// Loads the activities the app doesn't have from the paired Edge and shows them in the
+    /// usual preview; files skipped before loading count as already in Capybara. A second tap
+    /// while one runs does nothing (SR-647bed).
+    func loadFromEdge(_ edge: PairedBikeComputer) {
+        let bluetooth = GarminEdgeBluetooth.shared
+        guard !isBusy, !edgeImporter.isRunning else { return }
+        phase = .edge(.connecting)
+        let run = UUID()
+        edgeRun = run
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { if edgeRun == run { bluetooth.disconnect() } }
+            do {
+                let link = try await bluetooth.connect(edge.id)
+                guard edgeRun == run else { return }
+                let known = try ActivityImport.knownActivities(in: container.mainContext)
+                let outcome = try await edgeImporter.run(
+                    GarminEdgeSession(link: link), known: known, memory: Self.edgeMemory
+                ) { [weak self] step in
+                    guard let self, edgeRun == run else { return }
+                    phase = .edge(step)
+                }
+                guard edgeRun == run else { return }
+                Self.edgeMemory = outcome.memory
+                var failures = outcome.failures
+                if let stopped = outcome.stopped {
+                    failures.append(ActivityImportFailure(
+                        fileName: edge.name, reason: stopped.errorDescription ?? stopped.localizedDescription
+                    ))
+                }
+                var preview = ActivityImport.preview(outcome.parsed, failures: failures, known: known)
+                preview.duplicateCount += outcome.knownCount
+                preview.toRefresh = try ActivityImport.neededRefreshes(preview.toRefresh, in: container.mainContext)
+                phase = .preview(preview)
+            } catch {
+                guard edgeRun == run else { return }
+                phase = .failed((error as? GarminEdgeError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    /// The slots found empty at the last search (SR-a0349d), kept between imports.
+    private static var edgeMemory: GarminEdgeSearchMemory {
+        get {
+            UserDefaults.standard.data(forKey: GarminEdgeSearchMemory.storageKey)
+                .flatMap { try? JSONDecoder().decode(GarminEdgeSearchMemory.self, from: $0) } ?? .init()
+        }
+        set {
+            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: GarminEdgeSearchMemory.storageKey)
+        }
     }
 
     private func start(_ listing: @escaping @Sendable () throws -> ActivityImportFiles.Listing) {

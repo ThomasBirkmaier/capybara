@@ -66,6 +66,14 @@ extension TrainingDay {
         )
     }
 
+    /// Whether the plan screen offers "Start" for this session (issue #788): a planned session on
+    /// today whose block runs, as after a move onto today.
+    public func startsFromPlan(today: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard status == .planned, calendar.isDate(date, inSameDayAs: today),
+              let block = cycle?.block else { return false }
+        return BlockLifecycle.isActive(block.lifecycleCandidate, today: today, calendar: calendar)
+    }
+
     /// Whether moving this session to `target` starts its block: the block is scheduled and
     /// `target` is today or earlier.
     public func moveStartsBlock(to target: Date, today: Date = Date(), calendar: Calendar = .current) -> Bool {

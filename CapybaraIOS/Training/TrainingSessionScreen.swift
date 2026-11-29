@@ -6,7 +6,7 @@ import CapybaraTraining
 /// the calm "now" view (issue #565, `TrainingNowView`): the current exercise as one card, the
 /// other open exercises one tap away, one "Set done" button that turns into the rest. A finished
 /// day opened past its summary, and every session History opens, show the read-only card stack
-/// instead (`TrainingCardStack`, snapping like home screens, see `SnapCardStack`). Values are
+/// instead (`TrainingCardStack`, a freely scrolling list, issue #806). Values are
 /// logged through the `SetLogSheet` half sheet (issue #199) or a tap that logs them as shown
 /// (issue #508), and committed to the model only on completion (deferred writes — see
 /// TrainingSessionModel). All SwiftData mutations are delegated to `SessionLogStore`; this screen
@@ -619,24 +619,7 @@ extension TrainingSessionScreen {
         }
     }
 
-    @ViewBuilder
     private func readOnlyCards(_ day: TrainingDay) -> some View {
-        if day.status == .completed {
-            Button {
-                showsSetsOfFinishedDay = false
-            } label: {
-                Label("Summary", systemImage: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, CapyTheme.screenMargin)
-            SessionStatsStrip(day: day, showsDuration: readOnly)
-                .padding(.bottom, CapyTheme.space12)
-        }
-
         TrainingCardStack(
             day: day,
             exercises: day.sortedExercises,
@@ -644,7 +627,6 @@ extension TrainingSessionScreen {
             isReadOnly: isReadOnly,
             isLocked: false,
             unit: prefs.unit,
-            scrolledExerciseID: $scrolledExerciseID,
             suggestion: { exercise, date in suggestion(for: exercise, on: date) },
             suggestionForSet: { exercise, set, date in
                 suggestion(for: exercise, set: set, on: date)
@@ -652,7 +634,25 @@ extension TrainingSessionScreen {
             actions: cardStackActions(day),
             collapsedIDs: collapsedIDs(day),
             onToggleExpand: { exercise in toggleExpand(exercise) },
-            weightStepKg: prefs.effectiveStepKg
+            weightStepKg: prefs.effectiveStepKg,
+            header: {
+                // Scrolls with the cards (issue #806), so the whole page moves as one.
+                if day.status == .completed {
+                    Button {
+                        showsSetsOfFinishedDay = false
+                    } label: {
+                        Label("Summary", systemImage: "chevron.left")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(CapyTheme.accent)
+                            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, CapyTheme.screenMargin)
+                    SessionStatsStrip(day: day, showsDuration: readOnly)
+                        .padding(.bottom, CapyTheme.space12)
+                }
+            }
         )
     }
 

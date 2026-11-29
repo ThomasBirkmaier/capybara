@@ -58,7 +58,7 @@ struct TrainingYearSimulationTests {
     }
 
     /// The full year, everything every week: `CAPYBARA_SIM_YEARS=1 swift test --filter
-    /// TrainingYearSimulationTests/oneYear` (about 25 minutes on a Mac).
+    /// TrainingYearSimulationTests/sr_25549315_ak_mzvp_oneYear` (about 25 minutes on a Mac).
     @Test(
         "52 weeks: plan, train, back up and restore every week",
         .enabled(if: ProcessInfo.processInfo.environment["CAPYBARA_SIM_YEARS"] != nil)
@@ -75,12 +75,12 @@ struct TrainingYearSimulationTests {
     }
 
     /// The long run for the performance table: `CAPYBARA_SIM_YEARS=5 swift test --filter
-    /// TrainingYearSimulationTests/severalYears` (2 to 5 years). It restores and runs the whole-history checks every fourth week only.
+    /// TrainingYearSimulationTests/sr_25549315_ak_mzvp_severalYears` (2 to 5 years). It restores and runs the whole-history checks every fourth week only.
     @Test(
         "Several years: how the work grows with the data",
         .enabled(if: (Int(ProcessInfo.processInfo.environment["CAPYBARA_SIM_YEARS"] ?? "") ?? 0) >= 2)
     )
-    func severalYears() throws {
+    func sr_25549315_ak_mzvp_severalYears() throws {
         let environment = ProcessInfo.processInfo.environment
         let years = min(max(Int(environment["CAPYBARA_SIM_YEARS"] ?? "") ?? 2, 2), 5)
         var options = TrainingYearSimulation.Options()

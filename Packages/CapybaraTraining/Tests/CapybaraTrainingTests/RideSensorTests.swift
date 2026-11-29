@@ -420,7 +420,7 @@ struct RideSensorTests {
     @Test("One device per role; pairing a device elsewhere moves it; JSON round trip")
     func sr_c564f00b_ak_zfjc_pairedSensors() {
         var paired = PairedSensors()
-        let kickr = PairedSensors.Device(id: UUID(), name: "KICKR CORE 1A2B")
+        let kickr = PairedSensors.Device(id: UUID(), name: "KICKR 1A2B")
         let pedals = PairedSensors.Device(id: UUID(), name: "ASSIOMA12345L")
         paired.pair(kickr, as: .trainer)
         paired.pair(pedals, as: .powerMeter)

@@ -959,7 +959,7 @@ struct SessionLogStoreTests {
         #expect(!TrainingSessionModel.isCompleted(set))
     }
 
-    /// Distinguishes the two setups exercised by `reactivateLoadAndTimeStillReopen` — a loaded
+    /// Distinguishes the two setups exercised by `sr_022ab33d_ak_nmwh_reactivateLoadAndTimeStillReopen` — a loaded
     /// (weight) exercise vs. a bodyweight `.time`-targeted one.
     private enum LoadOrTimeCase: Sendable {
         case loaded
@@ -968,7 +968,7 @@ struct SessionLogStoreTests {
 
     @Test("Reactivating a completed loaded or .time set still reopens the row",
           arguments: [LoadOrTimeCase.loaded, .time])
-    private func reactivateLoadAndTimeStillReopen(testCase: LoadOrTimeCase) throws {
+    private func sr_022ab33d_ak_nmwh_reactivateLoadAndTimeStillReopen(testCase: LoadOrTimeCase) throws {
         let fixture = try makeFixture()
         let store = SessionLogStore()
         let ctx = fixture.makeContext()

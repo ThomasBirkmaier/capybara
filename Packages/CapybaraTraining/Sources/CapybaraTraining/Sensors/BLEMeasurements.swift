@@ -140,7 +140,7 @@ nonisolated public struct IndoorBikeData: Equatable, Sendable {
     /// whose "more data" bit is clear.
     public var speedKmh: Double?
     public var watts: Int?
-    /// rpm. The KICKR CORE only estimates it from the flywheel, so pedals take precedence.
+    /// rpm. The KICKR only estimates it from the flywheel, so pedals take precedence.
     public var cadence: Double?
     public var heartRate: Int?
 

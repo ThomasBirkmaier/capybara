@@ -95,9 +95,9 @@ These look like they could be simplified. They can't, without bringing back old 
   slot write of their own would be one the walk never sees.
 - Each tab has one `NavigationStack(path:)` in `AppRouter`, and every dynamic push appends
   to it. Separate `.navigationDestination(item:)` optionals landed pushes at the wrong depth.
-- The card stacks snap with plain `.viewAligned(limitBehavior: .alwaysByOne)`. Custom
-  scroll target behaviors and per-gesture clamps broke on real devices twice (#231, #253),
-  so don't add one back, even though a hard fling can skip a card.
+- Card lists scroll freely as a plain `ScrollView`/`LazyVStack`. Snapping uneven cards one
+  at a time with a focused card broke on real devices (#231, #253) and never felt native even
+  as plain `.viewAligned` (#806), so don't bring it back.
 
 ## Conventions
 

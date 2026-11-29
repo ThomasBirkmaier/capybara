@@ -37,6 +37,10 @@ struct DevicesSettingsScreen: View {
     @Environment(SensorHub.self) private var sensors
     @State private var pairing: SensorHub.Discovered?
     @State private var forgetting: PairedSensors.Role?
+    /// Issue #799: the bike computer, paired apart from the ride's sensors.
+    @AppStorage(PairedBikeComputer.storageKey) private var bikeComputerJSON = ""
+    @State private var edge = GarminEdgeBluetooth.shared
+    @State private var forgettingBikeComputer = false
 
     var body: some View {
         List {
@@ -74,6 +78,7 @@ struct DevicesSettingsScreen: View {
                     Text(problem)
                 }
             }
+            bikeComputerSection
             Section {
                 Text(
                     """
@@ -92,7 +97,22 @@ struct DevicesSettingsScreen: View {
         .capyListBackground()
         .navigationTitle("Devices")
         .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { sensors.stopScan() }
+        .onDisappear {
+            sensors.stopScan()
+            edge.stopSearch()
+        }
+        .alert(
+            String(localized: "Forget this bike computer?"),
+            isPresented: $forgettingBikeComputer
+        ) {
+            Button(String(localized: "Forget"), role: .destructive) {
+                bikeComputerJSON = ""
+                GarminEdgeBluetooth.shared.disconnect()
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("Capybara no longer loads rides from it until you pair it again.")
+        }
         .confirmationDialog(
             pairing?.name ?? "",
             isPresented: Binding(get: { pairing != nil }, set: { if !$0 { pairing = nil } }),
@@ -116,6 +136,80 @@ struct DevicesSettingsScreen: View {
         } message: { role in
             Text("Rides no longer connect to the \(role.title.lowercased()) until you pair one again.")
         }
+    }
+
+    // MARK: Bike computer (issue #799)
+
+    private var bikeComputer: PairedBikeComputer? { PairedBikeComputer.decode(bikeComputerJSON) }
+
+    private var bikeComputerSection: some View {
+        Section {
+            HStack(spacing: CapyTheme.space12) {
+                CapyIconBadge(systemImage: "bicycle")
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Bike computer")
+                    Text(bikeComputer?.name ?? String(localized: "Not paired"))
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if bikeComputer != nil {
+                    Button(String(localized: "Forget")) { forgettingBikeComputer = true }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(CapyTheme.destructive)
+                }
+            }
+            .capyListRow()
+            Button(searchEdgeTitle) {
+                if edge.isSearching { edge.stopSearch() } else { edge.startSearch() }
+            }
+            .capyListRow()
+            ForEach(edge.found) { found in
+                Button {
+                    bikeComputerJSON = PairedBikeComputer(id: found.id, name: found.name).json
+                    edge.stopSearch()
+                } label: {
+                    HStack {
+                        Text(verbatim: found.name)
+                        Spacer(minLength: 0)
+                        if bikeComputer?.id == found.id {
+                            Text("Bike computer")
+                                .font(.capyCaption)
+                                .foregroundStyle(CapyTheme.accent)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .capyListRow()
+            }
+        } header: {
+            HStack(spacing: CapyTheme.space8) {
+                Text("Bike computer")
+                if edge.isSearching { ProgressView().controlSize(.mini) }
+            }
+        } footer: {
+            if let problem = edge.searchProblem {
+                Text(problem.errorDescription ?? "")
+            } else {
+                edgeFooter
+            }
+        }
+    }
+
+    private var edgeFooter: some View {
+        Text(
+            """
+            A Garmin Edge hands its rides to Capybara under Settings › Import activities, also \
+            the ones Garmin Connect already has. Garmin Connect may stay paired; the Edge is \
+            found while it is connected to it.
+            """
+        )
+    }
+
+    private var searchEdgeTitle: String {
+        edge.isSearching ? String(localized: "Stop searching") : String(localized: "Search for a Garmin Edge")
     }
 
     private func pairedRow(_ role: PairedSensors.Role) -> some View {

@@ -15,6 +15,9 @@ struct ActivityImportScreen: View {
     @State private var pickerKind = PickerKind.folder
     @State private var showsPicker = false
     @State private var showsFailures = false
+    @AppStorage(PairedBikeComputer.storageKey) private var bikeComputerJSON = ""
+
+    private var bikeComputer: PairedBikeComputer? { PairedBikeComputer.decode(bikeComputerJSON) }
 
     private enum PickerKind {
         case folder, files
@@ -62,6 +65,11 @@ struct ActivityImportScreen: View {
 
     private var chooseSection: some View {
         Section {
+            // Issue #799: the paired Garmin Edge, over Bluetooth.
+            if let bikeComputer {
+                Button("Load from \(bikeComputer.name)") { importer.loadFromEdge(bikeComputer) }
+                    .capyListRow()
+            }
             Button("Choose folder…") { pick(.folder) }
                 .capyListRow()
             Button("Choose files…") { pick(.files) }
@@ -73,7 +81,8 @@ struct ActivityImportScreen: View {
                 """
                 From Strava: on strava.com, open Settings › My Account › Download or Delete Your \
                 Account and request your archive. Unzip it in the Files app with a tap, then choose \
-                its folder here. Single FIT, GPX or TCX files from a bike computer work too. Rides \
+                its folder here. Single FIT, GPX or TCX files from a bike computer work too, and a \
+                Garmin Edge paired in Settings › Devices hands over its rides by itself. Rides \
                 already in Capybara are skipped; importing them again only adds a left/right balance, \
                 a name or a description they didn't have yet. The files themselves stay where they are.
                 """
@@ -105,6 +114,8 @@ struct ActivityImportScreen: View {
                 Button("Cancel", role: .cancel) { importer.reset() }
                     .capyListRow()
             }
+        case .edge(let step):
+            edgeSection(step)
         case .preview(let preview):
             previewSection(preview)
         case .finished(let count, let balanced, let named):
@@ -142,6 +153,36 @@ struct ActivityImportScreen: View {
                 Button("OK") { importer.reset() }
                     .capyListRow()
             }
+        }
+    }
+
+    /// Issue #799, SR-6d78e9: which step of the import from the Edge runs, and how far it is.
+    private func edgeSection(_ step: GarminEdgeImporter.Progress) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: CapyTheme.space8) {
+                switch step {
+                case .connecting:
+                    ProgressView()
+                    Text("Connecting to the Edge…")
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                case .searching(let read, let total):
+                    ProgressView(value: Double(read), total: Double(max(total, 1)))
+                    Text("Looking for rides: \(read) of \(total) file slots…")
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                case .loading(let file, let total, let share):
+                    ProgressView(value: share)
+                    Text("Loading ride \(file) of \(total): \(Int((share * 100).rounded())) %")
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .capyListRow()
+            Button("Cancel", role: .cancel) { importer.reset() }
+                .capyListRow()
+        } footer: {
+            Text("Keep the Edge switched on and close to the phone. You can leave the app meanwhile.")
         }
     }
 

@@ -224,17 +224,7 @@ struct ExerciseCardView: View {
                     .foregroundStyle(.secondary)
             }
             if !exercise.sortedLoggedSets.isEmpty {
-                HStack(alignment: .bottom, spacing: CapyTheme.space12) {
-                    setStrip(height: 22)
-                    if let exerciseForTrend = exercise.effectiveExercise {
-                        ExerciseTrendSparkline(
-                            exercise: exerciseForTrend,
-                            refreshKey: trendRefreshKey,
-                            isLive: isFocused
-                        )
-                            .frame(width: 72, height: 22)
-                    }
-                }
+                setStrip(height: 22)
             }
         }
     }
@@ -590,19 +580,5 @@ extension ExerciseCardView {
             .padding(.vertical, CapyTheme.space4)
             .background(Capsule().fill(CapyTheme.surfaceRaised))
             .accessibilityLabel(Text("\(progress.completed) of \(progress.total) sets completed"))
-    }
-}
-
-extension ExerciseCardView {
-    /// Changes whenever a set of this exercise is logged, edited or reopened, so the sparkline
-    /// recomputes its history then, and only then (issue #563).
-    var trendRefreshKey: Int {
-        var hasher = Hasher()
-        for set in exercise.sortedLoggedSets where set.completedAt != nil {
-            hasher.combine(set.id)
-            hasher.combine(set.weight)
-            hasher.combine(set.reps)
-        }
-        return hasher.finalize()
     }
 }

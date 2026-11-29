@@ -184,4 +184,25 @@ struct SessionMoveTests {
         fixture.block.isClosed = true
         #expect(!fixture.monday.canMoveInPlan)
     }
+
+    @Test("A planned session on today offers Start from its plan once its block runs")
+    func sr_0e1a46ff_ak_bn66_startFromPlanOnItsDay() throws {
+        let fixture = try makeFixture()
+        // Scheduled block: Friday isn't today, and the block doesn't run yet.
+        #expect(!fixture.friday.startsFromPlan(today: today, calendar: calendar))
+
+        // Moved onto today: the block runs and the session offers Start; the others don't.
+        #expect(fixture.friday.moveInPlan(
+            to: today, sessionDayIDs: [nil, nil], today: today, calendar: calendar
+        ))
+        #expect(fixture.friday.startsFromPlan(today: today, calendar: calendar))
+        #expect(!fixture.monday.startsFromPlan(today: today, calendar: calendar))
+        #expect(!fixture.friday.startsFromPlan(today: date(11, 30, hour: 9), calendar: calendar))
+
+        // Done or skipped: no Start.
+        fixture.friday.status = .completed
+        #expect(!fixture.friday.startsFromPlan(today: today, calendar: calendar))
+        fixture.friday.status = .skipped
+        #expect(!fixture.friday.startsFromPlan(today: today, calendar: calendar))
+    }
 }

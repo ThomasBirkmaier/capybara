@@ -9,10 +9,9 @@ import CapybaraTraining
 /// `SetPlan`): a single set's wheels edit only that row; a uniform plan collapses back into the
 /// exercise-level base (`PlannedExercise.updateSetPlans`). "+ set"/swipe-left adjust the set
 /// count, a ghost card adds exercises, and "Done" asks once whether the changes also go to the
-/// coming weeks. Card-snap scrolling with the same focus mode as the training log's
-/// `TrainingCardStack`: one card is fully editable at a time, non-focused cards are dimmed and
-/// inert (so a drag on them scrolls instead of editing a value), and adding a new exercise
-/// auto-focuses it. Where the training header carries the stopwatch, this one carries the day's
+/// coming weeks. The cards scroll freely as one plain list (issue #806), every card at full
+/// height; touch-and-hold on a name moves the exercise up or down, and a newly added exercise
+/// scrolls into view. Where the training header carries the stopwatch, this one carries the day's
 /// date, which edit mode moves (issue #788), and "Start" once the session lies on today.
 struct PlanDayScreen: View {
     let dayID: UUID
@@ -32,11 +31,12 @@ struct PlanDayScreen: View {
     @State private var exerciseToRemove: PlannedExercise?
     /// Issue #569: the day asked to be deleted.
     @State private var dayToDelete: TrainingDay?
-    @State private var scrolledExerciseID: UUID?
     /// Issue #516: this visit's edits, offered for the same day of the coming weeks.
     @State private var changes = PlanChangeLog()
     /// Edit mode: only here do the cards change the plan.
     @State private var isEditing = false
+    /// An exercise just added, scrolled into view once its card exists.
+    @State private var scrollTarget: UUID?
     /// The wheel sheet open for a row of a card.
     @State private var wheelRequest: PlanWheelRequest?
     /// "Done" with changes that fit later weeks: "Also apply to the coming weeks?".
@@ -123,12 +123,6 @@ struct PlanDayScreen: View {
         } message: {
             Text("The same changes for this day in the later weeks that aren't trained yet. Their progression stays.")
         }
-        .task {
-            // Focus the first card on open so nothing appears undimmed before the scroll
-            // position resolves.
-            guard scrolledExerciseID == nil, let day else { return }
-            scrolledExerciseID = day.sortedExercises.first?.id
-        }
         .sheet(item: $substituting) { exercise in
             ExercisePickerSheet(exercises: libraryExercises, block: day?.cycle?.block) { selected in
                 if let previous = exercise.exercise, previous.id != selected.id {
@@ -175,7 +169,7 @@ struct PlanDayScreen: View {
                 // Issue #788: in edit mode the date opens a calendar and the session moves there,
                 // even ahead of the block's start (which starts the block, after a question).
                 PlanSessionDatePicker(day: day, isEnabled: isEditing)
-                if !isEditing, startsHere(day) {
+                if !isEditing, day.startsFromPlan() {
                     TintedPillButton(title: "Start", systemImage: "play.fill") {
                         router.openWorkout(dayID: day.id)
                     }
@@ -200,14 +194,7 @@ struct PlanDayScreen: View {
         }
     }
 
-    /// Issue #788: a session moved onto today opens for training from here, once its block runs.
-    private func startsHere(_ day: TrainingDay) -> Bool {
-        guard day.status == .planned, Calendar.current.isDateInToday(day.date),
-              let block = day.cycle?.block else { return false }
-        return BlockLifecycle.isActive(block.lifecycleCandidate)
-    }
-
-        // MARK: - Coming weeks (issue #516)
+    // MARK: - Coming weeks (issue #516)
 
     /// "Done": the changes of this visit are offered for the same day of the coming weeks once,
     /// here, instead of a band that slid in under the thumb while a value was still changing.
@@ -238,34 +225,44 @@ struct PlanDayScreen: View {
     // MARK: - Cards
 
     private func cards(_ day: TrainingDay) -> some View {
-        SnapCardStack(
-            // An empty day keeps the card that adds an exercise, which starts edit mode.
-            items: day.sortedExercises, scrolledID: $scrolledExerciseID,
-            isReadOnly: !isEditing && !day.sortedExercises.isEmpty,
-            reorder: isEditing ? reorder(for: day) : nil
-        ) { exercise, _ in
-            card(for: exercise, on: day)
-        } trailing: {
-            AddExerciseCard { showAddExercise = true }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(day.sortedExercises) { exercise in
+                        card(for: exercise, on: day)
+                            .id(exercise.id)
+                    }
+                    // An empty day keeps the card that adds an exercise, which starts edit mode.
+                    if isEditing || day.sortedExercises.isEmpty {
+                        AddExerciseCard { showAddExercise = true }
+                    }
+                }
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.bottom, CapyTheme.space20)
+            }
+            .onChange(of: scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
+                    proxy.scrollTo(target, anchor: .top)
+                }
+                scrollTarget = nil
+            }
         }
     }
 
-    /// Hold-and-drag reorder (issue #267) — in edit mode. `move` re-packs
-    /// `sortOrder` immediately so `day.sortedExercises` reflects the new order on the very next
-    /// render (subsequent swaps within the same gesture need the updated positions); `commit`
-    /// persists once, at gesture end.
-    private func reorder(for day: TrainingDay) -> SnapCardReorder {
-        SnapCardReorder(
-            move: { id, delta in
-                let order = day.sortedExercises.map(\.id)
-                guard let moved = ExerciseReorder.moved(order: order, id: id, by: delta) else {
-                    return false
-                }
+    /// Moves an exercise one place up (-1) or down (+1) and stores the order; `nil` when it
+    /// can't move that way (already first or last), so the menu leaves the entry out.
+    private func move(_ exercise: PlannedExercise, by delta: Int, in day: TrainingDay) -> (() -> Void)? {
+        let order = day.sortedExercises.map(\.id)
+        guard ExerciseReorder.moved(order: order, id: exercise.id, by: delta) != nil else { return nil }
+        return {
+            let current = day.sortedExercises.map(\.id)
+            guard let moved = ExerciseReorder.moved(order: current, id: exercise.id, by: delta) else { return }
+            withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
                 ExerciseReorder.apply(order: moved, to: day.sortedExercises)
-                return true
-            },
-            commit: { modelContext.saveChanges() }
-        )
+            }
+            modelContext.saveChanges()
+        }
     }
 
     private func card(for exercise: PlannedExercise, on day: TrainingDay) -> some View {
@@ -281,7 +278,9 @@ struct PlanDayScreen: View {
                 addSet: { addSet(to: exercise) },
                 removeSet: { index in removeSetOrExercise(at: index, exercise: exercise) },
                 substitute: { substituting = exercise },
-                remove: { exerciseToRemove = exercise }
+                remove: { exerciseToRemove = exercise },
+                moveUp: move(exercise, by: -1, in: day),
+                moveDown: move(exercise, by: 1, in: day)
             )
         )
     }
@@ -454,9 +453,7 @@ struct PlanDayScreen: View {
         modelContext.saveChanges()
         changes.record(.addExercise(plannedID: planned.id, exerciseID: selected.id))
         isEditing = true
-        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
-            scrolledExerciseID = planned.id
-        }
+        scrollTarget = planned.id
     }
 
     /// Seeds the manual hold-time target from the exercise's last hold, else 30 s (issues #310,
@@ -492,26 +489,11 @@ struct PlanDayScreen: View {
     }
 
     private func remove(_ exercise: PlannedExercise) {
-        // Removal is only reachable from the focused card, so its id is about to dangle —
-        // hand focus to a neighbour, else every card would match nothing and go dimmed and
-        // inert (see CardSnapResolver.focusAfterRemoval). The neighbour is chosen from the
-        // order before the delete, but written only AFTER it: written first, the scroll
-        // position resolved the neighbour at its old slot one card further down, so the stack
-        // came to rest past it with every visible card dimmed (measured in the simulator).
-        let wasFocused = scrolledExerciseID == exercise.id
-        let order = day?.sortedExercises.map(\.id) ?? []
         if let id = exercise.exercise?.id {
             changes.record(.removeExercise(exerciseID: id), on: exercise.id)
         }
         modelContext.delete(exercise)
         modelContext.saveChanges()
-        if wasFocused {
-            withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
-                scrolledExerciseID = CardSnapResolver.focusAfterRemoval(
-                    order: order, removed: exercise.id
-                )
-            }
-        }
         exerciseToRemove = nil
     }
 }

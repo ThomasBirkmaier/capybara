@@ -13,7 +13,7 @@ import Foundation
 /// - What goes wrong: another app taking control, a power cut, a control point that rejects
 ///   commands or stays silent.
 ///
-/// The numbers are plausible for a KICKR CORE, not measured on one. Time is whatever the caller
+/// The numbers are plausible for a Wahoo KICKR, not measured on one. Time is whatever the caller
 /// steps it with, so a two-hour ride runs in milliseconds and always the same way.
 nonisolated public struct VirtualTrainer: Equatable, Sendable {
     /// The trainer's physical behaviour.

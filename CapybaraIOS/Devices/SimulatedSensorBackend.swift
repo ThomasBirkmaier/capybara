@@ -65,7 +65,7 @@ final class SimulatedSensorBackend: SensorBackend {
 
     func startScan() {
         let devices: [SensorHub.Discovered] = [
-            .init(id: Self.trainerID, name: "KICKR CORE (simulated)", roles: [.trainer, .powerMeter], rssi: -50),
+            .init(id: Self.trainerID, name: "KICKR (simulated)", roles: [.trainer, .powerMeter], rssi: -50),
             .init(id: Self.pedalsID, name: "ASSIOMA (simulated)", roles: [.powerMeter], rssi: -60),
             .init(id: Self.strapID, name: "Polar H10 (simulated)", roles: [.heartRate], rssi: -70)
         ]

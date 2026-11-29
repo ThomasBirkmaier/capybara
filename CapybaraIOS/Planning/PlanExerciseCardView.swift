@@ -22,6 +22,9 @@ struct PlanExerciseCardActions {
     let removeSet: (Int) -> Void
     let substitute: () -> Void
     let remove: () -> Void
+    /// Moves the exercise one place up or down (issue #806); nil when it is already first or last.
+    var moveUp: (() -> Void)?
+    var moveDown: (() -> Void)?
 }
 
 /// One exercise card in the day plan editor: header (name), then — while every set is the same —
@@ -32,8 +35,8 @@ struct PlanExerciseCardActions {
 /// a thumb scrolling the plan can't change it by accident. In edit mode a tap on a row opens the
 /// wheel sheet (`PlanSetWheelSheet`): the one line edits every set and the set count, a single set
 /// only itself (per-set plan, see `SetPlan`). Swipe-left removes a row, the ghost row adds one
-/// (copying the last row's targets), and touch-and-hold on the name replaces or removes the
-/// exercise.
+/// (copying the last row's targets), and touch-and-hold on the name moves the exercise up or
+/// down, replaces or removes it.
 struct PlanExerciseCardView: View {
     let exercise: PlannedExercise
     let rows: [PlanSetRow]
@@ -127,6 +130,16 @@ struct PlanExerciseCardView: View {
             Text(exercise.displayName ?? String(localized: "Choose exercise"))
                 .font(.capyCardHeading)
                 .editingContextMenu(isEditing) {
+                    if let moveUp = actions.moveUp {
+                        Button(action: moveUp) {
+                            Label("Move up", systemImage: "arrow.up")
+                        }
+                    }
+                    if let moveDown = actions.moveDown {
+                        Button(action: moveDown) {
+                            Label("Move down", systemImage: "arrow.down")
+                        }
+                    }
                     Button {
                         actions.substitute()
                     } label: {

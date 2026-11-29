@@ -29,12 +29,15 @@ struct TrainingCardStackActions {
     let edit: (LoggedSet, PlannedExercise) -> Void
 }
 
-/// The scrollable exercise-card stack of a finished or History-opened session (a live session
-/// shows `TrainingNowView` since issue #565). Scroll/snap/focus plumbing lives in
-/// the shared `SnapCardStack`; all persistence and session actions stay in
-/// `TrainingSessionScreen`, and this view only builds card content and forwards user intent
-/// via closures.
-struct TrainingCardStack: View {
+/// The exercise cards of a finished or History-opened session (a live session shows
+/// `TrainingNowView` since issue #565), as a plain, freely scrolling list (issue #806): every
+/// card at full height and full opacity, no snapping, no focus. The session is read-only, so
+/// nothing needs a focused card, and the former snap-card stack (one card at a time, the
+/// others dimmed) braked the scroll's momentum and re-rendered the stack on every card
+/// crossing, which never felt like iOS. `header` scrolls
+/// with the cards. All persistence and session actions stay in `TrainingSessionScreen`; this
+/// view only builds card content and forwards user intent via closures.
+struct TrainingCardStack<Header: View>: View {
     let day: TrainingDay
     /// The exercises to show, already resolved through `CompletedExerciseVisibility` by
     /// `TrainingSessionScreen` (issue #391) — a live session hides fully-logged exercises here
@@ -48,7 +51,6 @@ struct TrainingCardStack: View {
     let isLocked: Bool
     /// The athlete's preferred display unit — see `SetRowView.unit`.
     let unit: UnitSystem
-    @Binding var scrolledExerciseID: UUID?
 
     /// Exercise-level suggestion range (card header/caption).
     let suggestion: (PlannedExercise, Date) -> WeightSuggestion.Range?
@@ -65,25 +67,29 @@ struct TrainingCardStack: View {
     /// The athlete's global weight step (kg), for the cards' day-form hint (issue #511).
     var weightStepKg: Double?
 
+    /// Content above the cards that scrolls with them (the summary link and the finish stats).
+    @ViewBuilder let header: () -> Header
+
     /// Delete set / skip / remove exercise, each waiting for its confirmation dialog.
     @State private var confirmations = TrainingConfirmationState()
 
     var body: some View {
-        SnapCardStack(
-            items: exercises,
-            scrolledID: $scrolledExerciseID,
-            isReadOnly: isReadOnly,
-            // Hold-and-drag reorder (issue #267) belonged to the live stack; the live view
-            // (issue #565) switches freely instead, so this stack never reorders.
-            reorder: nil
-        ) { exercise, isFocused in
-            card(for: exercise, isFocused: isFocused)
-                .disabled(isLocked)
-        } trailing: {
-            VStack(spacing: 14) {
-                AddExerciseCard { actions.addExercise() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header()
+                LazyVStack(spacing: 14) {
+                    ForEach(exercises) { exercise in
+                        card(for: exercise, isFocused: true)
+                            .disabled(isLocked)
+                    }
+                    if !isReadOnly {
+                        AddExerciseCard { actions.addExercise() }
+                            .disabled(isLocked)
+                    }
+                }
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.bottom, CapyTheme.space20)
             }
-            .disabled(isLocked)
         }
         .trainingConfirmations($confirmations, actions: actions)
     }

@@ -252,19 +252,6 @@ struct MutationGapTests {
         #expect(InterchangeRidePlan.exportedScaling(tired)?.overallPercent == -5)
     }
 
-    @Test("The runway below the last card is the minimum when the content ends above it")
-    func sr_4e191849_ak_bb49_trailingRunway() {
-        #expect(
-            CardSnapResolver.trailingRunway(viewportHeight: 600, lastPageTop: 100, contentBottom: 300, minimum: 24) == 400
-        )
-        #expect(
-            CardSnapResolver.trailingRunway(viewportHeight: 600, lastPageTop: 500, contentBottom: 400, minimum: 24) == 24
-        )
-        #expect(
-            CardSnapResolver.trailingRunway(viewportHeight: 0, lastPageTop: 100, contentBottom: 300, minimum: 24) == 24
-        )
-    }
-
     @Test("The muscle chart's labels are stacked evenly from the top")
     func sr_4e191849_ak_bb49_sankeyTargetsAreEvenlyStacked() throws {
         let layout = MuscleSankeyLayout(

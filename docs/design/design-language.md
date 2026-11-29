@@ -70,8 +70,9 @@ Five moves carry the whole overhaul:
 ### Keep-list (explicitly protected)
 
 - The dark lilac identity, card shape (20 pt continuous), chip shape (12 pt).
-- Focus mode in training & day planner (one editable card, rest dimmed) — distinctive
-  and calm; no competitor pattern comes close.
+- ~~Focus mode in training & day planner (one editable card, rest dimmed)~~ — withdrawn
+  in #806: card lists scroll freely like any iOS list, since snapping uneven cards one at a
+  time never felt native.
 - The PR celebration: practical (“Adopt new record” writes the 1RM), joyful, skippable —
   celebration without streak-pressure. Keep, refine. *(#212 resolved “refine”: confetti,
   gold glow and the oversized numeral dropped — the adopt/decline card, gain capsule and
@@ -160,34 +161,36 @@ so the Sankey, editor sliders and kind icons feel like one family.
 | Level | Light | Dark |
 |---|---|---|
 | `e0` flat | none | none |
-| `e1` card | shadow 6 % / r12 / y4 (today's) | **no shadow; surface +4 % white tint** |
+| `e1` card | **no shadow** (#803) | **no shadow; surface +4 % white tint** |
 | `e2` overlay (menus, celebration, dialogs) | shadow 18 % / r24 / y8 | surface +8 % white tint + shadow 40 % |
 
 Today's single shadow is invisible on the near-black background — dark mode has *no*
 depth. Tinted elevation fixes it without brightening the room.
 
-**Issue #191 amendment — black-anchored dark tier ramp + focus-card rim glow.** The dark
+**Issue #191 amendment — black-anchored dark tier ramp.** The dark
 ramp is re-anchored to near-black so each tier is a deliberate step up rather than a random
 value: `bg #050508` → `sheet #101018` (the new training-sheet surface tier, dark only — the
 full-height session sheet reads as its own layer over the dimmed root) → `card #1A1B26` →
 `raised #262736`. Light values are untouched throughout (`sheet` is identical to `bg` in
 light — the tier only exists in the dark ramp).
 
-The `CardLift` focus-lift recipe (§2.4/#184) is amended for the darker card floor: the dark
-black shadow is removed entirely (it read as mud, not depth, once the surfaces themselves
-got darker). In its place, the focused card separates via an inner rim light — 0.05 opacity
-at rest (every stacked card keeps this hairline so the dimmed stack still reads as layered)
-ramping to 0.12 at full focus, top-weighted (brighter at the top edge, fading toward the
-bottom — "light edge on a physical object") — plus a tight white outer bloom (0.10 opacity,
-radius 6 at full focus, 0 at rest). The existing +4 % white tint is unchanged. Light mode's
-shadow recipe (0.12 / r18 / y8) is untouched.
+**Issue #803: cards are flat.** No card casts a shadow (light) or carries a rim light, bloom
+or focus tint (dark); the `CardLift` shadow/glow recipe of #184/#191 is gone. Animating the blur
+of two whole cards on every focus change made scrolling the card stack stutter, and the glow
+was not wanted. Cards separate from the background by their surface colour. Only `e2`
+overlays keep a shadow.
+
+**Issue #806: card lists scroll freely.** The snap-card stack (one card in focus, the others
+dimmed, one card per swipe) is gone from the finished-session view and the day planner. Both
+are a plain `ScrollView` with a `LazyVStack` of full-height cards; the day planner moves an
+exercise with "Move up"/"Move down" in the name's touch-and-hold menu in edit mode.
 
 ### 2.5 Motion
 
 | Token | Curve | Usage |
 |---|---|---|
 | `tap` | `.snappy(duration: 0.2)` | Control state changes, chips, steppers |
-| `move` | `.spring(response: 0.35, dampingFraction: 0.85)` | Card snap, row insert/delete, sheet content |
+| `move` | `.spring(response: 0.35, dampingFraction: 0.85)` | Programmatic scroll jumps, row insert/delete, sheet content |
 | `celebrate` | `.bouncy` → `.spring(response: 0.4, dampingFraction: 0.85)` (#212) | PR overlay **only** |
 | `introOutline` | `.timingCurve(0.65, 0, 0.35, 1, duration: 0.92)` | Launch intro (#641): the icon's line draws in, from 0 s |
 | `introBar(index:)` | `.spring(response: 0.64, dampingFraction: 0.78)`, delay 0.40 / 0.52 / 0.64 s | Launch intro: the three bars grow from the ground line |
@@ -214,7 +217,7 @@ building blocks in `CapybaraIOS/DesignSystem/`; the ride keeps its exact pixels 
 | Block | Spec |
 |---|---|
 | Type | `capyRoundedType()` on a screen root renders every role in SF Rounded with tabular digits. New heavy roles: `capyTabTitle` (`.largeTitle`, 34 pt), `capySectionTitle` (`.title2`, 22 pt), `capyCardHeading` (`.headline`, 17 pt), `capyTag` (`.caption`, 12 pt). |
-| Card | `CapyCard` default `.rim`: radius 22, flat `surface`, dark mode a top-weighted 1 pt rim light (white 10 % fading to clear at mid-height), light mode the e1 shadow. |
+| Card | `CapyCard` default `.rim`: radius 22, flat `surface`, no shadow or rim light (#803). |
 | Icon badge | `CapyIconBadge`: 28 pt circle, tint at 16 %, 14 pt semibold symbol in tint. Replaces square icon tiles. |
 | Tag | `CapyTag`: capsule, `capyTag` text in tint on tint 16 %, optional status dot. `CapyChip` stays the neutral grey chip. |
 | Filter chip | `CapyFilterChip`: the ride library filter — capsule, min height 32, accent on accent 24 % when selected, secondary on `surface` otherwise. |
@@ -223,7 +226,7 @@ building blocks in `CapybaraIOS/DesignSystem/`; the ride keeps its exact pixels 
 | Hint band | `CapyHintBand`: `caution` at 10 %, radius 22, title in `cautionText` (the yellow in dark mode, amber #8A6200 in light mode for AA contrast), message, accept (yellow capsule) and decline (raised capsule) buttons, ≥ 44 pt. Inserted with `.transition(.capyHint(reduceMotion:))`. |
 | Motion | `capyBreathe` (opacity 1 ↔ 0.55, 3.2 s per breath), `capyPulse` (ring around a live dot, 2 s), `capyDrawIn` (leading-edge reveal, 1.4 s), `capyGrowIn` (bars grow from their base, spring 0.7 s, 50 ms stagger). Under Reduce Motion each shows its static end state. |
 | Charts (#527) | `StatsChartCard`: rim surface, `capyCardHeading` title, optional context on the right. `StatsChartStyle`: dashed 0.5 pt gridlines in `separator`, axis labels `.caption2` bold, plan corridor `accent` 16 %, muted mini-chart line `rgba(235,235,245,.45)`; the latest logged value is a pulsing dot; the plot draws in via `statsChartMotion()`. Ranges are `CapyFilterChip`s, not segmented pickers. Share bars: 6 pt track, accent fill growing in from the leading edge. |
-| Training (#526) | Header clock `.title3` heavy rounded with a pulsing accent live dot while it runs; stats as small chips. Exercise cards `.rim` (the stack's lift uses `radiusCardRim`), `CapyIconBadge` + `capyCardHeading`, a `CapyStepStrip` of the sets plus a muted 8-week e1RM sparkline. Set values `.title3` heavy; the next set has a 12 % accent fill with a breathing accent edge (no gradient), logged sets a green check, later sets 50 %. Collapsed cards: mini strip or a green "Done" tag. Rest card: blue (`deload`) progress ring, time `.title` heavy. |
+| Training (#526) | Header clock `.title3` heavy rounded with a pulsing accent live dot while it runs; stats as small chips. Exercise cards `.rim` (the stack's lift uses `radiusCardRim`), `CapyIconBadge` + `capyCardHeading`, a `CapyStepStrip` of the sets across the full card width (no e1RM sparkline, #801). Set values `.title3` heavy; the next set has a 12 % accent fill with a breathing accent edge (no gradient), logged sets a green check, later sets 50 %. Collapsed cards: mini strip or a green "Done" tag. Rest card: blue (`deload`) progress ring, time `.title` heavy. |
 | Other screens (#528) | Card and sheet headings outside the ride use `capyCardHeading` (Today, Plan, the calendar sheet, Claude previews, statistics; ride planning keeps its roles). Rows that name an exercise or device lead with a `CapyIconBadge` in the kind's tint (plan cards, exercise picker and library rows, 1RM candidates, the exercise editor's name row, Settings and Devices). The new-max card uses `capySectionTitle`, a heavy rounded number and a tag-style gain chip. |
 
 One gradient per screen stays the rule.

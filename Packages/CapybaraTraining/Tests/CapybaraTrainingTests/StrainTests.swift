@@ -201,7 +201,7 @@ struct CatalogStrainTests {
     }
 
     @Test("Every accessory has a strain; movement entries none; all values in (0…1] on 0.05 steps")
-    func curationShape() {
+    func sr_841e216e_ak_bdk6_curationShape() {
         for entry in ExerciseCatalog.entries {
             switch entry.kind {
             case .accessory:

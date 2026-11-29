@@ -70,7 +70,7 @@ struct WorkoutStopwatchSlotTests {
     }
 
     @Test("startWrite: resumeOwnDay on an already-running own-day state is a no-op (resumed(at:) semantics)")
-    func startWriteResumeOwnDayAlreadyRunningIsNoOp() {
+    func sr_8951dff8_ak_vbxq_startWriteResumeOwnDayAlreadyRunningIsNoOp() {
         let dayID = UUID()
         let startedAt = Date().addingTimeInterval(-30)
         let stored = ActiveWorkoutState.running(dayId: dayID, startedAt: startedAt)
