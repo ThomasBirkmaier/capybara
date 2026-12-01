@@ -38,8 +38,9 @@ enum RideZoneStyle {
     static let corridorFill = Color(red: 141 / 255, green: 126 / 255, blue: 1).opacity(0.20)
     /// The corridor's hairlines.
     static let corridorLine = Color(red: 190 / 255, green: 182 / 255, blue: 1).opacity(0.95)
-    /// The graph line.
-    static let graphLine = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.6)
+    /// The graph line and its live dot: the text colour, softened, so it reads on the light and
+    /// the dark card alike (issue #836).
+    static let graphLine = Color.primary.opacity(0.55)
     /// The bar's track.
     static let barTrack = CapyTheme.surfaceRaised
     /// The bar's target band and its edge.

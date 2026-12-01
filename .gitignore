@@ -58,6 +58,7 @@ xcuserdata/
 # Claude Code / agent local state — but the skill pipeline is versioned
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 
 # Fastlane (if added later)
 fastlane/report.xml

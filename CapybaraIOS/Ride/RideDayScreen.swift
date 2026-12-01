@@ -54,6 +54,8 @@ struct RideDayScreen: View {
     /// Review R-2: the summary whose save failed, offered again once the sheet is gone.
     @State private var failedSave: FailedSave?
     @State private var showSaveFailure = false
+    /// Issue #831: "Edit RPE" in the menu unlocks the ridden page's RPE scale.
+    @State private var editsRPE = false
 
     /// Which summary the sheet shows: the end of a live ride, or a ride logged afterwards.
     private struct SummaryRequest: Identifiable {
@@ -100,20 +102,27 @@ struct RideDayScreen: View {
                     summary = SummaryRequest(isLive: true)
                 }
             } else {
-                ScrollView {
-                    if let day {
-                        content(day)
-                            .padding(.horizontal, CapyTheme.screenMargin)
-                            .padding(.bottom, CapyTheme.sectionGap)
-                    } else {
-                        ContentUnavailableView("Ride not found", systemImage: "bicycle")
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        if let day {
+                            content(day)
+                                .padding(.horizontal, CapyTheme.screenMargin)
+                                .padding(.bottom, CapyTheme.sectionGap)
+                        } else {
+                            ContentUnavailableView("Ride not found", systemImage: "bicycle")
+                        }
                     }
-                }
-                .safeAreaInset(edge: .bottom) {
-                    if allowsStart, let day, day.status == .planned, day.hasRidePlan {
-                        startButton(day)
-                            .padding(.horizontal, CapyTheme.screenMargin)
-                            .padding(.bottom, CapyTheme.space8)
+                    .safeAreaInset(edge: .bottom) {
+                        if allowsStart, let day, day.status == .planned, day.hasRidePlan {
+                            startButton(day)
+                                .padding(.horizontal, CapyTheme.screenMargin)
+                                .padding(.bottom, CapyTheme.space8)
+                        }
+                    }
+                    // Issue #831: "Edit RPE" brings the unlocked scale into view.
+                    .onChange(of: editsRPE) { _, edits in
+                        guard edits else { return }
+                        withAnimation { proxy.scrollTo(RiddenRidePage.feedbackCardID, anchor: .center) }
                     }
                 }
             }
@@ -169,7 +178,8 @@ struct RideDayScreen: View {
                     previous: day.rideResult,
                     measured: request.isLive
                         ? measuredTotals()
-                        : day.rideResult.flatMap(RideMetrics.Totals.init(recorded:))
+                        : day.rideResult.flatMap(RideMetrics.Totals.init(recorded:)),
+                    skipped: request.isLive ? skippedSegments(day) : []
                 ) { entry in
                     didSaveSummary = true
                     finish(day, isLive: request.isLive, entry: entry)
@@ -213,46 +223,6 @@ struct RideDayScreen: View {
     /// recording: nothing of a skipped ride may keep the next session from starting.
     private func skipRide(_ day: TrainingDay) {
         flow.skipRide(day)
-    }
-
-    /// Everything here but Delete is reversible, so only Delete asks first (issue #569), and
-    /// Skip on a ride that is under way.
-    private func statusMenu(_ day: TrainingDay) -> some View {
-        Menu {
-            if day.status == .planned, !day.isFreeRide {
-                Button {
-                    didSaveSummary = false
-                    resumeOnCancel = false
-                    summary = SummaryRequest(isLive: false)
-                } label: {
-                    Label("Log ride", systemImage: "square.and.pencil")
-                }
-                Button {
-                    // Skipping a ride that is under way (paused, on another route) throws away
-                    // what was ridden, so that asks first.
-                    if isUnderWay(day) {
-                        confirmsSkip = true
-                    } else {
-                        skipRide(day)
-                    }
-                } label: {
-                    Label("Skip ride", systemImage: "forward.end")
-                }
-            } else {
-                Button {
-                    RideDayActions.reopen(day, context: modelContext)
-                } label: {
-                    Label("Reopen ride", systemImage: "arrow.uturn.backward")
-                }
-            }
-            saveTemplateButton(day)
-            Divider()
-            Button("Delete ride", systemImage: "trash", role: .destructive) {
-                dayToDelete = day
-            }
-        } label: {
-            Label("Ride status", systemImage: "ellipsis.circle")
-        }
     }
 
     // MARK: - Ride lifecycle
@@ -387,7 +357,7 @@ struct RideDayScreen: View {
                 // Issue #473: the ridden day shows its overview instead of the plan; since #628 the
                 // same activity page as an imported ride.
                 planNote(day)
-                RiddenRidePage(day: day) { dismiss() }
+                RiddenRidePage(day: day, editsRPE: $editsRPE) { dismiss() }
             } else {
                 formSection(day)
                 plan(segments)
@@ -504,6 +474,26 @@ struct RideDayScreen: View {
     }
 }
 
+// MARK: - Skipped segments (issue #828)
+
+extension RideDayScreen {
+    /// Issue #828: the segments skipped on the live ride so far, named, for the summary.
+    fileprivate func skippedSegments(_ day: TrainingDay) -> [SkippedSegment] {
+        guard !day.isFreeRide else { return [] }
+        let segments = day.effectiveRideSegments
+        return RideSkipGuard.skipped(
+            planned: segments.map(\.seconds),
+            skips: ActiveRideState.skips(in: rideStateRaw, forDayID: dayID),
+            at: liveElapsed
+        ).map { skip in
+            let name = segments.indices.contains(skip.index) ? segments[skip.index].name : ""
+            return SkippedSegment(
+                name: name.isEmpty ? String(localized: "Segment \(skip.index + 1)") : name, skip: skip
+            )
+        }
+    }
+}
+
 // MARK: - Day's form (issue #462)
 
 extension RideDayScreen {
@@ -601,6 +591,58 @@ struct PlanDayDestination: View {
             RideDayScreen(dayID: dayID)
         } else {
             PlanDayScreen(dayID: dayID)
+        }
+    }
+}
+
+// MARK: - Status menu (issue #569)
+
+extension RideDayScreen {
+    /// Everything here but Delete is reversible, so only Delete asks first (issue #569), and
+    /// Skip on a ride that is under way.
+    private func statusMenu(_ day: TrainingDay) -> some View {
+        Menu {
+            if day.status == .planned, !day.isFreeRide {
+                Button {
+                    didSaveSummary = false
+                    resumeOnCancel = false
+                    summary = SummaryRequest(isLive: false)
+                } label: {
+                    Label("Log ride", systemImage: "square.and.pencil")
+                }
+                Button {
+                    // Skipping a ride that is under way (paused, on another route) throws away
+                    // what was ridden, so that asks first.
+                    if isUnderWay(day) {
+                        confirmsSkip = true
+                    } else {
+                        skipRide(day)
+                    }
+                } label: {
+                    Label("Skip ride", systemImage: "forward.end")
+                }
+            } else {
+                // Issue #831: the RPE was given at the finish; changing it later is a deliberate step.
+                if day.status == .completed, day.rideResult != nil {
+                    Button {
+                        editsRPE = true
+                    } label: {
+                        Label("Edit RPE", systemImage: "pencil")
+                    }
+                }
+                Button {
+                    RideDayActions.reopen(day, context: modelContext)
+                } label: {
+                    Label("Reopen ride", systemImage: "arrow.uturn.backward")
+                }
+            }
+            saveTemplateButton(day)
+            Divider()
+            Button("Delete ride", systemImage: "trash", role: .destructive) {
+                dayToDelete = day
+            }
+        } label: {
+            Label("Ride status", systemImage: "ellipsis.circle")
         }
     }
 }

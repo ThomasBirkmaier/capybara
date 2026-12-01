@@ -5,9 +5,9 @@ import SwiftUI
 /// ScrollView's vertical pan is never blocked; an axis lock decides on the first movement
 /// whether the drag belongs to the row (horizontal) or the scroll (vertical). Left swipes
 /// follow the finger across the whole row (Apple-Mail-style): past `fullSwipeFraction` of
-/// the width the release reports a full swipe (`isFullSwipe == true`, caller acts
-/// immediately), a shorter one past the threshold reports a partial swipe (caller may
-/// confirm first). If the SwiftUI feel ever proves insufficient, the escape hatch is
+/// the width the release reports a full swipe (`isFullSwipe == true`), a shorter one past
+/// the threshold a partial swipe; the caller decides whether either asks first (the
+/// training screen asks for both, issue #828). If the SwiftUI feel ever proves insufficient, the escape hatch is
 /// `UIGestureRecognizerRepresentable` wrapping a `UIPanGestureRecognizer` with a velocity
 /// direction check.
 struct SwipeableRow<Content: View>: View {
@@ -102,7 +102,7 @@ struct SwipeableRow<Content: View>: View {
                 if translation > threshold {
                     onSwipeRight()
                 } else if isFullSwipe(translation) {
-                    // Mail-style full swipe: act without confirmation. The row itself always
+                    // Mail-style full swipe, reported as such. The row itself always
                     // springs back below — the caller removes it from the underlying list, so
                     // it animates out by leaving the tree rather than by sliding off-screen.
                     onSwipeLeft(true)

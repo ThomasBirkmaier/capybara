@@ -101,7 +101,8 @@ nonisolated public struct RideSensorFusion: Equatable, Sendable {
         readings.current(metric, at: now)
     }
 
-    /// The last three seconds' mean of what `current` shows (issue #481), for the ride screen.
+    /// The mean of what `current` shows over the last few seconds (issues #481, #836), for the
+    /// ride screen.
     public func average(_ metric: TargetCorridor.Metric, at now: TimeInterval) -> RideLiveReadings.Value? {
         readings.average(metric, at: now)
     }

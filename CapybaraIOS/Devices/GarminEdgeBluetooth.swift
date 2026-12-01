@@ -152,7 +152,7 @@ import Foundation
     }
 }
 
-extension GarminEdgeBluetooth: @preconcurrency CBCentralManagerDelegate {
+extension GarminEdgeBluetooth: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         if central.state == .poweredOn, wantsSearch { scan() }
         if central.state != .poweredOn, central.state != .unknown, central.state != .resetting {
@@ -195,7 +195,7 @@ extension GarminEdgeBluetooth: @preconcurrency CBCentralManagerDelegate {
     }
 }
 
-extension GarminEdgeBluetooth: @preconcurrency CBPeripheralDelegate {
+extension GarminEdgeBluetooth: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         guard pending?.peripheral === peripheral else { return }
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else {

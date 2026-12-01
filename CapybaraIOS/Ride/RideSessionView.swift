@@ -45,14 +45,16 @@ struct RideSessionView: View {
     /// The corridors' smoothing and hysteresis, rebuilt when the segment changes.
     @State private var trackers: [TargetCorridor.Metric: CorridorTracker] = [:]
     @State private var trackedSegment: Int?
-    /// Issue #481: the heart-rate zone a segment without a power target is framed with — the one
-    /// the pulse was in when the segment began, held until the next one.
-    @State private var heldHeartRateZone: TrainingZones.Zone?
     /// Review R-4: the last skip and until when it can be taken back.
     @State private var undoableSkip: (elapsed: TimeInterval, until: Date)?
 
     /// How long "Undo" stays after a skip.
     private static let undoSkipWindow: TimeInterval = 5
+    /// Issue #828: when the app last came back to the screen; a tap on "Skip interval" right
+    /// after it is ignored (`RideSkipGuard`).
+    @State private var activeSince: Date?
+    /// Issue #828: the segment a confirmed skip is meant for, while the question is up.
+    @State private var skipToConfirm: Int?
 
     private var state: ActiveWorkoutState? {
         guard let state = ActiveWorkoutState.decode(workoutStateRaw), state.dayId == day.id else { return nil }
@@ -169,7 +171,18 @@ struct RideSessionView: View {
                 ? "The ride time is thrown away and the day stays planned."
                 : "The ride time and its recording are thrown away.")
         }
+        .confirmationDialog(
+            String(localized: "Skip this interval?"),
+            isPresented: Binding(get: { skipToConfirm != nil }, set: { if !$0 { skipToConfirm = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "Skip interval"), role: .destructive, action: confirmSkip)
+            Button(String(localized: "Keep riding"), role: .cancel) { skipToConfirm = nil }
+        } message: {
+            Text("The rest of this interval is left out and the ride goes on with the next one.")
+        }
         .onAppear {
+            activeSince = Date()
             UIApplication.shared.isIdleTimerDisabled = true
             sensors.hold(dayID: day.id, clock: state, segments: plannedSegments)
         }
@@ -184,6 +197,7 @@ struct RideSessionView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                activeSince = Date()
                 catchUp()
             } else {
                 sensors.saveRecording()
@@ -353,20 +367,18 @@ struct RideSessionView: View {
         if !position.isFinished, segments.indices.contains(position.index) {
             if trackedSegment != position.index {
                 let segment = segments[position.index]
-                // The hub already averages the last three seconds (issue #481).
+                // The hub already averages the last seconds (issues #481, #836).
                 trackers = [
-                    .power: CorridorTracker(metric: .power, range: segment.power, smoothingWindow: 0),
+                    .power: CorridorTracker(
+                        metric: .power, range: segment.power?.displayed(for: .power), smoothingWindow: 0
+                    ),
                     .heartRate: CorridorTracker(metric: .heartRate, range: segment.heartRate, smoothingWindow: 0),
                     .cadence: CorridorTracker(metric: .cadence, range: segment.cadence, smoothingWindow: 0)
                 ]
                 trackedSegment = position.index
-                heldHeartRateZone = nil
             }
             for metric in TargetCorridor.Metric.allCases {
                 trackers[metric]?.record(sensors.average(metric)?.value, at: date)
-            }
-            if heldHeartRateZone == nil, let bpm = trackers[.heartRate]?.displayedValue {
-                heldHeartRateZone = TrainingZones.heartRateZone(for: bpm, profile: zoneProfile)
             }
         }
     }
@@ -515,19 +527,15 @@ extension RideSessionView {
         let isHolding = mode == .erg && sensors.trainerStatus == .erg
         return VStack(spacing: CapyTheme.rowGap) {
             metricCard(
-                .power, target: segment.power, values: recording.power, second: second,
+                .power, target: segment.power?.displayed(for: .power), values: recording.power, second: second,
                 zones: TrainingZones.powerZones(profile: profile),
                 suffix: mode == .erg ? segment.ergTarget.map { String(localized: "ERG \($0)") } : nil,
                 inTargetText: isHolding ? String(localized: "Holding") : nil
             )
-            // Without its own target the heart rate is framed by the zone the segment's power
-            // belongs to, fixed for the segment (issue #481).
+            // The heart rate sits on its fixed zone scale (issue #836).
             metricCard(
                 .heartRate, target: segment.heartRate, values: recording.heartRate, second: second,
                 zones: TrainingZones.heartRateZones(profile: profile),
-                frameZone: segment.heartRate == nil
-                    ? TrainingZones.heartRateFrame(power: segment.power, profile: profile) ?? heldHeartRateZone
-                    : nil,
                 noTargetText: heartRateShare(profile: profile)
             )
             // A planned ride's cadence target comes from the plan and can't be changed here.
@@ -540,7 +548,7 @@ extension RideSessionView {
 
     private func metricCard(
         _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?, values: [Int?], second: Int,
-        zones: [TrainingZones.Zone], frameZone: TrainingZones.Zone? = nil, suffix: String? = nil,
+        zones: [TrainingZones.Zone], suffix: String? = nil,
         inTargetText: String? = nil, noTargetText: String? = nil
     ) -> some View {
         let tracker = trackers[metric]
@@ -552,7 +560,6 @@ extension RideSessionView {
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             zones: zones,
             zone: value.flatMap { value in zones.last { value >= $0.lower } },
-            frameZone: frameZone,
             history: RideMetricHistory.smoothed(RideMetricHistory.points(values, endingAt: second)),
             inTargetText: inTargetText, noTargetText: noTargetText, isPaused: isPaused && !isReady
         )
@@ -569,11 +576,40 @@ extension RideSessionView {
 // MARK: - Skip (review R-4)
 
 extension RideSessionView {
-    /// Records a skip at the current elapsed time. Not confirmed: it isn't destructive, the
-    /// segment is just recorded as skipped (spec §7), and for a few seconds "Undo" takes it back
-    /// (review R-4: it sits beside Pause). Skipping the last segment ends the ride.
+    /// The running segment at `now`.
+    private func currentPosition(at now: Date) -> RideTimeline.Position {
+        RideTimeline.position(
+            planned: plannedSegments.map(\.seconds),
+            skips: ActiveRideState.skips(in: rideStateRaw, forDayID: day.id),
+            at: state?.elapsed(at: now) ?? 0
+        )
+    }
+
+    /// Issue #828: a tap right after the app came back is ignored, and every skip asks first,
+    /// since a stray tap once ended an interval unnoticed. After it, "Undo" still takes it back
+    /// for a few seconds (review R-4).
     private func skip() {
         let now = Date()
+        let position = currentPosition(at: now)
+        guard !position.isFinished,
+              RideSkipGuard.response(at: now, activeSince: activeSince) == .confirm
+        else { return }
+        skipToConfirm = position.index
+    }
+
+    /// The confirmed skip, only if the segment asked about is still running: one that ran out
+    /// while the question was up must not take the next segment with it.
+    private func confirmSkip() {
+        guard let segment = skipToConfirm else { return }
+        skipToConfirm = nil
+        let now = Date()
+        let position = currentPosition(at: now)
+        guard !position.isFinished, position.index == segment else { return }
+        performSkip(at: now)
+    }
+
+    /// Records a skip at the current elapsed time. Skipping the last segment ends the ride.
+    private func performSkip(at now: Date) {
         guard let elapsed = flow.skipRideInterval(dayID: day.id, now: now) else { return }
         undoableSkip = (elapsed, now.addingTimeInterval(Self.undoSkipWindow))
         sensors.steerNow()

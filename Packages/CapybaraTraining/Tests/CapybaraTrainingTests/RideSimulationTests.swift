@@ -14,12 +14,12 @@ import Foundation
 @MainActor
 struct RideSimulationTests {
 
-    private static func erg(_ seconds: Int, _ watts: Int) -> RideSegment {
+    nonisolated private static func erg(_ seconds: Int, _ watts: Int) -> RideSegment {
         RideSegment(name: "\(watts) W", seconds: seconds, mode: .erg, ergWatts: watts)
     }
 
     /// Easy, a long 300 W interval, easy.
-    private static let intervals = [erg(120, 150), erg(600, 300), erg(120, 150)]
+    nonisolated private static let intervals = [erg(120, 150), erg(600, 300), erg(120, 150)]
     /// The rider may be asked for the target plus this, never more (see the suite's note).
     private static let ceiling = 303.0
 

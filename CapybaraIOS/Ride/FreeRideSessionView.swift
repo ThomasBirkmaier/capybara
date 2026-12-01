@@ -44,9 +44,6 @@ struct FreeRideSessionView: View {
     @State private var trackers: [TargetCorridor.Metric: CorridorTracker] = [:]
     /// The targets the trackers were built for; a change rebuilds them.
     @State private var trackedTargets: [TargetCorridor.Range?] = []
-    /// Issue #481: in Free mode, the heart-rate zone the pulse was in when the settings last
-    /// changed — the frame holds until the next change.
-    @State private var heldHeartRateZone: TrainingZones.Zone?
 
     private var state: ActiveWorkoutState? {
         guard let state = ActiveWorkoutState.decode(workoutStateRaw), state.dayId == day.id else { return nil }
@@ -189,9 +186,10 @@ struct FreeRideSessionView: View {
 
     // MARK: - Metric cards
 
-    /// The ERG target as a narrow corridor (± 5 W); nil in Free mode.
+    /// The ERG target with the same tolerance as a planned one-value target (issue #836: ±5 %,
+    /// at least ±5 W); nil in Free mode.
     private func powerTarget(_ settings: FreeRide.Settings) -> TargetCorridor.Range? {
-        settings.ergTarget.map { TargetCorridor.Range(Double($0 - 5), Double($0 + 5)) }
+        settings.ergTarget.map { TargetCorridor.Range(Double($0), Double($0)).displayed(for: .power) }
     }
 
     private func metricCards(_ settings: FreeRide.Settings, second: Int) -> some View {
@@ -207,8 +205,6 @@ struct FreeRideSessionView: View {
             card(
                 .heartRate, target: nil, values: recording.heartRate, second: second,
                 zones: TrainingZones.heartRateZones(profile: profile),
-                frameZone: TrainingZones.heartRateFrame(power: powerTarget(settings), profile: profile)
-                    ?? heldHeartRateZone,
                 noTargetText: heartRateShare
             )
             cadenceCard(settings, values: recording.cadence, second: second)
@@ -217,7 +213,7 @@ struct FreeRideSessionView: View {
 
     private func card(
         _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?, values: [Int?], second: Int,
-        zones: [TrainingZones.Zone], frameZone: TrainingZones.Zone? = nil, suffix: String? = nil,
+        zones: [TrainingZones.Zone], suffix: String? = nil,
         inTargetText: String? = nil, noTargetText: String? = nil
     ) -> some View {
         let tracker = trackers[metric]
@@ -228,7 +224,6 @@ struct FreeRideSessionView: View {
             target: target, targetSuffix: suffix, value: value,
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             zones: zones, zone: value.flatMap { value in zones.last { value >= $0.lower } },
-            frameZone: frameZone,
             history: RideMetricHistory.smoothed(RideMetricHistory.points(values, endingAt: second)),
             inTargetText: inTargetText, noTargetText: noTargetText, isPaused: isPaused && !isReady
         )
@@ -423,20 +418,16 @@ struct FreeRideSessionView: View {
     private func feedTrackers(at date: Date, settings: FreeRide.Settings) {
         let targets = [powerTarget(settings), nil, settings.cadenceCorridor]
         if targets != trackedTargets {
-            // The hub already averages the last three seconds (issue #481).
+            // The hub already averages the last seconds (issues #481, #836).
             trackers = [
                 .power: CorridorTracker(metric: .power, range: targets[0], smoothingWindow: 0),
                 .heartRate: CorridorTracker(metric: .heartRate, range: nil, smoothingWindow: 0),
                 .cadence: CorridorTracker(metric: .cadence, range: targets[2], smoothingWindow: 0)
             ]
             trackedTargets = targets
-            heldHeartRateZone = nil
         }
         for metric in TargetCorridor.Metric.allCases {
             trackers[metric]?.record(sensors.average(metric)?.value, at: date)
-        }
-        if heldHeartRateZone == nil, let bpm = trackers[.heartRate]?.displayedValue {
-            heldHeartRateZone = TrainingZones.heartRateZone(for: bpm, profile: profile)
         }
     }
 }

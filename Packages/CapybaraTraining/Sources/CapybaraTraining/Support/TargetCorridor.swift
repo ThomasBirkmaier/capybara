@@ -24,6 +24,18 @@ nonisolated public enum TargetCorridor {
         /// The midpoint — the default ERG target of a power range.
         public var midpoint: Double { (lower + upper) / 2 }
 
+        /// Issue #836: the band the ride screen shows and judges "on target" by. A power target
+        /// planned as one value ("140–140 W") has no width, so it gets ±5 % around that value,
+        /// at least ±5 W; a planned range, and every other metric, stays as planned. ERG still
+        /// holds the planned value itself.
+        public func displayed(for metric: Metric) -> Range {
+            guard metric == .power, upper - lower < 1 else { return self }
+            let tolerance = max(
+                midpoint * TargetCorridor.pointTolerancePercent / 100, TargetCorridor.minimumPointTolerance
+            )
+            return Range(max(0, midpoint - tolerance), midpoint + tolerance)
+        }
+
         /// Decoding goes through the normalising initializer too, so a stored inverted pair can
         /// never surface as an inverted band.
         public init(from decoder: Decoder) throws {
@@ -34,6 +46,11 @@ nonisolated public enum TargetCorridor {
             )
         }
     }
+
+    /// Issue #836: the tolerance of a power target planned as one value, in percent of it…
+    public static let pointTolerancePercent: Double = 5
+    /// …and at least this many watts.
+    public static let minimumPointTolerance: Double = 5
 
     /// Which metric a corridor shows. Drives the minimum band width and the smoothing window.
     nonisolated public enum Metric: String, CaseIterable, Sendable {
@@ -51,11 +68,12 @@ nonisolated public enum TargetCorridor {
             }
         }
 
-        /// Rolling-mean window in seconds: power and cadence jitter second to second under ERG,
-        /// heart rate is already smooth (spec §5).
+        /// Rolling-mean window in seconds: power jitters most under ERG and gets five seconds
+        /// (issue #836), cadence three, heart rate is already smooth (spec §5).
         public var smoothingWindow: TimeInterval {
             switch self {
-            case .power, .cadence: return 3
+            case .power: return 5
+            case .cadence: return 3
             case .heartRate: return 0
             }
         }
@@ -77,6 +95,12 @@ nonisolated public enum TargetCorridor {
     nonisolated public struct Scale: Equatable, Sendable {
         public let minimum: Double
         public let maximum: Double
+
+        /// A scale with fixed ends, e.g. the heart rate's zone scale (issue #836).
+        public init(minimum: Double, maximum: Double) {
+            self.minimum = min(minimum, maximum)
+            self.maximum = max(minimum, maximum)
+        }
 
         public init(range: Range, metric: Metric) {
             let span = max(range.upper - range.lower, metric.minimumSpan)

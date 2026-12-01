@@ -15,12 +15,18 @@ nonisolated public enum RideSensorSource: String, Codable, CaseIterable, Sendabl
 /// A value older than `staleAfter` counts as missing, so a dropped device falls back to the next
 /// source — or to "—" — within a few seconds. Times are any monotonic seconds.
 ///
-/// Issue #481: it also keeps each source's readings of the last `averageWindow` seconds, so the
-/// ride screen can show their mean instead of the jumpy newest value.
+/// Issue #481: it also keeps each source's readings of the last few seconds, so the ride screen
+/// can show their mean instead of the jumpy newest value (`averageWindow(for:)`).
 nonisolated public struct RideLiveReadings: Equatable, Sendable {
     public static let staleAfter: TimeInterval = 3
-    /// The span `average` covers.
-    public static let averageWindow: TimeInterval = 3
+    /// The span `average` covers: five seconds for power, which jumps most under ERG (issue #836),
+    /// three for cadence and heart rate (issue #481).
+    public static func averageWindow(for metric: TargetCorridor.Metric) -> TimeInterval {
+        metric == .power ? 5 : 3
+    }
+
+    /// The longest `averageWindow`, how long readings are kept.
+    static let keptWindow: TimeInterval = 5
 
     nonisolated public struct Value: Equatable, Sendable {
         public var value: Double
@@ -43,7 +49,7 @@ nonisolated public struct RideLiveReadings: Equatable, Sendable {
     }
 
     private var readings: [Key: Reading] = [:]
-    /// Per source, the readings of the last `averageWindow` seconds, oldest first.
+    /// Per source, the readings of the last `keptWindow` seconds, oldest first.
     private var recent: [Key: [Reading]] = [:]
 
     public init() {}
@@ -65,7 +71,7 @@ nonisolated public struct RideLiveReadings: Equatable, Sendable {
         readings[key] = reading
         var window = recent[key, default: []]
         window.append(reading)
-        window.removeAll { time - $0.time > Self.averageWindow || $0.time > time + 1 }
+        window.removeAll { time - $0.time > Self.keptWindow || $0.time > time + 1 }
         recent[key] = window
     }
 
@@ -86,12 +92,12 @@ nonisolated public struct RideLiveReadings: Equatable, Sendable {
         return nil
     }
 
-    /// The mean of the shown source's readings within `averageWindow` before `now` (issue #481),
+    /// The mean of the shown source's readings within `averageWindow(for:)` before `now` (#481),
     /// or nil when `current` has none. Falls back to the newest value when only it is left.
     public func average(_ metric: TargetCorridor.Metric, at now: TimeInterval) -> Value? {
         guard let newest = current(metric, at: now) else { return nil }
         let values = (recent[Key(metric: metric, source: newest.source)] ?? [])
-            .filter { now - $0.time <= Self.averageWindow && $0.time <= now + 1 }
+            .filter { now - $0.time <= Self.averageWindow(for: metric) && $0.time <= now + 1 }
             .map(\.value)
         guard !values.isEmpty else { return newest }
         return Value(value: values.reduce(0, +) / Double(values.count), source: newest.source)

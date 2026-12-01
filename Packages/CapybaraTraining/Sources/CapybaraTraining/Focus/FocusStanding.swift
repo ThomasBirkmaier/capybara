@@ -339,7 +339,7 @@ nonisolated public struct FocusStanding: Equatable, Sendable {
     }
 }
 
-extension FocusStanding.WeekCounts {
+nonisolated extension FocusStanding.WeekCounts {
     public init(_ week: TrainingLoad.Week) {
         self.init(
             start: week.start, rideSeconds: week.rideSeconds, rideSessions: week.rideSessions,

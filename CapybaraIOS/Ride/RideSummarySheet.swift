@@ -12,6 +12,9 @@ struct RideSummarySheet: View {
     var previous: RideResult?
     /// The live ride's measured figures; nil without devices.
     var measured: RideMetrics.Totals?
+    /// Issue #828: the segments the rider skipped on the live ride, with their names, so a skip
+    /// shows before the ride is saved and not only later in the review.
+    var skipped: [SkippedSegment] = []
     let onSave: (RideDayActions.Entry) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +70,9 @@ struct RideSummarySheet: View {
                         Text("Averages measured by your devices.")
                     }
                 }
+                if !skipped.isEmpty {
+                    skippedSection
+                }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
@@ -90,6 +96,24 @@ struct RideSummarySheet: View {
             .onAppear(perform: prefill)
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var skippedSection: some View {
+        Section {
+            ForEach(skipped, id: \.skip.index) { segment in
+                LabeledContent {
+                    Text(verbatim: "\(IOSFormat.stopwatch(segment.skip.ridden)) / "
+                        + IOSFormat.stopwatch(TimeInterval(segment.skip.planned)))
+                        .font(.capyNum)
+                        .foregroundStyle(.primary)
+                } label: {
+                    Text(segment.name)
+                    Text("Skipped at \(IOSFormat.stopwatch(segment.skip.skippedAt))")
+                }
+            }
+        } header: {
+            Text("Skipped")
+        }
     }
 
     private func field(_ title: String, unit: String, text: Binding<String>) -> some View {
@@ -151,4 +175,10 @@ struct RideSummarySheet: View {
         ))
         dismiss()
     }
+}
+
+/// One segment the rider skipped, as the summary lists it (issue #828).
+struct SkippedSegment {
+    let name: String
+    let skip: RideSkipGuard.Skipped
 }

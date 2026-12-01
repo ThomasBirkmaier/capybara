@@ -23,7 +23,7 @@ struct InterchangeTrainingLogTests {
         Date(timeIntervalSince1970: 1_795_388_400 + TimeInterval(day * 86_400 + hour * 3_600))
     }
 
-    static let now = date(3, hour: 12)
+    nonisolated static let now = date(3, hour: 12)
 
     private struct Graph {
         let container: ModelContainer

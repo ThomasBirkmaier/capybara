@@ -77,7 +77,9 @@ One component, three instances. Anatomy (left → right, top → bottom):
 and keeps a readable width: `span = max(hi − lo, minSpan)`, scale = `[lo − 2·span,
 hi + 2·span]`, clamped at 0. `minSpan` per metric: power 10 W, heart rate 5 bpm,
 cadence 4 rpm. Values outside the scale pin the marker to the edge (with the state text
-still naming the direction).
+still naming the direction). A power target planned as one value ("140–140 W") is shown
+and judged as ±5 %, at least ±5 W, around it (#836; the free ride's ERG target too); ERG
+still holds the planned value. Heart rate uses a fixed zone scale instead (§11).
 
 **Motion.** Superseded by §11 (issue #466): the cards breathe and glow quietly; under
 Reduce Motion nothing moves.
@@ -94,8 +96,8 @@ Reduce Motion nothing moves.
 | Paused | session paused | values frozen at 50 % opacity, interval card eyebrow reads "Pausiert" |
 | Last 5 s of a segment | remaining ≤ 5 s | remaining time switches to `accentAlt`; one light haptic at 0 |
 
-Smoothing (pure, in the package: `TargetCorridor` + `CorridorTracker`, #447): 3-second rolling mean for power and cadence,
-none for heart rate; a state change needs the smoothed value to stay across the edge for
+Smoothing (pure, in the package: `RideLiveReadings`, `TargetCorridor` + `CorridorTracker`,
+#447, #481, #836): 5-second rolling mean for power, 3 seconds for cadence and heart rate; a state change needs the smoothed value to stay across the edge for
 3 s (hysteresis), so ERG oscillation never flickers between in and out. Colour is never
 the only signal: the marker position and the arrow text carry the same information
 (colour-blind safe; `success` and `accentAlt` also differ in lightness).
@@ -122,8 +124,8 @@ is the first element to go (hidden below 760 pt available), then the "Danach" li
   overrides until the next segment starts (#450). In a `free` segment, choosing ERG uses
   the middle of the power range; with no power range ERG is disabled.
 - **Pause / Intervall überspringen**: secondary capsules (`accent` 12 % fill), 52 pt.
-  Skip asks for no confirmation (it is not destructive; the segment is recorded as
-  skipped).
+  Skip always asks first (then "Undo" still shows for 5 s) and ignores a tap in the first
+  1.5 s after the app comes back to the screen (#828). The summary lists each skipped segment.
 - Device chips are status only on this screen; pairing lives in Settings (#449).
 
 ## 8. Accessibility
@@ -166,14 +168,18 @@ interval card (§2 row 2) stays as it is. Heart rate is as large and prominent a
    ("Z4 · Threshold", zone colour text on the zone colour at 16 %); status 14 pt ("On
    target", "Holding" while ERG holds, "↑ Spin faster", "76 % HRmax" without a target).
    Right: the last 5 minutes at 5-second steps (`RideMetricHistory`), 86 pt high, no
-   background, line `rgba(235,235,245,.6)` 1.5 pt, live dot 7 pt at the right end.
-   - Zone bands behind it at 4 % of the zone colour, the current zone at 11 %.
+   background, line in the text colour at 55 %, 2 pt, drawn as a soft curve through a
+   five-point mean (#836), live dot 7 pt in the same colour at the right end.
+   - Zone bands behind it at 6 % of the zone colour, the current zone at 13 %.
    - Target corridor over the bands: fill `rgba(141,126,255,.20)`, hairlines 0.5 pt
      `rgba(190,182,255,.95)` top and bottom.
-   - Heart rate without a target: the current zone is framed by 0.5 pt lines in its zone
-     colour, and the bar shows that zone as a green band.
+   - Heart rate with zones (#836): graph and bar share a fixed scale from 85 % of zone 2's
+     lower bound to 110 % of the top zone's (widened for a planned target), the same in
+     every segment, so only the line and the marker move.
 3. **Bar:** full width, 20 pt high: track 6 pt `#262736`, band 14 pt accent at 38 % with a
-   1 pt edge at 80 %, marker 4 × 20 pt (white inside, `accentAlt` outside).
+   1 pt edge at 80 %, marker 4 × 20 pt (white inside, `accentAlt` outside). The heart
+   rate's bar shows every zone as a section of the track in its colour at 22 % (the
+   current one 60 % and 10 pt high), a planned target as an accent outline.
 
 Cadence has no zones. Without a power profile (#462) there are neither bands nor chip.
 
@@ -189,6 +195,7 @@ heart rate Z1–Z5 from max HR (`TrainingZones`).
 | Live dot | a 9 pt ring pulses outwards over 2 s |
 | Off target | inner border pink 1 ↔ 1.5 pt, alpha 0.12 ↔ 0.55, 2.4 s; the status arrow bobs 3 pt, 1.2 s. Under Reduce Motion the border stays at 0.55 |
 | Target change (ERG, target cadence) | corridor and bar band slide, 0.35 s `cubic-bezier(.2,.8,.2,1)` |
+| New value | the bar's marker glides to it over 1 s (`.smooth`), the pace the values come in (#836) |
 | Zone change | chip and band colour cross-fade over 0.6 s |
 | Opening | the line draws in over 1.4 s |
 

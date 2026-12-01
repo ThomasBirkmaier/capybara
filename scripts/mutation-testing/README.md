@@ -20,9 +20,9 @@ tests catch is fine. A mutant that survives marks a blind spot.
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app
 python3 scripts/mutation-testing/mutate.py run \
-    --repo ~/Developer/Capybara-iOS --ref <commit> \
+    --repo ~/Developer/Capybara-Workspace/Capybara-iOS --ref <commit> \
     --out ~/Developer/capybara-mutation-results --sites 600 --budget-minutes 150
-python3 scripts/mutation-testing/mutate.py cleanup --repo ~/Developer/Capybara-iOS
+python3 scripts/mutation-testing/mutate.py cleanup --repo ~/Developer/Capybara-Workspace/Capybara-iOS
 ```
 
 It builds once, runs the clean tests once, then runs the tests once per mutant (stopping at
@@ -33,7 +33,7 @@ while it is going and still has its results when it is stopped.
 After adding tests, check that they close the gaps by planting the same mutants again:
 
 ```bash
-python3 scripts/mutation-testing/mutate.py run --repo ~/Developer/Capybara-iOS --ref <new commit> \
+python3 scripts/mutation-testing/mutate.py run --repo ~/Developer/Capybara-Workspace/Capybara-iOS --ref <new commit> \
     --out ~/Developer/capybara-mutation-rerun \
     --reuse ~/Developer/capybara-mutation-results/results.json --only survived,not_covered
 ```

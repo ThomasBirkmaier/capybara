@@ -230,7 +230,6 @@ struct IdleSessionNormalizerTests {
 
     @Test("Does not resume a state with no open span (already closed, or never paused by the cap)")
     func sr_4e5138c5_ak_x9hg_doesNotResumeWithNoOpenSpan() {
-        let runningSince = Date(timeIntervalSince1970: 0)
         let closedSpan = ActiveWorkoutState.PauseSpan(
             start: Date(timeIntervalSince1970: 1_000), end: Date(timeIntervalSince1970: 1_100)
         )

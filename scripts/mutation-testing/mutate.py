@@ -9,9 +9,9 @@ How it stays cheap: all mutants are compiled into ONE build ("mutant schemata").
 bug sits behind a runtime switch (`CAPY_MUTANT=<id>`), so the package is built once and then the
 tests run once per mutant, stopping at the first failing test.
 
-    python3 scripts/mutation-testing/mutate.py run --repo ~/Developer/Capybara-iOS --ref <sha> \
+    python3 scripts/mutation-testing/mutate.py run --repo ~/Developer/Capybara-Workspace/Capybara-iOS --ref <sha> \
         --out ~/Developer/capybara-mutation-results
-    python3 scripts/mutation-testing/mutate.py cleanup --repo ~/Developer/Capybara-iOS
+    python3 scripts/mutation-testing/mutate.py cleanup --repo ~/Developer/Capybara-Workspace/Capybara-iOS
 
 See README.md next to this file.
 """

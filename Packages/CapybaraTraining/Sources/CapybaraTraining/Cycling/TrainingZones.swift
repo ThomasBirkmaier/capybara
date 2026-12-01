@@ -92,15 +92,21 @@ nonisolated public enum TrainingZones {
         return heartRateZones(profile: profile).last { bpm >= $0.lower }
     }
 
-    /// The heart-rate zone a segment's power target belongs to (issue #481): the power zone of
-    /// the target's midpoint, Z1–Z4 to the same heart-rate zone, Z5 and above to Z5. The ride
-    /// screen frames the heart rate with it for the whole segment, however the pulse drifts.
-    /// nil without a target, FTP or heart-rate zones.
-    public static func heartRateFrame(power: TargetCorridor.Range?, profile: PowerProfile?) -> Zone? {
-        guard let power, let powerZone = powerZone(for: power.midpoint, profile: profile) else { return nil }
-        let heartRateZones = Self.heartRateZones(profile: profile)
-        guard !heartRateZones.isEmpty else { return nil }
-        return heartRateZones[min(powerZone.number, heartRateZones.count) - 1]
+    /// The fixed scale the ride screen shows the heart rate on (issue #836): from 85 % of zone
+    /// 2's lower bound to 110 % of the top zone's lower bound, so every zone has its place and
+    /// only the marker moves, the same in every segment. A planned heart-rate target outside it
+    /// widens it. nil with fewer than three zones (no LTHR or maximum heart rate).
+    public static func heartRateScale(
+        zones: [Zone], target: TargetCorridor.Range? = nil
+    ) -> ClosedRange<Double>? {
+        guard zones.count >= 3, let top = zones.last else { return nil }
+        var lower = zones[1].lower * 0.85
+        var upper = top.lower * 1.1
+        if let target {
+            lower = min(lower, target.lower)
+            upper = max(upper, target.upper)
+        }
+        return lower...upper
     }
 
     /// The power zone number for an intensity given as % of FTP, without a profile — for

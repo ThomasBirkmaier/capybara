@@ -33,16 +33,18 @@ nonisolated public enum RideMetricHistory {
         }
     }
 
-    /// The points as a centered three-point mean (issue #481), so the line reads as a calm
-    /// curve: each point averages itself with the recorded neighbours on either side. Gaps stay
-    /// gaps, and a lone point stays as it is.
+    /// The points as a centered five-point mean (issues #481, #836), so the line reads as a calm
+    /// curve: each point averages itself with up to two recorded neighbours on either side,
+    /// stopping at a gap. Gaps stay gaps, and a lone point stays as it is.
     public static func smoothed(_ points: [Double?]) -> [Double?] {
         points.indices.map { index in
             guard let value = points[index] else { return nil }
             var sum = value
             var count = 1.0
-            for neighbour in [index - 1, index + 1] where points.indices.contains(neighbour) {
-                if let other = points[neighbour] {
+            for direction in [-1, 1] {
+                for distance in 1...2 {
+                    let neighbour = index + direction * distance
+                    guard points.indices.contains(neighbour), let other = points[neighbour] else { break }
                     sum += other
                     count += 1
                 }

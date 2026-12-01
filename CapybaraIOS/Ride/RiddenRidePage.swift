@@ -12,6 +12,9 @@ import CapybaraTraining
 /// one after another (not with Reduce Motion).
 struct RiddenRidePage: View {
     let day: TrainingDay
+    /// Issue #831: the RPE was given at the finish, so the scale here is locked until the
+    /// ride's menu asks for "Edit RPE"; "Done" in the card locks it again.
+    @Binding var editsRPE: Bool
     let onDone: () -> Void
 
     @Query private var days: [TrainingDay]
@@ -104,7 +107,10 @@ struct RiddenRidePage: View {
         .onChange(of: noteFocused) { _, focused in
             if !focused { saveFeedback(rpe: currentRPE) }
         }
-        .onDisappear { saveFeedback(rpe: currentRPE) }
+        .onDisappear {
+            saveFeedback(rpe: currentRPE)
+            editsRPE = false
+        }
         .sheet(item: $sharedImage) { shared in
             ShareSheet(activityItems: [shared.item])
         }
@@ -230,6 +236,9 @@ struct RiddenRidePage: View {
 
     // MARK: - How hard was it?
 
+    /// The scroll target of "Edit RPE" in the ride's menu.
+    static let feedbackCardID = "rideFeedbackCard"
+
     private var currentRPE: Int? { day.rideResult?.rpe.map { Int($0.rounded()) } }
 
     private var feedbackCard: some View {
@@ -242,6 +251,20 @@ struct RiddenRidePage: View {
                         Text(verbatim: RideSummaryText.rpe(rpe))
                             .font(.capyLabel)
                             .foregroundStyle(CapyTheme.accent)
+                            .accessibilityIdentifier("rideRPEValue")
+                    }
+                    if editsRPE {
+                        Button {
+                            editsRPE = false
+                        } label: {
+                            Text("Done")
+                                .font(.capyLabel)
+                                .foregroundStyle(CapyTheme.accent)
+                                .contentShape(Rectangle().inset(by: -12))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, CapyTheme.space8)
+                        .accessibilityIdentifier("rideRPEDone")
                     }
                 }
                 CapyScaleRow {
@@ -264,12 +287,16 @@ struct RiddenRidePage: View {
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
+                .disabled(!editsRPE)
+                .opacity(editsRPE ? 1 : 0.45)
+                .animation(.easeOut(duration: 0.2), value: editsRPE)
                 TextField("Note", text: $note, axis: .vertical)
                     .font(.capyBody)
                     .lineLimit(1...4)
                     .focused($noteFocused)
             }
         }
+        .id(Self.feedbackCardID)
     }
 
     private func saveFeedback(rpe: Int?) {

@@ -110,12 +110,9 @@ struct TrainingCardStack<Header: View>: View {
             actions: ExerciseCardActions(
                 openLog: { set in actions.openLog(set, exercise) },
                 reopen: { set in actions.reopen(set, exercise) },
-                deleteSet: { set, isFullSwipe in
-                    if isFullSwipe {
-                        actions.deleteSet(set, exercise)
-                    } else {
-                        confirmations.deletion = PendingSetDeletion(set: set, exercise: exercise)
-                    }
+                // Issue #828: a full swipe asks too; every destructive action in a session does.
+                deleteSet: { set, _ in
+                    confirmations.deletion = PendingSetDeletion(set: set, exercise: exercise)
                 },
                 addSet: { actions.addSet(exercise) },
                 undoDelete: { actions.undoDelete(exercise) },

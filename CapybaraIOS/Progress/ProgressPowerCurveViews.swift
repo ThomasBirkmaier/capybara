@@ -616,8 +616,8 @@ enum PowerCurveText {
         return seconds < 60 ? String(localized: "\(seconds) s") : String(localized: "\(seconds / 60) min")
     }
 
-    /// "227 W", with a no-break space.
-    static func watts(_ watts: Int) -> String {
+    /// "227 W", with a no-break space. Nonisolated, so `Optional.map` can take it as is.
+    nonisolated static func watts(_ watts: Int) -> String {
         "\(watts)\u{00A0}W"
     }
 

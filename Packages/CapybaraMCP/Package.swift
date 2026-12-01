@@ -9,7 +9,10 @@ let sharedSwiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("InferIsolatedConformances"),
     .enableUpcomingFeature("InferSendableFromCaptures"),
     .enableUpcomingFeature("DisableOutwardActorInference"),
-    .enableUpcomingFeature("GlobalActorIsolatedTypesUsability")
+    .enableUpcomingFeature("GlobalActorIsolatedTypesUsability"),
+    // A warning nobody reads is often a later bug (concurrency, deprecated API); like the app
+    // target (SWIFT_TREAT_WARNINGS_AS_ERRORS), the package doesn't build with one.
+    .treatAllWarnings(as: .error)
 ]
 
 // Issue #524: a local MCP server (stdio) for Claude Desktop on the Mac. It reads the Claude

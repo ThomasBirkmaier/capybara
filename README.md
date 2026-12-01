@@ -3,6 +3,8 @@
 An iOS app to plan, train and review strength training and indoor cycling. No account, no server,
 no AI inside the app.
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ThomasBirkmaier/capybara/badge)](https://scorecard.dev/viewer/?uri=github.com/ThomasBirkmaier/capybara)
+
 ## A look at the app
 
 <picture>

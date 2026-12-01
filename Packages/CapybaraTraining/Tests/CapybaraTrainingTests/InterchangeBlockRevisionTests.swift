@@ -307,7 +307,7 @@ struct InterchangeBlockRevisionTests {
         #expect(revision.warnings.map(\.code).contains(.revisionExtendsBlock))
         #expect(revision.diff?.weeks.last?.days.first?.movesDate == true)
 
-        try graph.apply(revision)
+        _ = try graph.apply(revision)
         let block = try #require(try ModelContext(graph.container).fetch(FetchDescriptor<TrainingBlock>()).first)
         #expect(block.sortedCycles.map(\.name) == ["W1", "W2", "W3"])
         #expect(block.sortedCycles[2].sortedDays.map(\.id) == [graph.nextMonday.id, graph.nextWednesday.id])

@@ -75,14 +75,14 @@ struct TargetCorridorTests {
         #expect(tracker.displayedValue == 200)
     }
 
-    @Test("Power is the rolling mean over three seconds")
+    @Test("Power is the rolling mean over five seconds")
     func sr_9d61dc2a_ak_gb4h_rollingMean() {
         var tracker = CorridorTracker(metric: .power, range: .init(250, 270))
         tracker.record(250, at: at(0))
         tracker.record(260, at: at(1))
         tracker.record(270, at: at(2))
         #expect(tracker.displayedValue == 260)
-        tracker.record(280, at: at(4)) // window [1, 4]: the 250 at t0 drops out
+        tracker.record(280, at: at(6)) // window [1, 6]: the 250 at t0 drops out
         #expect(tracker.displayedValue == Double(260 + 270 + 280) / 3)
     }
 

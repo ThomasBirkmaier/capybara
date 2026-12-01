@@ -321,7 +321,7 @@ nonisolated public extension TrainingBackup {
     /// The bytes of a backup file: `compressedMagic`, then the JSON of `encoded()` as raw DEFLATE
     /// (performance review H5). The JSON of a backup shrinks to about a tenth, which is what each
     /// session uploads to iCloud.
-    public func fileData() throws -> Data {
+    func fileData() throws -> Data {
         let json = try encoded()
         return Self.compressedMagic + (try (json as NSData).compressed(using: .zlib) as Data)
     }
