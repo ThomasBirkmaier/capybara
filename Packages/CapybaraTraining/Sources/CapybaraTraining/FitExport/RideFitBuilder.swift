@@ -33,7 +33,9 @@ nonisolated public enum RideFitBuilder {
     public static func workout(result: RideResult, samples: RideSamples?) -> FitWorkout? {
         guard let window = window(of: result) else { return nil }
         let pauses = result.pauses ?? []
-        let records = samples.map {
+        // Not named `records`: a local of that name shadows the static `records(of:…)` inside its
+        // own initialiser, which newer Swift compilers (Xcode 26.6) reject.
+        let fitSamples = samples.map {
             records(of: $0, from: window.start, seconds: Int(window.duration.rounded()), pauses: pauses)
         } ?? []
         return FitWorkout(
@@ -41,13 +43,13 @@ nonisolated public enum RideFitBuilder {
             start: window.start,
             end: window.end,
             timerSeconds: window.duration,
-            calories: calories(result, records: records),
+            calories: calories(result, records: fitSamples),
             avgPower: result.avgPower.map { Int($0.rounded()) },
             avgHeartRate: result.avgHeartRate.map { Int($0.rounded()) },
             laps: laps(
                 result.segments, from: window.start, end: window.end, ridden: window.duration, pauses: pauses
             ),
-            samples: records
+            samples: fitSamples
         )
     }
 
