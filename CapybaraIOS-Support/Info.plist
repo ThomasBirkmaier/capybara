@@ -16,6 +16,11 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).install-expiry</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Capybara saves a ride's summary image to your photos when you tap Save to Photos or Save Image.</string>

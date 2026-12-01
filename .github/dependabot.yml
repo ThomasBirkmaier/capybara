@@ -1,0 +1,15 @@
+# Dependabot for the public repository. This file lives in the private repository under
+# scripts/publish/public/ and reaches the public one only through publish.sh with each release.
+# The updates themselves are made in the private repository, whose Dependabot also watches this
+# folder's workflow; they reach the public repository with the next release. So this
+# configuration opens no pull requests here (the public repository takes no contributions), and
+# Dependabot's security alerts and security updates stay on.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0

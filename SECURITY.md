@@ -11,5 +11,9 @@ itself stays on the phone.
 
 ## Reporting a vulnerability
 
-Please use GitHub's [private vulnerability reporting](../../security/advisories/new).
+Please report it privately through GitHub's private vulnerability reporting:
+https://github.com/ThomasBirkmaier/capybara/security/advisories/new
+
+Please don't open a public issue for a vulnerability.
+
 This is a personal project with no formal SLA; reports are read on a best-effort basis.

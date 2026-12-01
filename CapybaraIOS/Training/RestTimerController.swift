@@ -51,6 +51,13 @@ final class RestTimerController {
     private static let restOverLinger: TimeInterval = 3 * 60
     /// Live review K-6: shows the end notification while the app is in front but not active.
     private static let notificationPresenter = RestNotificationPresenter()
+
+    /// The app's one notification delegate. Set at launch (issue #840: the install reminders
+    /// show while the app is in front) and again here, before the first rest's notification.
+    static func installNotificationDelegate() {
+        UNUserNotificationCenter.current().delegate = notificationPresenter
+    }
+
     /// Bumped by every change, so a notification task that resumes after a later change
     /// (permission prompt, quick taps) doesn't add a stale request.
     @ObservationIgnored private var generation = 0
@@ -59,7 +66,7 @@ final class RestTimerController {
     private init() {
         timer = RestTimer.decode(defaults.string(forKey: Self.stateKey) ?? "")
         next = (defaults.data(forKey: Self.nextKey)).flatMap { try? JSONDecoder().decode(NextUp.self, from: $0) }
-        UNUserNotificationCenter.current().delegate = Self.notificationPresenter
+        Self.installNotificationDelegate()
         scheduleSignal()
         // Live review K-7: a rest that ended while the app was away leaves its Live Activity on
         // "Rest over"; coming back retires it.
@@ -323,6 +330,10 @@ private final class RestNotificationPresenter: NSObject, UNUserNotificationCente
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        // Issue #840: a reminder that the install runs out has no in-app signal, so it always shows.
+        if InstallExpiryReminders.identifiers.contains(notification.request.identifier) {
+            return [.banner, .list, .sound]
+        }
         let isActive = await MainActor.run { UIApplication.shared.applicationState == .active }
         return isActive ? [] : [.banner, .list]
     }

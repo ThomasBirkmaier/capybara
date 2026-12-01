@@ -27,6 +27,9 @@ struct CapybaraIOSApp: App {
             Self.seedStarterBlockIfNeeded(context: context)
         }
         Self.resumeRideIfNeeded(context: context)
+        // Issue #840: also when iOS launches the app in the background (a sensor, a refresh).
+        RestTimerController.installNotificationDelegate()
+        Task { await InstallExpiryReminderScheduler.refresh() }
     }
 
     /// Review R-8: a ride whose stopwatch still runs was ended by iOS, not by the rider. Its
@@ -90,5 +93,10 @@ struct CapybaraIOSApp: App {
             }
         }
         .modelContainer(PersistenceController.shared.container)
+        // Issue #840: a renewed install doesn't launch the app, so a background refresh before
+        // each reminder moves the reminders of a profile that was renewed in the meantime.
+        .backgroundTask(.appRefresh(InstallExpiryReminderScheduler.refreshTaskID)) {
+            await InstallExpiryReminderScheduler.refresh()
+        }
     }
 }

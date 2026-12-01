@@ -589,6 +589,7 @@ struct RootTabView: View {
                 claudeExchange.deliverClaudeExtension()
                 RideFingerprintRefresher.shared.refresh(modelContext)
                 refreshCoachNotes()
+                Task { await InstallExpiryReminderScheduler.refresh() }
                 if router.workoutRoute == nil {
                     claudeExchange.scanForPlans(returningToForeground: fromBackground)
                 }

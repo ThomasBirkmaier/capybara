@@ -1,0 +1,56 @@
+# CodeQL for the public repository. This file lives in the private repository under
+# scripts/publish/public/ and reaches the public one only through publish.sh with each release, so
+# it is never edited there. It runs on GitHub's hosted runners (free for public repositories), on
+# each mirrored release and once a week, and reports to the repository's code scanning alerts.
+# Swift needs a build: the two Swift packages (the domain and the MCP server) are built on a macOS
+# runner; the app shell, which only an iOS build reaches, is not analysed. The workflows are
+# analysed without a build. With this file the repository's CodeQL "default setup" stays off, as
+# GitHub allows only one of the two.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: swift
+            runner: macos-26
+            build-mode: manual
+          - language: actions
+            runner: ubuntu-latest
+            build-mode: none
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build the Swift packages
+        if: matrix.language == 'swift'
+        run: |
+          swift build --package-path Packages/CapybaraTraining
+          swift build --package-path Packages/CapybaraMCP
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
