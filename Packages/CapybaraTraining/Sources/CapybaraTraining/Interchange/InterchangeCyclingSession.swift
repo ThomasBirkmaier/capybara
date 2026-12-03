@@ -138,11 +138,21 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
     }
 
     /// A form change during the ride (issue #468): from segment `segmentIndex` on, the power
-    /// targets moved by `percent`; taken at ride second `atSecond`.
+    /// targets moved by `percent`; taken at ride second `atSecond`. Issue #852: a step of the
+    /// heart-rate brake has `watts` instead (with `percent` 0) and moves segment `segmentIndex`
+    /// alone.
     nonisolated public struct FormChange: Codable, Equatable, Sendable {
         public var segmentIndex: Int
         public var atSecond: Int
         public var percent: Int
+        public var watts: Int?
+
+        public init(segmentIndex: Int, atSecond: Int, percent: Int, watts: Int? = nil) {
+            self.segmentIndex = segmentIndex
+            self.atSecond = atSecond
+            self.percent = percent
+            self.watts = watts
+        }
     }
 
     /// Best mean power in W over fixed windows (issue #469); a window longer than the ride is

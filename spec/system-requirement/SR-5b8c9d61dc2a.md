@@ -17,6 +17,8 @@ acceptance-criteria:
     text: Given a power target planned as one value, when it is shown, then it becomes a band of ±5 % around that value, at least ±5 W, the in-target state uses that band, and a target planned as a range stays as planned.
   - key: s68k
     text: Given heart-rate zones, when the heart rate is shown, then its scale runs from 85 % of zone 2's lower bound to 110 % of the top zone's lower bound in every segment, and widens to include a planned heart-rate target.
+  - key: g0mk
+    text: Given heart-rate zones from the LTHR, when the heart rate is shown without a heart-rate target, then its share is given in percent of the LTHR; with zones from the maximum heart rate, in percent of the maximum; without either, no share is shown.
 packages:
   - { id: f18ff03a-8c00-437b-a59d-e2bcbd4b7e04, version: n2:253b807e763d7a76, title: Riding on the trainer }
 verification-method: test
@@ -24,4 +26,4 @@ derives-from:
   - { id: fb457d8f-c698-40e7-9bd4-394cdbf741c6, version: n2:0580e7044a290855, title: Ride with my sensors and trainer }
 ---
 
-During a ride the app SHALL show power as a 5-second mean against the segment's target corridor, widening a power target planned as one value to a band of ±5 % (at least ±5 W), SHALL show heart rate on a scale fixed by the athlete's heart-rate zones, and SHALL change the in-target state only after a short delay, showing "no signal" for a silent sensor.
+During a ride the app SHALL show power as a 5-second mean against the segment's target corridor, widening a power target planned as one value to a band of ±5 % (at least ±5 W), SHALL show heart rate on a scale fixed by the athlete's heart-rate zones with its share of the heart rate those zones come from, and SHALL change the in-target state only after a short delay, showing "no signal" for a silent sensor.

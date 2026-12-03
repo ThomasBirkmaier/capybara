@@ -452,17 +452,31 @@ struct PowerProfileTimelineTests {
 
     // MARK: - Zones
 
-    @Test("Heart-rate zones come from the LTHR when entered (Friel), else the maximum")
+    @Test("Heart-rate zones come from the LTHR when entered (Coggan), else the maximum")
     func sr_36fa9862_ak_yfdm_thresholdHeartRateZones() {
         let profile = PowerProfile(maxHeartRate: 200, thresholdHeartRate: 170)
         let zones = TrainingZones.heartRateZones(profile: profile)
         #expect(zones.count == 5)
-        #expect(zones.map(\.lower) == [0, 137.7, 153, 159.8, 170])
-        #expect(TrainingZones.heartRateZone(for: 171, profile: profile)?.number == 5)
+        #expect(zones.map(\.lower) == [0, 117.3, 142.8, 161.5, 180.2])
+        #expect(TrainingZones.heartRateZone(for: 181, profile: profile)?.number == 5)
         #expect(TrainingZones.heartRateZone(for: 165, profile: profile)?.number == 4)
         #expect(TrainingZones.heartRateZones(profile: PowerProfile(maxHeartRate: 200)).map(\.lower)
             == [0, 120, 140, 160, 180])
         #expect(TrainingZones.heartRateZones(profile: nil).isEmpty)
+    }
+
+    @Test("With an LTHR of 163 bpm, zones 2 to 5 start at 113, 137, 155 and 173 bpm (Coggan)")
+    func sr_36fa9862_ak_fj8h_cogganZonesFromThreshold() {
+        // #849: 69, 84, 95 and 106 % of 163 bpm are 112.47, 136.92, 154.85 and 172.78 bpm.
+        let profile = PowerProfile(maxHeartRate: 183, thresholdHeartRate: 163)
+        let cases: [(Double, Int)] = [
+            (112, 1), (113, 2), (136, 2), (137, 3), (154, 3), (155, 4), (172, 4), (173, 5), (190, 5)
+        ]
+        for (bpm, zone) in cases {
+            #expect(TrainingZones.heartRateZone(for: bpm, profile: profile)?.number == zone, "\(bpm) bpm")
+        }
+        // 140 bpm, upper zone 2 after Friel, is tempo after Coggan.
+        #expect(TrainingZones.heartRateZone(for: 140, profile: profile)?.number == 3)
     }
 
     @Test("Heart-rate load against the LTHR when given")

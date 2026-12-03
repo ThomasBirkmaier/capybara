@@ -105,7 +105,7 @@ def kilojoules(power: list) -> float:
 # Zones as printed in docs/interchange/export-v1.md and export-v2.md.
 POWER_ZONE_LIMITS = (0.55, 0.75, 0.90, 1.05, 1.20)            # share of FTP, Z1 below the first
 HEART_RATE_ZONE_LIMITS_MAX = (0.60, 0.70, 0.80, 0.90)          # share of max HR
-HEART_RATE_ZONE_LIMITS_LTHR = (0.81, 0.90, 0.94, 1.00)         # share of LTHR (Friel)
+HEART_RATE_ZONE_LIMITS_LTHR = (0.69, 0.84, 0.95, 1.06)         # share of LTHR (Coggan, #849)
 
 
 def zone(value: float, reference: float, limits) -> int:

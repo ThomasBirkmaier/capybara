@@ -127,6 +127,13 @@ is the first element to go (hidden below 760 pt available), then the "Danach" li
   Skip always asks first (then "Undo" still shows for 5 s) and ignores a tap in the first
   1.5 s after the app comes back to the screen (#828). The summary lists each skipped segment.
 - Device chips are status only on this screen; pairing lives in Settings (#449).
+- **Heart-rate brake** (#852): in an ERG segment of at least 20 min below 75 % FTP the app
+  lowers the target by 5 W when the 60 s mean heart rate stays at or above the zone 2 limit
+  (planned heart-rate target, else the start of Z3) for 2 min, from 5 min into the segment and
+  2 min after the last step, and gives 5 W back after 3 min at least 5 bpm below it; never above
+  the plan, at most 15 % below it (then once "Heart rate stays high …"). It shows only once it
+  has cut: a quiet bar above the actions like the form hint, with the cut and "Off" (back to the
+  plan for the rest of the ride). The form hint (#468) stays away from those segments.
 
 ## 8. Accessibility
 
@@ -185,7 +192,9 @@ Cadence has no zones. Without a power profile (#462) there are neither bands nor
 
 **Zone colours:** Z1 `rgb(142,155,179)` · Z2 `rgb(92,184,217)` · Z3 `rgb(92,217,169)` ·
 Z4 `rgb(242,201,76)` · Z5 `rgb(255,159,92)` · Z6 `rgb(255,95,168)`. Power Z1–Z6 from FTP,
-heart rate Z1–Z5 from max HR (`TrainingZones`).
+heart rate Z1–Z5 from the LTHR (after Coggan, #849), else from max HR (`TrainingZones`). Without a
+heart-rate target the card's status shows the share of that same value ("82 % LTHR", else
+"73 % HRmax", #847); Settings › Power profile lists the zones with their bpm.
 
 **Motion** (quiet, never blinking; none under Reduce Motion, states stay visible):
 

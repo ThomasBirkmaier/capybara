@@ -99,12 +99,16 @@ nonisolated public enum RideFormAdvisor {
 
     /// A new hint at `position`, with the recording up to ride second `second`; nil when none
     /// is due.
+    ///
+    /// Issue #852: none in a segment the heart-rate brake works in (`brakeWorks`), which already
+    /// answers a heart rate running high there.
     public static func advice(
-        at position: Position, second: Int, samples: RideSamples, profile: PowerProfile?, memory: Memory
+        at position: Position, second: Int, samples: RideSamples, profile: PowerProfile?, memory: Memory,
+        brakeWorks: Bool = false
     ) -> Advice? {
         let segment = position.segment, index = position.index, mode = position.mode
         let intoSegment = position.intoSegment
-        guard mode == .erg, segment.seconds >= minimumSegmentSeconds, intoSegment >= settleSeconds,
+        guard !brakeWorks, mode == .erg, segment.seconds >= minimumSegmentSeconds, intoSegment >= settleSeconds,
               !memory.hintedSegments.contains(index), memory.pending == nil,
               profile?.watts(for: .threshold) != nil, !TrainingZones.heartRateZones(profile: profile).isEmpty
         else { return nil }
@@ -135,33 +139,53 @@ nonisolated public enum RideFormAdvisor {
 /// are `percent` higher or lower. `second` is the ride time it was taken at, for the result and
 /// the export. Stored on the day (`TrainingDay.rideFormChanges`), so the live ride, its result,
 /// the FIT laps and the export all read the same targets.
+///
+/// Issue #852: a step of the heart-rate brake (`HeartRateBrake`) carries `watts` instead (and
+/// `percent` 0): it moves the targets of segment `segment` alone by that many watts. nil for a
+/// form change, and in data from before #852.
 nonisolated public struct RideFormChange: Codable, Equatable, Sendable {
     public var segment: Int
     public var second: Int
     public var percent: Int
+    public var watts: Int?
 
-    public init(segment: Int, second: Int, percent: Int) {
+    public init(segment: Int, second: Int, percent: Int, watts: Int? = nil) {
         self.segment = segment
         self.second = second
         self.percent = percent
+        self.watts = watts
     }
 
-    /// `segments` with every change applied from its segment on, power and ERG watts rounded to
-    /// 5 W; unchanged without changes.
+    /// Whether this is a step of the heart-rate brake (issue #852).
+    public var isBrakeStep: Bool { watts != nil }
+
+    /// `segments` with every form change applied from its segment on, power and ERG watts rounded
+    /// to 5 W, and then each brake step's watts added to its own segment (issue #852); unchanged
+    /// without changes.
     public static func apply(_ changes: [RideFormChange], to segments: [RideSegment]) -> [RideSegment] {
         guard !changes.isEmpty else { return segments }
         return segments.enumerated().map { index, segment in
-            let factor = changes.filter { $0.segment <= index }
+            let factor = changes.filter { !$0.isBrakeStep && $0.segment <= index }
                 .reduce(1.0) { $0 * (1 + Double($1.percent) / 100) }
-            guard factor != 1 else { return segment }
+            let brake = HeartRateBrake.cut(in: changes, segment: index)
+            guard factor != 1 || brake != 0 else { return segment }
             var scaled = segment
-            scaled.power = segment.power.map {
-                TargetCorridor.Range(
-                    Double(PowerProfile.roundedToFive($0.lower * factor)),
-                    Double(PowerProfile.roundedToFive($0.upper * factor))
-                )
+            if factor != 1 {
+                scaled.power = segment.power.map {
+                    TargetCorridor.Range(
+                        Double(PowerProfile.roundedToFive($0.lower * factor)),
+                        Double(PowerProfile.roundedToFive($0.upper * factor))
+                    )
+                }
+                scaled.ergWatts = segment.ergWatts.map { PowerProfile.roundedToFive(Double($0) * factor) }
             }
-            scaled.ergWatts = segment.ergWatts.map { PowerProfile.roundedToFive(Double($0) * factor) }
+            if brake != 0 {
+                let shift = Double(brake)
+                scaled.power = scaled.power.map {
+                    TargetCorridor.Range(max(0, $0.lower + shift), max(0, $0.upper + shift))
+                }
+                scaled.ergWatts = scaled.ergWatts.map { max(0, $0 + brake) }
+            }
             return scaled
         }
     }

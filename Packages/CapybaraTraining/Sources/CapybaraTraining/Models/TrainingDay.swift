@@ -163,6 +163,14 @@ public final class TrainingDay {
         return RideFormChange.apply(rideFormChanges, to: planned)
     }
 
+    /// Issue #852: the segments as `effectiveRideSegments` has them, but without the heart-rate
+    /// brake's steps: what the brake measures its floor and plan against.
+    public var rideSegmentsBeforeBrake: [RideSegment] {
+        var planned = rideSegments
+        if let rideScaling, rideTemplateId == nil { planned = rideScaling.applyToAbsolute(rideSegments) }
+        return RideFormChange.apply(rideFormChanges.filter { !$0.isBrakeStep }, to: planned)
+    }
+
     /// The athlete's own templates, reached through the day's block.
     public var availableCustomRideTemplates: [RideTemplate] {
         cycle?.block?.profile?.customRideTemplates ?? []

@@ -117,8 +117,8 @@ struct RideFingerprintsTests {
         let before = RideFigureCache.figures(
             power: ActivityAnalysis.filled(series.power), heartRate: ActivityAnalysis.filled(series.heartRate)
         )
-        let powerZones = TrainingZones.powerZones(profile: profile)
-        let heartRateZones = TrainingZones.heartRateZones(profile: profile)
+        let powerZones = TrainingZones.powerIntensityZones(profile: profile)
+        let heartRateZones = TrainingZones.heartRateIntensityZones(profile: profile)
         let intensityBefore = TrainingTime.intensity(
             seconds: 1_800, power: ActivityAnalysis.filled(series.power),
             heartRate: ActivityAnalysis.filled(series.heartRate),

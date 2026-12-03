@@ -187,9 +187,143 @@ struct RideSensorTests {
         #expect(spans == [.init(index: 0, start: 0, end: 60), .init(index: 1, start: 60, end: 90)])
         let figures = RideMetrics.segments(samples, spans: spans, planned: planned)
         #expect(figures[0].avgPower == 212.5)
-        #expect(figures[0].timeInTarget == .init(power: 0.75))
+        // Issue #847: seconds 5…59 count with their 5-second mean; it leaves 190–210 W after
+        // second 45 (whose mean is exactly 210 W): 41 of 55.
+        #expect(figures[0].timeInTarget == .init(power: Self.tempoShare))
         #expect(figures[1].avgPower == 250)
         #expect(figures[1].timeInTarget == nil)
+    }
+
+    /// The tempo segment's time in target in the recordings below: 45 s at 200 W, then 250 W,
+    /// against 190–210 W (issue #847).
+    private static let tempoShare = 41.0 / 55.0
+
+    @Test("Time in target: a one-value power target counts with the screen's ±5 % band")
+    func sr_3074cc48_ak_jywq_pointTargetBand() throws {
+        // A 30-second interval planned as exactly 250 W, ridden between 240 and 260 W: the
+        // screen showed it on target (237.5–262.5 W) all the way, so it counts in full, where
+        // the exact value alone held almost no second.
+        let planned = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 250))]
+        let power = (0..<30).map { $0.isMultiple(of: 2) ? 240 : 260 }
+        let spans = [RideMetrics.Span(index: 0, start: 0, end: 30)]
+        let figures = RideMetrics.segments(Self.samples(power: power), spans: spans, planned: planned)
+        #expect(figures[0].timeInTarget?.power == 1)
+
+        // A planned range stays as planned: 245 W is inside 250 W ±5 %, but not inside 250–260 W.
+        let ranged = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 260))]
+        let steady = Array(repeating: 245, count: 30)
+        let below = RideMetrics.segments(Self.samples(power: steady), spans: spans, planned: ranged)
+        #expect(below[0].timeInTarget?.power == 0)
+        let atPoint = RideMetrics.segments(Self.samples(power: steady), spans: spans, planned: planned)
+        #expect(atPoint[0].timeInTarget?.power == 1)
+    }
+
+    @Test("Time in target: the 5-second mean counts, the first 5 seconds are left out")
+    func sr_3074cc48_ak_jywq_meanAndSettling() throws {
+        // The legs need 4 seconds to get from 150 W to the 250 W target; after that the power
+        // jitters ±20 W around it. Every second after the settling counts as in target.
+        let planned = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 250))]
+        let jitter = [230, 270, 245, 255, 235, 265]
+        let power = [150, 180, 210, 240] + (0..<26).map { jitter[$0 % jitter.count] }
+        let spans = [RideMetrics.Span(index: 0, start: 0, end: 30)]
+        let figures = RideMetrics.segments(Self.samples(power: power), spans: spans, planned: planned)
+        let share = try #require(figures[0].timeInTarget?.power)
+        // Second 5's mean still holds the ramp's 180–240 W: (180 + 210 + 240 + 230 + 270) / 5 = 226 W.
+        // Second 6: (210 + 240 + 230 + 270 + 245) / 5 = 239 W, inside. 24 of 25 seconds count.
+        #expect(share == 24.0 / 25.0)
+
+        // Cadence settles over 3 seconds and counts with a 3-second mean.
+        let cadencePlan = [RideSegment(name: "Spin", seconds: 10, mode: .free, cadence: .init(95, 105))]
+        let cadence = [70, 85, 98, 104, 96, 102, 98, 100, 101, 99]
+        let cadenceFigures = RideMetrics.segments(
+            Self.samples(power: Array(repeating: 150, count: 10), cadence: cadence),
+            spans: [RideMetrics.Span(index: 0, start: 0, end: 10)], planned: cadencePlan
+        )
+        #expect(cadenceFigures[0].timeInTarget?.cadence == 1)
+
+        // A sensor dropout: the mean never reaches across it, and the seconds without a value
+        // don't count. 200 W for 15 s, nothing for 5 s, then 300 W against a 300 W target: the
+        // 200 W seconds are out, the 300 W ones in, none mixes the two.
+        let gapPlan = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(300, 300))]
+        let gapped: [Int?] = Array(repeating: 200, count: 15) + Array(repeating: nil, count: 5)
+            + Array(repeating: 300, count: 10)
+        let gapFigures = RideMetrics.segments(
+            Self.samples(power: gapped), spans: [RideMetrics.Span(index: 0, start: 0, end: 30)], planned: gapPlan
+        )
+        #expect(gapFigures[0].timeInTarget?.power == 0.5)
+
+        // A segment no longer than the window counts its mean once.
+        let short = [RideSegment(name: "Kick", seconds: 4, mode: .free, power: .init(400, 400))]
+        let kick = RideMetrics.segments(
+            Self.samples(power: [380, 390, 410, 420]),
+            spans: [RideMetrics.Span(index: 0, start: 0, end: 4)], planned: short
+        )
+        #expect(kick[0].timeInTarget?.power == 1)
+    }
+
+    @Test("Earlier rides get their time in target worked out again, once and nothing else")
+    func sr_3074cc48_ak_h8vb_reworkEarlierRides() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let planned = [
+            RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 250)),
+            RideSegment(name: "Off 1", seconds: 15, mode: .free, power: .init(95, 105))
+        ]
+        let power = (0..<30).map { $0.isMultiple(of: 2) ? 245 : 255 } + Array(repeating: 100, count: 15)
+        let samples = Self.samples(power: power, heartRate: Array(repeating: 150, count: 45))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        // As stored before issue #847: the exact 250 W held no second.
+        var stale = RideDayActions.result(
+            planned: planned, origin: .live(skips: [], endedAt: 45, startedAt: start, samples: samples),
+            entry: .init(durationSeconds: 45, rpe: 9), now: start.addingTimeInterval(45)
+        )
+        stale.segments[0].timeInTarget = .init(power: 0)
+        stale.note = "Hard"
+        let recorded = TrainingDay()
+        recorded.sessionType = .cycling
+        recorded.rideSegments = planned
+        context.insert(recorded)
+        recorded.rideResult = stale
+        recorded.rideSamples = samples
+
+        // A ride logged by hand has no recording and stays as it is.
+        let logged = TrainingDay()
+        logged.sessionType = .cycling
+        logged.rideSegments = planned
+        context.insert(logged)
+        var manual = RideResult(
+            source: .manual, startedAt: start, finishedAt: start, durationSeconds: 45,
+            segments: [.init(index: 0, seconds: 30, skipped: false, timeInTarget: .init(power: 0.2))]
+        )
+        manual.rpe = 6
+        logged.rideResult = manual
+        context.saveChanges()
+
+        #expect(RideTimeInTargetRework.run(context: context))
+        let reworked = try #require(recorded.rideResult)
+        #expect(reworked.segments[0].timeInTarget?.power == 1)
+        #expect(reworked.segments[1].timeInTarget == stale.segments[1].timeInTarget)
+        var expected = stale
+        expected.segments[0].timeInTarget = reworked.segments[0].timeInTarget
+        #expect(reworked == expected)
+        #expect(recorded.rideSamples == samples)
+        #expect(logged.rideResult == manual)
+
+        // Running it again changes nothing.
+        let before = recorded.rideResultData
+        #expect(RideTimeInTargetRework.run(context: context))
+        #expect(recorded.rideResultData == before)
+        var again = reworked
+        let changedAgain = again.reworkTimeInTarget(samples, planned: planned)
+        #expect(!changedAgain)
+
+        // After a skip the stored lengths are rounded: those segments keep their share.
+        var skipped = stale
+        skipped.segments[0].skipped = true
+        skipped.segments[1].timeInTarget = .init(power: 0.3)
+        skipped.reworkTimeInTarget(samples, planned: planned)
+        #expect(skipped.segments[0].timeInTarget?.power == 1)
+        #expect(skipped.segments[1].timeInTarget?.power == 0.3)
     }
 
     @Test("10-second means for the export")
@@ -226,7 +360,7 @@ struct RideSensorTests {
         #expect(result.rpe == 7)
         #expect(result.maxPower == 250)
         #expect(result.segments.map(\.avgPower) == [212.5, 250])
-        #expect(result.segments[0].timeInTarget?.power == 0.75)
+        #expect(result.segments[0].timeInTarget?.power == Self.tempoShare)
 
         // Without values it stays a manual log with what the rider typed.
         let manual = RideDayActions.result(
@@ -331,7 +465,7 @@ struct RideSensorTests {
         #expect(exported.samples?.intervalSeconds == 10)
         #expect(exported.samples?.power == [200, 200, 200, 200, 225, 250, 250, 250, 250])
         #expect(exported.samples?.heartRate == [Int?](repeating: nil, count: 9))
-        #expect(exported.segments[0].timeInTarget?.power == 0.75)
+        #expect(exported.segments[0].timeInTarget?.power == Self.tempoShare)
     }
 
     // MARK: - Fusion, recorder, file

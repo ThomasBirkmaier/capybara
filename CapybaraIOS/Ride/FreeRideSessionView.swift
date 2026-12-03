@@ -275,11 +275,10 @@ struct FreeRideSessionView: View {
         .accessibilityLabel(Text(label))
     }
 
-    /// "76 % HRmax" without a max heart rate nil.
+    /// "82 % LTHR", of the value the zones come from (issue #847); nil without an LTHR or
+    /// maximum heart rate.
     private var heartRateShare: String? {
-        guard let maxHeartRate = profile?.maxHeartRate, maxHeartRate > 0,
-              let value = trackers[.heartRate]?.displayedValue else { return nil }
-        return String(localized: "\(Int((value / Double(maxHeartRate) * 100).rounded())) % HRmax")
+        trackers[.heartRate]?.displayedValue.flatMap { RideZoneStyle.heartRateShareText($0, profile: profile) }
     }
 
     // MARK: - Control bar

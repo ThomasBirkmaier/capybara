@@ -107,10 +107,10 @@ struct TrainingTimeTests {
 
     // MARK: - Intensity
 
-    @Test("a ride splits by power zones into easy, middle and hard, scaled to its time")
+    @Test("a ride splits by power into easy, middle and hard, scaled to its time")
     func sr_d169a2f1_ak_xswk_powerIntensity() {
-        let zones = TrainingZones.zones(.power, reference: 200)
-        // 100 W is Z1, 150 W Z3, 250 W Z6.
+        let zones = TrainingZones.powerIntensityZones(profile: PowerProfile(thresholdWatts: 200))
+        // 100 W is easy, 150 W middle, 250 W hard.
         let split = TrainingTime.intensity(
             seconds: 30, power: [100, 150, 250, nil], heartRate: [], powerZones: zones, heartRateZones: []
         )
@@ -119,15 +119,47 @@ struct TrainingTimeTests {
 
     @Test("without power the heart rate decides, without either the time has no data")
     func sr_d169a2f1_ak_xswk_heartRateFallback() {
-        let heart = TrainingZones.zones(.heartRate, reference: 200)
-        let power = TrainingZones.zones(.power, reference: 200)
-        // 130 bpm is Z2, 170 bpm Z4.
+        let profile = PowerProfile(thresholdWatts: 200, maxHeartRate: 200)
+        let heart = TrainingZones.heartRateIntensityZones(profile: profile)
+        let power = TrainingZones.powerIntensityZones(profile: profile)
+        // 130 bpm (65 % of the maximum) is easy, 170 bpm (85 %) middle.
         let split = TrainingTime.intensity(
             seconds: 20, power: [nil, nil], heartRate: [130, 170], powerZones: power, heartRateZones: heart
         )
         #expect(split == [10, 10, 0, 0])
         let none = TrainingTime.intensity(seconds: 20, power: [], heartRate: [], powerZones: power, heartRateZones: heart)
         #expect(none == [0, 0, 0, 20])
+    }
+
+    @Test("without power and with an LTHR, easy ends at 84 % and hard starts at 100 % of it")
+    func sr_d169a2f1_ak_jwjm_heartRateIntensityBands() {
+        // #849, LTHR 163: 84 % = 136.92 bpm, 100 % = 163 bpm. Hard starts at the LTHR, not at the
+        // start of heart-rate zone 5 (106 % = 172.78 bpm).
+        let profile = PowerProfile(maxHeartRate: 183, thresholdHeartRate: 163)
+        let heart = TrainingZones.heartRateIntensityZones(profile: profile)
+        let split = TrainingTime.intensity(
+            seconds: 60, power: [], heartRate: [120, 136, 137, 162, 163, 170],
+            powerZones: [], heartRateZones: heart
+        )
+        #expect(split == [20, 20, 20, 0])
+        // With only the maximum heart rate (200): below 70 % easy, from 90 % hard.
+        let maximum = TrainingZones.heartRateIntensityZones(profile: PowerProfile(maxHeartRate: 200))
+        let fromMaximum = TrainingTime.intensity(
+            seconds: 40, power: [], heartRate: [139, 140, 179, 180], powerZones: [], heartRateZones: maximum
+        )
+        #expect(fromMaximum == [10, 20, 10, 0])
+        #expect(TrainingZones.heartRateIntensityZones(profile: nil).isEmpty)
+    }
+
+    @Test("with power, easy ends at 75 % and hard starts at 105 % of the FTP")
+    func sr_d169a2f1_ak_g3yc_powerIntensityBands() {
+        // FTP 200: 75 % = 150 W, 105 % = 210 W.
+        let zones = TrainingZones.powerIntensityZones(profile: PowerProfile(thresholdWatts: 200))
+        let split = TrainingTime.intensity(
+            seconds: 40, power: [149, 150, 209, 210], heartRate: [], powerZones: zones, heartRateZones: []
+        )
+        #expect(split == [10, 20, 10, 0])
+        #expect(TrainingZones.powerIntensityZones(profile: nil).isEmpty)
     }
 
     // MARK: - Models

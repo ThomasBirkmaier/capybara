@@ -30,7 +30,7 @@ struct RideMetricCard<Accessory: View>: View {
     var history: [Double?] = []
     /// Replaces the "On target" status, e.g. "Holding" in ERG.
     var inTargetText: String?
-    /// The status without a target, e.g. "76 % HRmax".
+    /// The status without a target, e.g. "82 % LTHR".
     var noTargetText: String?
     var isPaused = false
     /// The accessory's ± for VoiceOver (swipe up/down on the card), since the card reads as one

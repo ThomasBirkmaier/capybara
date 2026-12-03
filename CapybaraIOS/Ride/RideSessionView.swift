@@ -106,6 +106,10 @@ struct RideSessionView: View {
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: CapyTheme.space8) {
+                    // Issue #852: the heart-rate brake shows itself only once it has cut the target.
+                    if !isReady, let brake = brakeBar(position: position) {
+                        RideBrakeBar(cutWatts: brake.cut, atFloor: brake.atFloor, onSwitchOff: switchBrakeOff)
+                    }
                     // Issue #468: the form hint sits above the buttons until it is answered.
                     if !isReady, let advice = formAdvice.pending(in: position.index) {
                         RideFormHintBar(
@@ -346,6 +350,7 @@ struct RideSessionView: View {
         feedTrackers(at: date, position: position, segments: segments)
         if !position.isFinished { sensors.screenTick() }
         checkFormAdvice(position: position, segments: segments)
+        checkHeartRateBrake(position: position)
     }
 
     /// Back from the background (issue #480): the recording catches up and the corridors start
@@ -476,7 +481,8 @@ extension RideSessionView {
             intoSegment: Int(position.intoSegment)
         )
         if let advice = RideFormAdvisor.advice(
-            at: advisorPosition, second: recording.count, samples: recording, profile: zoneProfile, memory: memory
+            at: advisorPosition, second: recording.count, samples: recording, profile: zoneProfile, memory: memory,
+            brakeWorks: brakeWorks(in: position.index)
         ) {
             memory.show(advice)
         }
@@ -508,6 +514,75 @@ extension RideSessionView {
     private func storeFormAdvice(_ memory: RideFormAdvisor.Memory) {
         guard formAdvice != memory else { return }
         flow.updateRideState(dayID: day.id) { $0.formAdvice = memory }
+    }
+}
+
+// MARK: - Heart-rate brake (issue #852)
+
+extension RideSessionView {
+    private var brakeMemory: HeartRateBrake.Memory {
+        ActiveRideState.heartRateBrake(in: rideStateRaw, forDayID: day.id)
+    }
+
+    /// Whether the brake works in segment `index` as the ride runs it now.
+    private func brakeWorks(in index: Int) -> Bool {
+        let planned = day.rideSegmentsBeforeBrake
+        guard planned.indices.contains(index) else { return false }
+        return HeartRateBrake.applies(
+            to: planned[index], mode: mode(planned, index: index), profile: zoneProfile, memory: brakeMemory
+        )
+    }
+
+    /// The brake's cut in the running segment and whether it sits at its floor; nil while it
+    /// hasn't cut anything there.
+    private func brakeBar(position: RideTimeline.Position) -> (cut: Int, atFloor: Bool)? {
+        guard !position.isFinished, brakeWorks(in: position.index) else { return nil }
+        let cut = HeartRateBrake.cut(in: day.rideFormChanges, segment: position.index)
+        guard cut < 0 else { return nil }
+        let planned = day.rideSegmentsBeforeBrake[position.index]
+        return (cut, brakeMemory.floorNoticeShown && cut <= HeartRateBrake.floorWatts(of: planned))
+    }
+
+    /// Once a second: the brake takes a step when one is due, and the trainer follows at once.
+    private func checkHeartRateBrake(position: RideTimeline.Position) {
+        guard !isReady, !isPaused, !position.isFinished else { return }
+        let planned = day.rideSegmentsBeforeBrake
+        guard planned.indices.contains(position.index) else { return }
+        let recording = sensors.recording(for: day.id)
+        let brakePosition = HeartRateBrake.Position(
+            planned: planned[position.index], index: position.index, mode: mode(planned, index: position.index),
+            intoSegment: Int(position.intoSegment), second: recording.count
+        )
+        let result = RideDayActions.checkBrake(
+            at: brakePosition, reading: (recording, zoneProfile), on: day, memory: brakeMemory,
+            context: modelContext
+        )
+        storeBrakeMemory(result.memory)
+        if result.changed { followNewTargets() }
+    }
+
+    /// "Off": the segment running at the tap returns to its plan and the brake rests for the ride.
+    private func switchBrakeOff() {
+        let position = currentPosition(at: Date())
+        guard !position.isFinished else { return }
+        let second = sensors.recording(for: day.id).count
+        let result = RideDayActions.switchBrakeOff(
+            in: position.index, at: second, on: day, memory: brakeMemory, context: modelContext
+        )
+        storeBrakeMemory(result.memory)
+        if result.changed { followNewTargets() }
+    }
+
+    private func storeBrakeMemory(_ memory: HeartRateBrake.Memory) {
+        guard brakeMemory != memory else { return }
+        flow.updateRideState(dayID: day.id) { $0.heartRateBrake = memory }
+    }
+
+    /// The corridors and the trainer pick up the changed targets.
+    private func followNewTargets() {
+        trackedSegment = nil
+        sensors.updatePlan(day.effectiveRideSegments)
+        sensors.steerNow()
     }
 }
 
@@ -565,11 +640,10 @@ extension RideSessionView {
         )
     }
 
-    /// "76 % HRmax" for a heart rate without a target; nil without a max heart rate.
+    /// "82 % LTHR" for a heart rate without a target, of the value the zones come from (issue
+    /// #847); nil without an LTHR or maximum heart rate.
     private func heartRateShare(profile: PowerProfile?) -> String? {
-        guard let maxHeartRate = profile?.maxHeartRate, maxHeartRate > 0,
-              let value = trackers[.heartRate]?.displayedValue else { return nil }
-        return String(localized: "\(Int((value / Double(maxHeartRate) * 100).rounded())) % HRmax")
+        trackers[.heartRate]?.displayedValue.flatMap { RideZoneStyle.heartRateShareText($0, profile: profile) }
     }
 }
 
@@ -620,7 +694,13 @@ extension RideSessionView {
         guard let skip = undoableSkip else { return }
         undoableSkip = nil
         guard flow.undoRideSkip(dayID: day.id, at: skip.elapsed) else { return }
-        sensors.steerNow()
+        // Issue #852: a cut the brake already carried into the skipped-to segment goes again.
+        let position = currentPosition(at: Date())
+        if RideDayActions.dropBrakeSteps(after: position.index, on: day, context: modelContext) {
+            followNewTargets()
+        } else {
+            sensors.steerNow()
+        }
     }
 
     private var undoSkipBar: some View {

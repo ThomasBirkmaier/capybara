@@ -445,9 +445,9 @@ enum TimeText {
 
     static func longName(_ intensity: TrainingTime.Intensity) -> String {
         switch intensity {
-        case .easy: String(localized: "Easy Z1–2")
-        case .middle: String(localized: "Middle Z3–4")
-        case .hard: String(localized: "Hard Z5+")
+        case .easy: String(localized: "Easy · below tempo")
+        case .middle: String(localized: "Middle · tempo to threshold")
+        case .hard: String(localized: "Hard · above threshold")
         case .noData: String(localized: "No zone data")
         }
     }

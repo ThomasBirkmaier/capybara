@@ -107,9 +107,12 @@ nonisolated public enum RideMetrics {
         public var modeUsed: RideResult.ModeUsed?
     }
 
-    /// The figures of each span against its planned segment's targets.
+    /// The figures of each span against its planned segment's targets. Issue #852: `planned`
+    /// holds each segment with the heart-rate brake's final cut (`brakeSteps`); the power of each
+    /// second is judged against the cut in force at that second, so the time before a step counts
+    /// against the target the trainer held then.
     public static func segments(
-        _ samples: RideSamples, spans: [Span], planned: [RideSegment]
+        _ samples: RideSamples, spans: [Span], planned: [RideSegment], brakeSteps: [RideFormChange] = []
     ) -> [SegmentFigures] {
         spans.map { span in
             let lower = max(0, Int(span.start.rounded(.down)))
@@ -121,9 +124,12 @@ nonisolated public enum RideMetrics {
             let erg = samples.erg[range].compactMap { $0 }
             let segment = planned.indices.contains(span.index) ? planned[span.index] : nil
             let inTarget = RideResult.TimeInTarget(
-                power: share(power, in: segment?.power),
-                cadence: share(cadence, in: segment?.cadence),
-                heartRate: share(heartRate, in: segment?.heartRate)
+                power: share(
+                    Array(samples.power[range]), in: segment?.power, metric: .power,
+                    shifts: brakeShifts(brakeSteps, segment: span.index, seconds: range)
+                ),
+                cadence: share(Array(samples.cadence[range]), in: segment?.cadence, metric: .cadence),
+                heartRate: share(Array(samples.heartRate[range]), in: segment?.heartRate, metric: .heartRate)
             )
             return SegmentFigures(
                 index: span.index,
@@ -143,11 +149,49 @@ nonisolated public enum RideMetrics {
         return erg.contains(true) ? .mixed : .free
     }
 
-    /// The share (0–1) of `values` inside `target`; nil without a target or without values.
-    static func share(_ values: [Int], in target: TargetCorridor.Range?) -> Double? {
-        guard let target, !values.isEmpty else { return nil }
-        let inside = values.filter { target.contains(Double($0)) }.count
-        return Double(inside) / Double(values.count)
+    /// The share (0–1) of a segment's seconds inside `target`; nil without a target or without
+    /// values. `seconds` is the segment's series, one entry per second, nil where the sensor gave
+    /// none. Issue #847: judged as the ride screen judges it, so a ride that showed "on target"
+    /// doesn't come out at 0 % afterwards. The band is the one the screen shows (a power target
+    /// planned as one value gets ±5 %, `Range.displayed(for:)`); each second with a value counts
+    /// with the mean of the values in the segment's last `smoothingWindow` seconds (power 5,
+    /// cadence 3, heart rate 1); and the first `smoothingWindow` seconds of the segment, while the
+    /// legs or the trainer settle on the new target, are left out. A segment with no second left
+    /// to judge counts its mean once.
+    ///
+    /// Issue #852: `shifts`, one per second when given, moves the band of that second by so many
+    /// units (the heart-rate brake's cut then, against its final cut).
+    static func share(
+        _ seconds: [Int?], in target: TargetCorridor.Range?, metric: TargetCorridor.Metric, shifts: [Double]? = nil
+    ) -> Double? {
+        guard let target, let overall = mean(seconds.compactMap { $0 }) else { return nil }
+        let band = target.displayed(for: metric)
+        let shifts = shifts.flatMap { $0.count == seconds.count ? $0 : nil }
+        let window = max(1, Int(metric.smoothingWindow.rounded()))
+        let settle = window > 1 ? window : 0
+        var judged = 0
+        var inside = 0
+        for second in seconds.indices where second >= settle && seconds[second] != nil {
+            let recent = seconds[max(0, second - window + 1)...second].compactMap { $0 }
+            guard let value = mean(recent) else { continue }
+            judged += 1
+            let shift = shifts?[second] ?? 0
+            if value >= band.lower + shift, value <= band.upper + shift { inside += 1 }
+        }
+        guard judged > 0 else { return band.contains(overall) ? 1 : 0 }
+        return Double(inside) / Double(judged)
+    }
+
+    /// Issue #852: per recorded second of `seconds` in segment `segment`, the brake's cut in force
+    /// then minus its final cut; nil without brake steps in the segment.
+    static func brakeShifts(_ steps: [RideFormChange], segment: Int, seconds: Range<Int>) -> [Double]? {
+        let own = steps.filter { $0.segment == segment && $0.isBrakeStep }
+        guard !own.isEmpty else { return nil }
+        let final = own.compactMap(\.watts).reduce(0, +)
+        return seconds.map { second in
+            let then = own.filter { $0.second <= second }.compactMap(\.watts).reduce(0, +)
+            return Double(then - final)
+        }
     }
 
     /// 10-second means for the export (`cycling.result.samples`), nil where a bucket holds no value.

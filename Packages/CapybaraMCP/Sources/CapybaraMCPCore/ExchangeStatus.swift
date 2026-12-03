@@ -28,12 +28,23 @@ public struct ExchangeStatus {
             folder.url.appending(path: InterchangeFolderLayout.rejectedPath),
             folder.url.appending(path: InterchangeFolderLayout.Legacy.rejectedDirectory)
         ])
-        return .compact([
+        // Split into typed parts: as one literal, the compiler on GitHub's macOS runner (CodeQL in the
+        // public repository) gave up type-checking it in reasonable time.
+        let pendingEntries: [JSONValue] = waitingPlans().map { JSONValue.string($0.lastPathComponent) }
+        let importedEntries: [JSONValue] = imported.prefix(Self.listedPlans).map(fileEntry)
+        let rejectedEntries: [JSONValue] = rejected.prefix(Self.listedPlans).enumerated().map { index, file in
+            index == 0 ? rejectedEntry(file) : fileEntry(file)
+        }
+        let coachedList: JSONValue = coachedAthletes.isEmpty ? .null : .array(coachedAthletes.map(JSONValue.string))
+        let hint: String? = data.historyLagsBehind
+            ? "The history file is older than the context file. Leaving Capybara on the iPhone writes it."
+            : nil
+        let members: [String: JSONValue] = [
             "folder": .string(folder.url.path),
             "profile": .string(context.profile.name),
             "athleteId": .string(context.profile.id.uuidString),
             "coached": context.profile.coached == true ? .bool(true) : .null,
-            "coachedAthletes": coachedAthletes.isEmpty ? .null : .array(coachedAthletes.map(JSONValue.string)),
+            "coachedAthletes": coachedList,
             "appVersion": .string(context.appVersion),
             "contextExportedAt": .string(ExchangeDates.timestamp(context.exportedAt)),
             "contextGeneration": .integer(context.generation),
@@ -43,17 +54,14 @@ public struct ExchangeStatus {
             "blocks": .integer(data.blocks.count),
             "exercises": .integer(data.exercises.count),
             "plansFolder": .string(folder.plansURL.path),
-            "pendingPlans": .array(waitingPlans().map { JSONValue.string($0.lastPathComponent) }),
-            "importedPlans": .array(imported.prefix(Self.listedPlans).map(fileEntry)),
+            "pendingPlans": .array(pendingEntries),
+            "importedPlans": .array(importedEntries),
             "importedPlanCount": .integer(imported.count),
-            "rejectedPlans": .array(rejected.prefix(Self.listedPlans).enumerated().map { index, file in
-                index == 0 ? rejectedEntry(file) : fileEntry(file)
-            }),
+            "rejectedPlans": .array(rejectedEntries),
             "rejectedPlanCount": .integer(rejected.count),
-            "hint": .text(data.historyLagsBehind
-                ? "The history file is older than the context file. Leaving Capybara on the iPhone writes it."
-                : nil)
-        ])
+            "hint": .text(hint)
+        ]
+        return .compact(members)
     }
 
     /// The plans waiting for the app: in `Plans/` (issue #625) and, until the app moved them,

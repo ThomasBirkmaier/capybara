@@ -33,6 +33,33 @@ enum RideZoneStyle {
         "Z\(zone.number) · \(name(zone))"
     }
 
+    /// "82 % LTHR" or, without an LTHR, "73 % HRmax" (issue #847): the heart rate against the
+    /// value its zones come from, so the share and the zone chip beside it agree.
+    static func heartRateShareText(_ bpm: Double, profile: PowerProfile?) -> String? {
+        guard let share = TrainingZones.heartRateShare(bpm, profile: profile) else { return nil }
+        switch share.basis {
+        case .threshold: return String(localized: "\(share.percent) % LTHR")
+        case .maximum: return String(localized: "\(share.percent) % HRmax")
+        }
+    }
+
+    /// Where the heart-rate zones come from, for the power profile's zone list (issue #847).
+    static func heartRateBasisText(_ table: TrainingZones.HeartRateZoneTable) -> String {
+        switch table.basis {
+        case .threshold:
+            return String(
+                localized: """
+                From your LTHR of \(table.reference) bpm, after Coggan. The line between zones 2 and 3 is an \
+                average, so it sits on the safe side. HRmax counts only without an LTHR.
+                """
+            )
+        case .maximum:
+            return String(
+                localized: "From your maximum heart rate of \(table.reference) bpm. An LTHR would take its place."
+            )
+        }
+    }
+
     // Mockup colours of the card chrome.
     /// The corridor fill in the graph.
     static let corridorFill = Color(red: 141 / 255, green: 126 / 255, blue: 1).opacity(0.20)

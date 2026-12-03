@@ -166,6 +166,66 @@ public enum RideDayActions {
         context.saveChanges()
     }
 
+    /// Issue #852: a step of the heart-rate brake: segment `segment`'s targets move by `watts`,
+    /// taken at ride second `second`. Only while the ride is under way.
+    public static func brake(
+        by watts: Int, in segment: Int, at second: Int, on day: TrainingDay, context: ModelContext
+    ) {
+        guard day.isCycling, day.status == .planned, day.startedAt != nil, watts != 0 else { return }
+        day.rideFormChanges.append(RideFormChange(segment: segment, second: second, percent: 0, watts: watts))
+        context.saveChanges()
+    }
+
+    /// Issue #852: one check of the heart-rate brake at `position`: a step (or a carried cut) is
+    /// stored on the day, the floor notice is marked as shown. Returns the brake's memory after it
+    /// and whether the targets changed, so the trainer follows at once.
+    public static func checkBrake(
+        at position: HeartRateBrake.Position, reading: (samples: RideSamples, profile: PowerProfile?),
+        on day: TrainingDay, memory: HeartRateBrake.Memory, context: ModelContext
+    ) -> (memory: HeartRateBrake.Memory, changed: Bool) {
+        guard let action = HeartRateBrake.action(
+            at: position, samples: reading.samples, profile: reading.profile, changes: day.rideFormChanges,
+            memory: memory
+        ) else { return (memory, false) }
+        var memory = memory
+        if action == .floorReached {
+            memory.floorNoticeShown = true
+            return (memory, false)
+        }
+        let before = day.rideFormChanges.count
+        brake(by: action.watts, in: position.index, at: position.second, on: day, context: context)
+        guard day.rideFormChanges.count > before else { return (memory, false) }
+        memory.lastStepSecond = position.second
+        return (memory, true)
+    }
+
+    /// Issue #852: a skip taken back puts the ride into an earlier segment again; a cut already
+    /// carried into a later segment goes, so it is carried afresh once that segment starts.
+    /// Returns whether a step went.
+    @discardableResult
+    public static func dropBrakeSteps(after segment: Int, on day: TrainingDay, context: ModelContext) -> Bool {
+        let kept = day.rideFormChanges.filter { !($0.isBrakeStep && $0.segment > segment) }
+        guard kept.count != day.rideFormChanges.count else { return false }
+        day.rideFormChanges = kept
+        context.saveChanges()
+        return true
+    }
+
+    /// Issue #852: the athlete switched the brake off for the ride: segment `segment` returns to
+    /// its plan and no step follows. Returns the memory after it and whether the targets changed.
+    public static func switchBrakeOff(
+        in segment: Int, at second: Int, on day: TrainingDay, memory: HeartRateBrake.Memory,
+        context: ModelContext
+    ) -> (memory: HeartRateBrake.Memory, changed: Bool) {
+        var memory = memory
+        memory.isOff = true
+        let cut = HeartRateBrake.cut(in: day.rideFormChanges, segment: segment)
+        guard cut != 0 else { return (memory, false) }
+        let before = day.rideFormChanges.count
+        brake(by: -cut, in: segment, at: second, on: day, context: context)
+        return (memory, day.rideFormChanges.count > before)
+    }
+
     /// A library day logged without riding it in the app (issue #463): its watts are written out
     /// from `profile` and the chosen form first, so the result has segments to refer to.
     public static func materializeTemplate(_ day: TrainingDay, profile: PowerProfile?) {
@@ -227,8 +287,11 @@ public enum RideDayActions {
     /// earlier result) it has no segments and ends `now`. A recorded result (issue #449) is never
     /// replaced by a correction: it keeps its measurements, segments and recording and takes the
     /// new RPE and, when changed, the new duration (ending that long after its start).
+    ///
+    /// Issue #852: `brakeSteps` are the heart-rate brake's steps, so a live ride's time in target
+    /// judges each second against the target in force then.
     public static func result(
-        planned: [RideSegment], origin: Origin, entry: Entry, now: Date
+        planned: [RideSegment], origin: Origin, entry: Entry, now: Date, brakeSteps: [RideFormChange] = []
     ) -> RideResult {
         let duration = entry.durationSeconds
         switch origin {
@@ -242,7 +305,7 @@ public enum RideDayActions {
             result.applyMeasurements(
                 samples.prefix(Int(endedAt.rounded(.up))),
                 spans: RideMetrics.spans(planned: planned.map(\.seconds), skips: skips, endedAt: endedAt),
-                planned: planned
+                planned: planned, brakeSteps: brakeSteps
             )
             if !pauses.isEmpty { result.pauses = pauses }
             return result

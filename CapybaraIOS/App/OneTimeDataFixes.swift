@@ -26,7 +26,9 @@ enum OneTimeDataFixes {
         // time instead of the earliest one entered in Settings.
         Fix(key: "historyImport.oneRepMaxFromFuture.v1") {
             InterchangeHistoryOneRepMaxes.repairImportedBlocks(context: $0)
-        }
+        },
+        // Issue #847: recorded rides get their time in target judged like the ride screen.
+        Fix(key: "rideTimeInTarget.likeRideScreen.v1") { RideTimeInTargetRework.run(context: $0) }
     ]
 
     /// The fixes every backup without `appliedDataFixes` already had: backups (#558) came after

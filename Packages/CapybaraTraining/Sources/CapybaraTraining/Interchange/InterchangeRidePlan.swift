@@ -169,7 +169,9 @@ nonisolated public enum InterchangeRidePlan {
         var exported = result(from: ridden, samples: samples, scaling: day.rideScaling)
         let changes = day.rideFormChanges
         exported.formChanges = changes.isEmpty ? nil : changes.map {
-            InterchangeCyclingSession.FormChange(segmentIndex: $0.segment, atSecond: $0.second, percent: $0.percent)
+            InterchangeCyclingSession.FormChange(
+                segmentIndex: $0.segment, atSecond: $0.second, percent: $0.percent, watts: $0.watts
+            )
         }
         exported.decouplingPercent = samples == nil
             ? nil

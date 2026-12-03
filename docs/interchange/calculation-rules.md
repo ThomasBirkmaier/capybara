@@ -506,8 +506,11 @@ changes for longer.
 
 - Power, share of FTP: Z1 below 55 %, Z2 up to below 75 %, Z3 up to below 90 %, Z4 up to below
   105 %, Z5 up to below 120 %, Z6 above.
-- Heart rate from the LTHR (Friel): Z1 below 81 %, Z2 81–89 %, Z3 90–93 %, Z4 94–99 %, Z5 from
-  100 %.
+- Heart rate from the LTHR (Coggan, since #849; before that Friel with 81/90/94/100 %): Z1 below
+  69 %, Z2 69–83 %, Z3 84–94 %, Z4 95–105 %, Z5 from 106 %.
+- Easy, middle and hard time of a ride: by power below 75 % of the FTP, from 75 % and from 105 %;
+  without power by heart rate below 84 % of the LTHR, from 84 % and from 100 % (from max HR: below
+  70 %, from 70 % and from 90 %).
 - Heart rate from max HR, if the profile has no LTHR: limits at 60, 70, 80 and 90 %.
 
 ## Focus (`focus`, #658)

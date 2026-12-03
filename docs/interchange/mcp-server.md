@@ -80,6 +80,13 @@ so server and app never judge differently.
 - **1.28.0**: the packed plan format `plan-v1.md` is now in English too, and so are the headings
   `format_doc` cuts its sections by and the section titles it returns; the section names (`block`,
   `week`, …) stay the same.
+- **1.29.0** (#847): only the packed `export-v1.md` changes: it says how a ride segment's
+  `timeInTarget` is judged (as on the ride screen: one-value power targets ±5 %, 5-second power
+  mean, the first seconds of a segment left out).
+- **1.30.0** (#849): only the packed `export-v2.md` changes: heart-rate zones from the LTHR follow
+  Coggan (69/84/95/106 %) instead of Friel.
+- **1.31.0** (#852): only the packed `export-v1.md` changes: a ride's `formChanges` also list the
+  heart-rate brake's steps, with `watts` for one segment.
 
 ## Setup
 

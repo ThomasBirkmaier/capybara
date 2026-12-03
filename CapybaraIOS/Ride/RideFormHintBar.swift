@@ -42,7 +42,63 @@ struct RideFormHintBar: View {
     }
 }
 
+/// Issue #852: the heart-rate brake's quiet line above the ride's buttons once it has cut the
+/// target: how much, and "Off" to ride the plan again. At its floor it says the heart rate stays
+/// high.
+struct RideBrakeBar: View {
+    let cutWatts: Int
+    let atFloor: Bool
+    let onSwitchOff: () -> Void
+
+    var body: some View {
+        HStack(spacing: CapyTheme.space12) {
+            Image(systemName: "heart.fill")
+                .foregroundStyle(TargetCorridor.Metric.heartRate.tint)
+                .accessibilityHidden(true)
+            Text(verbatim: Self.text(cutWatts: cutWatts, atFloor: atFloor))
+                .font(.capyLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Off", action: onSwitchOff)
+                .buttonStyle(.bordered)
+                .tint(.secondary)
+                .accessibilityLabel(Text("Switch the heart-rate brake off"))
+        }
+        .padding(CapyTheme.space12)
+        .background(
+            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
+                .fill(CapyTheme.surfaceRaised)
+        )
+        .accessibilityElement(children: .contain)
+    }
+
+    static func text(cutWatts: Int, atFloor: Bool) -> String {
+        let watts = RideFormText.signedWatts(cutWatts)
+        return atFloor
+            ? String(localized: "Heart rate stays high at \(watts). Drink, cool down or ease off.")
+            : String(localized: "Heart-rate brake: \(watts) while the heart rate is high")
+    }
+}
+
 enum RideFormText {
+    /// "−10 W", "0 W", "+5 W".
+    static func signedWatts(_ watts: Int) -> String {
+        watts < 0 ? "\u{2212}\(-watts) W" : watts == 0 ? "0 W" : "+\(watts) W"
+    }
+
+    /// The result's lines for the changes taken during the ride: each form change, and the
+    /// heart-rate brake once per segment (issue #852).
+    static func lines(_ changes: [RideFormChange]) -> [String] {
+        let form = changes.filter { !$0.isBrakeStep }.map(change)
+        let brake = HeartRateBrake.summaries(changes).compactMap { summary -> String? in
+            guard summary.lowestWatts < 0 else { return nil }
+            let lowest = signedWatts(summary.lowestWatts), last = signedWatts(summary.lastWatts)
+            let interval = summary.segment + 1
+            return String(localized: "Heart-rate brake in interval \(interval): down to \(lowest), at the end \(last)")
+        }
+        return form + brake
+    }
+
     /// "Form −5 % during the ride, from 24:10"
     static func change(_ change: RideFormChange) -> String {
         let percent = PercentFormat.signed(change.percent)

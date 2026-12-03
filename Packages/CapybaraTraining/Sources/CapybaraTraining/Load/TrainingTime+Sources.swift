@@ -87,8 +87,8 @@ import Foundation
             return Split(
                 intensity: TrainingTime.intensity(
                     seconds: seconds, power: fingerprint.power, heartRate: fingerprint.heartRate,
-                    powerZones: TrainingZones.powerZones(profile: profile),
-                    heartRateZones: TrainingZones.heartRateZones(profile: profile)
+                    powerZones: TrainingZones.powerIntensityZones(profile: profile),
+                    heartRateZones: TrainingZones.heartRateIntensityZones(profile: profile)
                 ),
                 distanceMeters: nil
             )
@@ -116,8 +116,8 @@ import Foundation
         id: UUID, recording: (startedAt: Date?, finishedAt: Date?), seconds: Double, profile: PowerProfile,
         series: () -> Recorded
     ) -> Split {
-        let powerZones = TrainingZones.powerZones(profile: profile)
-        let heartRateZones = TrainingZones.heartRateZones(profile: profile)
+        let powerZones = TrainingZones.powerIntensityZones(profile: profile)
+        let heartRateZones = TrainingZones.heartRateIntensityZones(profile: profile)
         let key = Key(
             id: id, startedAt: recording.startedAt, finishedAt: recording.finishedAt, seconds: seconds,
             powerZones: powerZones.map(\.lower), heartRateZones: heartRateZones.map(\.lower)

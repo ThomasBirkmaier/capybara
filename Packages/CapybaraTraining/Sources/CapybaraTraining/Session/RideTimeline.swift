@@ -121,11 +121,13 @@ nonisolated public struct ActiveRideState: Codable, Equatable, Sendable {
     public var freeRide: FreeRide.Settings?
     /// Issue #468: the form hints the ride showed and the rider's answers; nil before the first.
     public var formAdvice: RideFormAdvisor.Memory?
+    /// Issue #852: what the heart-rate brake did on this ride; nil before its first step.
+    public var heartRateBrake: HeartRateBrake.Memory?
 
     public init(
         dayId: UUID, skips: [TimeInterval] = [], lastSeenRunning: Date? = nil,
         modeOverride: RideErgPlan.Override? = nil, freeRide: FreeRide.Settings? = nil,
-        formAdvice: RideFormAdvisor.Memory? = nil
+        formAdvice: RideFormAdvisor.Memory? = nil, heartRateBrake: HeartRateBrake.Memory? = nil
     ) {
         self.dayId = dayId
         self.skips = skips
@@ -133,6 +135,14 @@ nonisolated public struct ActiveRideState: Codable, Equatable, Sendable {
         self.modeOverride = modeOverride
         self.freeRide = freeRide
         self.formAdvice = formAdvice
+        self.heartRateBrake = heartRateBrake
+    }
+
+    /// Issue #852: the heart-rate brake's memory `raw` holds for `dayID`; empty for another
+    /// ride's state.
+    public static func heartRateBrake(in raw: String, forDayID dayID: UUID) -> HeartRateBrake.Memory {
+        guard let state = decode(raw), state.dayId == dayID else { return HeartRateBrake.Memory() }
+        return state.heartRateBrake ?? HeartRateBrake.Memory()
     }
 
     /// The form hints `raw` holds for `dayID`; empty for another ride's state.

@@ -6,8 +6,9 @@ import Foundation
 /// is compared with the one before it; a period still running only with the same stretch of it.
 nonisolated public enum TrainingTime {
 
-    /// The ride's intensity groups: easy Z1–2, middle Z3–4, hard Z5 and above, and the time
-    /// without power or heart rate to sort.
+    /// The ride's intensity groups: easy, middle and hard (below 75 %, from 75 % and from 105 % of
+    /// the FTP; without power below 84 %, from 84 % and from 100 % of the LTHR, issue #849), and the
+    /// time without power or heart rate to sort.
     public enum Intensity: Int, CaseIterable, Sendable {
         case easy, middle, hard, noData
     }
@@ -249,9 +250,10 @@ nonisolated public enum TrainingTime {
     // MARK: - Intensity
 
     /// A ride's `seconds` split by intensity: from its power in `powerZones` when it has power,
-    /// else from its heart rate in `heartRateZones`, else all without data. Zones 1–2 are easy,
-    /// 3–4 middle, 5 and above hard. Seconds with a value are counted and scaled to `seconds`
-    /// (the counted moving time).
+    /// else from its heart rate in `heartRateZones`, else all without data. Both are the three
+    /// intensity bands (`TrainingZones.powerIntensityZones` / `heartRateIntensityZones`, issue
+    /// #849): the first is easy, the second middle, the third hard. Seconds with a value are
+    /// counted and scaled to `seconds` (the counted moving time).
     public static func intensity(
         seconds: Double, power: [Int?], heartRate: [Int?],
         powerZones: [TrainingZones.Zone], heartRateZones: [TrainingZones.Zone]
@@ -292,7 +294,7 @@ nonisolated public enum TrainingTime {
             return result
         }
         for (index, value) in zoneSeconds.enumerated() {
-            let group: Intensity = index < 2 ? .easy : index < 4 ? .middle : .hard
+            let group: Intensity = index == 0 ? .easy : index == 1 ? .middle : .hard
             result[group.rawValue] += seconds * Double(value) / counted
         }
         return result

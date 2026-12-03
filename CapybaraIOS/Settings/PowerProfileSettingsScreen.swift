@@ -57,6 +57,18 @@ struct PowerProfileSettingsScreen: View {
                 Text("Saved values apply from the test date. Rides before it keep the values of their time.")
             }
 
+            if let table = TrainingZones.heartRateZoneTable(profile: heartRateProfile) {
+                Section {
+                    ForEach(table.rows, id: \.zone.number) { row in
+                        heartRateZoneRow(row, table: table)
+                    }
+                } header: {
+                    Text("Heart-rate zones")
+                } footer: {
+                    Text(RideZoneStyle.heartRateBasisText(table))
+                }
+            }
+
             if let estimate {
                 PowerProfileEstimateSection(
                     standing: estimate, typedThreshold: typedValues.thresholdWatts,
@@ -139,6 +151,42 @@ struct PowerProfileSettingsScreen: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Issue #847: one heart-rate zone with its colour, name, share of the value it comes from
+    /// and its bpm, e.g. "Z2 · Endurance · from 69 % LTHR · 113–136 bpm".
+    private func heartRateZoneRow(
+        _ row: HeartRateZoneRow, table: TrainingZones.HeartRateZoneTable
+    ) -> some View {
+        let reference = table.basis == .threshold ? "LTHR" : "HRmax"
+        let share: String
+        let bpm: String
+        if row.zone.number == 1, let upper = row.upperPercent, let last = row.lastBPM {
+            share = String(localized: "below \(upper) % \(reference)")
+            bpm = String(localized: "up to \(last) bpm")
+        } else if let last = row.lastBPM {
+            share = String(localized: "from \(row.lowerPercent) % \(reference)")
+            bpm = String(localized: "\(row.firstBPM)–\(last) bpm")
+        } else {
+            share = String(localized: "from \(row.lowerPercent) % \(reference)")
+            bpm = String(localized: "from \(row.firstBPM) bpm")
+        }
+        return HStack(spacing: CapyTheme.space12) {
+            Circle()
+                .fill(RideZoneStyle.color(row.zone.number))
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: RideZoneStyle.chipText(row.zone))
+                Text(verbatim: share)
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: CapyTheme.space8)
+            Text(verbatim: bpm)
+                .font(.capyNum)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func numberField(text: Binding<String>) -> some View {
         TextField(String(localized: "–"), text: text)
             .keyboardType(.numberPad)
@@ -167,6 +215,12 @@ struct PowerProfileSettingsScreen: View {
         typed.maxHeartRate = Int(maxHeartRateText.trimmingCharacters(in: .whitespaces))
         typed.thresholdHeartRate = Int(thresholdHeartRateText.trimmingCharacters(in: .whitespaces))
         return typed
+    }
+
+    /// Issue #847: the heart rates as typed, valid ones only, for the zone list; it follows the
+    /// fields before Save.
+    private var heartRateProfile: PowerProfile {
+        TrainingZones.typedHeartRates(maximum: maxHeartRateText, threshold: thresholdHeartRateText)
     }
 
     /// A typical interval shown in "How it works".

@@ -271,8 +271,9 @@ rate held for 5 s from 730 days before the day to the end of its calendar year, 
 `rulesVersion` 9 from 1826 days and with the same discount as the LTHR, from 150, up to
 `rulesVersion` 4 only of the calendar year; in detail in `calculation-rules.md` › "Power profile of a
 day"); without enough rides, the oldest known value. The LTHR counts only if the current
-profile has one; then the heart-rate zones come from it (Friel: Z1 < 81 %, Z2 81–89 %, Z3 90–93 %,
-Z4 94–99 %, Z5 ≥ 100 %), otherwise from max HR (60/70/80/90 %).
+profile has one; then the heart-rate zones come from it (Coggan, since #849: Z1 < 69 %, Z2 69–83 %,
+Z3 84–94 %, Z4 95–105 %, Z5 ≥ 106 %; before that Friel with 81/90/94/100 %), otherwise from max HR
+(60/70/80/90 %).
 
 ## Imported activities (`activities`, since #592)
 

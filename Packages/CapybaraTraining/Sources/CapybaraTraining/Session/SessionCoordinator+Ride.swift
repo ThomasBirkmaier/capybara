@@ -180,7 +180,10 @@ public extension SessionCoordinator {
                 pauses: RideResult.Pause.ridden(stored?.pauses ?? [], endedAt: endedAt, now: now)
             )
             : .logged(previous: day.rideResult)
-        let result = RideDayActions.result(planned: day.effectiveRideSegments, origin: origin, entry: entry, now: now)
+        let result = RideDayActions.result(
+            planned: day.effectiveRideSegments, origin: origin, entry: entry, now: now,
+            brakeSteps: day.rideFormChanges.filter(\.isBrakeStep)
+        )
         guard RideDayActions.finish(day, result: result, recording: isLive ? recording : nil, context: context) else {
             return false
         }
