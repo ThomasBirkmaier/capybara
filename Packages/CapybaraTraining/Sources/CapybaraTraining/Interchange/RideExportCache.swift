@@ -13,9 +13,9 @@ import Foundation
 /// deleted day stays until the app ends; it is a few kilobytes.
 @MainActor enum RideExportCache {
     /// Everything the exported result is worked out from, as the day stores it. Nothing else goes
-    /// in: the decoupling is measured without the athlete's profile, and a template day's targets
-    /// were written into its segments when the ride started. Whatever `exportedResult(of:)` reads
-    /// from the day in future belongs here too.
+    /// in: the decoupling and the work figures (#856) are measured without the athlete's profile,
+    /// and a template day's targets were written into its segments when the ride started.
+    /// Whatever `exportedResult(of:)` reads from the day in future belongs here too.
     private struct Inputs: Equatable {
         var result: Data?
         var samples: Data?

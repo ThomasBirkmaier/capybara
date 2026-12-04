@@ -476,9 +476,9 @@ struct InterchangePlanValidatorTests {
         var plan = try Self.fixture()
         plan.newExercises?[0].oneRepMaxBaseExerciseId = nil
         plan.newExercises?[0].oneRepMaxBaseNewExerciseKey = "ssb-squat"
-        plan.newExercises?.append(
-            InterchangePlan.NewExercise(key: "ssb-squat", name: "Safety Bar Squat", kind: .mainLift)
-        )
+        var base = InterchangePlan.NewExercise(key: "ssb-squat", name: "Safety Bar Squat", kind: .mainLift)
+        base.muscleShares = ["quads": 0.4, "glutes": 0.3, "lower_back_erectors": 0.2, "core": 0.1]
+        plan.newExercises?.append(base)
         // Planned via the variation, the new base lift has no 1RM anywhere → rejected …
         #expect(Self.errorCodes(plan) == [.missingOneRepMax])
         // … until the plan gives it a start 1RM.

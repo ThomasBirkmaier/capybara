@@ -94,21 +94,35 @@ extension InterchangePlan {
         /// … or a main lift among `newExercises`.
         public var oneRepMaxBaseNewExerciseKey: String?
         public var oneRepMaxFactor: Double?
+        /// Issue #862: the systemic load per hard set, 0.05 … 1.0, lifting kinds only; absent = the
+        /// kind's default (main lift 0.9, variation its base's or 0.85, accessory 0.2).
+        public var systemicLoad: Double?
     }
 
     /// Issue #603: a new `oneRMFactor` for an existing variation of the library — the way the
-    /// variations personalize over time. Shared by block and week plans.
+    /// variations personalize over time. Issue #862: also a new systemic load or new muscle shares
+    /// for an existing lifting exercise. An entry carries at least one of the three. Shared by
+    /// block and week plans and revisions.
     nonisolated public struct ExerciseAdjustment: Codable, Equatable, Sendable {
-        /// An existing variation with a base main lift.
+        /// An existing exercise; a variation with a base main lift for a factor.
         public var exerciseId: UUID
         /// The new factor, within the exercise editor's range 0.3 … 1.5.
-        public var oneRepMaxFactor: Double
-        /// Why the factor changes (e.g. the logged sets it rests on); shown in the preview.
+        public var oneRepMaxFactor: Double?
+        /// Issue #862: the new systemic load per hard set, 0.05 … 1.0.
+        public var systemicLoad: Double?
+        /// Issue #862: the new muscle shares (slug → share, summing to 1).
+        public var muscleShares: [String: Double]?
+        /// Why the values change (e.g. the logged sets it rests on); shown in the preview.
         public var reason: String
 
-        public init(exerciseId: UUID, oneRepMaxFactor: Double, reason: String) {
+        public init(
+            exerciseId: UUID, oneRepMaxFactor: Double? = nil, systemicLoad: Double? = nil,
+            muscleShares: [String: Double]? = nil, reason: String
+        ) {
             self.exerciseId = exerciseId
             self.oneRepMaxFactor = oneRepMaxFactor
+            self.systemicLoad = systemicLoad
+            self.muscleShares = muscleShares
             self.reason = reason
         }
     }
@@ -155,7 +169,7 @@ extension InterchangePlan {
         }
 
         /// A ride day — it runs on its own track: no weekday slot, may share a date with a strength day.
-        var isRide: Bool { effectiveSessionType == InterchangeExport.Day.cyclingSessionType }
+        public var isRide: Bool { effectiveSessionType == InterchangeExport.Day.cyclingSessionType }
     }
 
     /// One exercise of a day. Exactly one of `exerciseId` / `newExerciseKey` is set.

@@ -133,6 +133,37 @@ class RideFigures(unittest.TestCase):
         self.assertEqual(rides.held_maximum(pulse, 5), 160)
         self.assertIsNone(rides.held_maximum([150] * 4, 5))
 
+    def test_work_values_over_the_ridden_intervals(self):
+        # Written in watts at -4 %: 250 W → 240 W, the brake takes 10 W off the first interval,
+        # a form change of +5 % from the second on; the easy parts stay below 90 %.
+        cycling = {"segments": [{"power": [100, 120]}, {"power": [240, 260]}, {"power": [100, 120]},
+                                {"power": [240, 260]}, {"power": [100, 120]}]}
+        result = {"scaling": {"overallPercent": -4},
+                  "formChanges": [{"segmentIndex": 3, "atSecond": 360, "percent": 5},
+                                  {"segmentIndex": 1, "atSecond": 200, "percent": 0, "watts": -10}]}
+        midpoints = rides.ridden_power_midpoints(cycling, result)
+        self.assertEqual(midpoints[1], 230)
+        self.assertEqual(midpoints[3], 252.5)
+        intervals = rides.interval_indices(midpoints)
+        self.assertEqual(intervals, {1, 3})
+        # From a template the form is in the segments already.
+        self.assertEqual(rides.ridden_power_midpoints({**cycling, "templateId": "t"}, {"scaling": {"overallPercent": 5}})[1],
+                         250)
+        segments = [{"index": index, "actualSeconds": seconds} for index, seconds in enumerate([120, 120, 60, 120, 120])]
+        working = [120 <= second < 240 or 300 <= second < 420 for second in range(540)]
+        power = [250 if busy else 110 for busy in working]
+        pulse = [(150 if second < 300 else 155) if busy else (120 if second < 420 else 125)
+                 for second, busy in enumerate(working)]
+        cadence = [90 if busy else 85 for busy in working]
+        work = rides.work_values(power, pulse, cadence, segments, intervals)
+        self.assertEqual(work["power"], 250)
+        self.assertEqual(work["heartRate"], 152.5)
+        self.assertEqual(work["cadence"], 90)
+        self.assertAlmostEqual(work["wattsPerBeat"], 60000 / 36600)
+        self.assertEqual(work["heartRateRecovery"], 30)
+        self.assertIsNone(work["cadenceFades"])
+        self.assertEqual(rides.interval_indices([200, 200]), set())
+
     def test_decoupling(self):
         power = [200] * 400
         pulse = [140] * 200 + [147] * 200

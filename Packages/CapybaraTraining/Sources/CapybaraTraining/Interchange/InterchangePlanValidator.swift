@@ -113,7 +113,7 @@ nonisolated public enum InterchangePlanValidator {
     }
 
     /// The week's cycle name: its own, else "W<n>".
-    static func weekName(_ week: InterchangePlan.Week, index: Int) -> String {
+    public static func weekName(_ week: InterchangePlan.Week, index: Int) -> String {
         let trimmed = week.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "W\(index + 1)" : trimmed
     }

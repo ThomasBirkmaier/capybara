@@ -61,12 +61,25 @@ extension ExchangeQueries {
     /// rows as arrays) with block and week names instead of ids, and how many weeks lie before the
     /// range.
     public func weeklySeries(
-        exercise: ExchangeData.Exercise?, in range: ClosedRange<Date>, includeRides: Bool
+        exercise: ExchangeData.Exercise?, in range: ClosedRange<Date>, includeRides: Bool, includeMuscles: Bool = true
     ) -> JSONValue {
+        // Issue #862: hard sets per muscle and systemic load per week, done and planned; worked out
+        // from the blocks, so they don't need the file's weekly series.
+        let muscles = includeMuscles && exercise == nil ? muscleWeeks(in: range) : nil
+        let muscleRows = muscles.map { muscleTable($0.weeks) } ?? []
+        let muscleMembers: [String: JSONValue] = [
+            "muscleColumns": muscleRows.isEmpty ? .null : .array(Self.muscleWeekColumns.map(JSONValue.string)),
+            "muscles": muscleRows.isEmpty ? .null : .array(muscleRows),
+            "earlierMuscleWeeks": (muscles?.earlier ?? 0) > 0 ? .integer(muscles?.earlier) : .null,
+            "muscleNote": muscleRows.isEmpty || hasSystemicLoad ? .null
+                : "This export has no systemic load yet; update Capybara and tap \"Export now\"."
+        ]
         guard let series = data.weeklySeries else {
-            return .object([
-                "note": "The context file has no weekly series yet. Update Capybara and tap \"Export now\"."
-            ])
+            return .compact(muscleMembers.merging([
+                "note": "The context file has no weekly series yet. Update Capybara and tap \"Export now\".",
+                "more": (muscles?.earlier ?? 0) > 0
+                    ? "Older weeks are left out; pass an earlier \"from\" for them." : .null
+            ]) { _, new in new })
         }
         var lifts: [String: JSONValue] = [:]
         var earlier = 0
@@ -84,7 +97,8 @@ extension ExchangeQueries {
         let rides = includeRides && exercise == nil
             ? weekTable(series.rides, columns: series.columns.rides, in: range) : nil
         earlier += rides?.earlier ?? 0
-        return .compact([
+        let anyEarlier = earlier > 0 || (muscles?.earlier ?? 0) > 0
+        return .compact(muscleMembers.merging([
             "rulesVersion": .integer(series.rulesVersion),
             "from": dayLabel(range.lowerBound),
             "to": dayLabel(range.upperBound),
@@ -94,10 +108,10 @@ extension ExchangeQueries {
                 ? .array(Self.weekColumns(series.columns.rides).map(JSONValue.string)) : .null,
             "rides": rides?.rows.isEmpty == false ? .array(rides?.rows ?? []) : .null,
             "earlierWeekRows": earlier > 0 ? .integer(earlier) : .null,
-            "more": earlier > 0 ? "Older weeks are left out; pass an earlier \"from\" for them." : .null,
+            "more": anyEarlier ? "Older weeks are left out; pass an earlier \"from\" for them." : .null,
             "source": source,
             "note": .text(note)
-        ])
+        ]) { _, new in new })
     }
 
     /// The columns of a week table: `weekStart`, the block and week names, then the file's other

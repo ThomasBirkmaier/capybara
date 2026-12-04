@@ -105,6 +105,63 @@ struct TrainingTimeTests {
         #expect(!first.canGoBack)
     }
 
+    // MARK: - Axis
+
+    @Test("each view keeps one hour scale on every page: the largest month, week or day of all time")
+    func sr_d169a2f1_ak_t503_sameScaleWhilePaging() {
+        // 2025: a big June (strength 1 h + rides 6 h + 5 h + 9 h = 21 h); its 9 h ride is the
+        // longest day, its week of 15–21 June (6 h + 9 h) the largest week.
+        // 2026: small months, and a ride planned after now that must not count.
+        let entries = [
+            strength(day(2025, 6, 2)), ride(day(2025, 6, 3), minutes: 300),
+            ride(day(2025, 6, 16), minutes: 360), ride(day(2025, 6, 20), minutes: 540),
+            strength(day(2026, 3, 4)), ride(day(2026, 3, 5), minutes: 90),
+            ride(day(2026, 12, 20), minutes: 1_200)
+        ]
+        let now = day(2026, 11, 25)
+        func axis(_ scale: TrainingTime.Scale, _ anchor: Date) -> Double {
+            TrainingTime.summary(entries: entries, scale: scale, anchor: anchor, now: now, calendar: calendar).axisHours
+        }
+        // Year: 21 h rounds up to 25 h, in 2026 as in 2025, and last year's June mark fits.
+        #expect(axis(.year, day(2026, 6, 1)) == 25)
+        #expect(axis(.year, day(2025, 6, 1)) == 25)
+        let lastJune = TrainingTime.summary(
+            entries: entries, scale: .year, anchor: day(2026, 6, 1), now: now, calendar: calendar
+        ).lastYear?[5] ?? 0
+        #expect(lastJune / 3_600 <= axis(.year, day(2026, 6, 1)))
+        // Month: the largest week (15 h) rounds up to 15 h, across the new year too.
+        #expect(axis(.month, day(2026, 1, 15)) == 15)
+        #expect(axis(.month, day(2025, 12, 15)) == 15)
+        #expect(axis(.month, day(2025, 6, 15)) == 15)
+        // Week: the longest day (9 h) rounds up to 10 h.
+        #expect(axis(.week, day(2026, 3, 4)) == 10)
+        #expect(axis(.week, day(2025, 6, 20)) == 10)
+        // Every bar fits under its scale.
+        for scale in TrainingTime.Scale.allCases {
+            for anchor in [day(2025, 6, 18), day(2026, 3, 4)] {
+                let summary = TrainingTime.summary(
+                    entries: entries, scale: scale, anchor: anchor, now: now, calendar: calendar
+                )
+                #expect(summary.buckets.allSatisfy { $0.totals.totalSeconds / 3_600 <= summary.axisHours })
+            }
+        }
+    }
+
+    @Test("the hour scale is a round number and at least one hour")
+    func sr_d169a2f1_ak_t503_roundNumbers() {
+        #expect(TrainingTime.roundedHours(0) == 1)
+        #expect(TrainingTime.roundedHours(20 * 60) == 1)
+        #expect(TrainingTime.roundedHours(3_600) == 1)
+        #expect(TrainingTime.roundedHours(3_601) == 1.5)
+        #expect(TrainingTime.roundedHours(2.2 * 3_600) == 2.5)
+        #expect(TrainingTime.roundedHours(7 * 3_600) == 8)
+        #expect(TrainingTime.roundedHours(10 * 3_600) == 10)
+        #expect(TrainingTime.roundedHours(31 * 3_600) == 40)
+        #expect(TrainingTime.roundedHours(130 * 3_600) == 150)
+        // No training at all still gives an axis.
+        #expect(TrainingTime.axisHours(entries: [], scale: .year, calendar: calendar) == 1)
+    }
+
     // MARK: - Intensity
 
     @Test("a ride splits by power into easy, middle and hard, scaled to its time")

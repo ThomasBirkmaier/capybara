@@ -122,10 +122,34 @@ private struct LoadWeekBars: View {
         }
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
+        .chartReadout(Date.self) { date in readout(at: date) }
         .statsChartMotion()
         .accessibilityElement()
         .accessibilityLabel(Text("Load per week"))
         .accessibilityValue(Text(verbatim: weeks.suffix(4).map { LoadText.whole($0.total) }.joined(separator: ", ")))
+    }
+}
+
+extension LoadWeekBars {
+    /// The week under the finger (issue #865): its strength and ride load, the rule in the
+    /// middle of its bar.
+    func readout(at date: Date) -> ChartReadoutContent<Date>? {
+        let halfWeek = 3.5 * 86_400
+        let middles = weeks.map { $0.start.timeIntervalSinceReferenceDate + halfWeek }
+        guard let index = ChartReadout.nearestIndex(to: date.timeIntervalSinceReferenceDate, in: middles) else {
+            return nil
+        }
+        let week = weeks[index]
+        return ChartReadoutContent(
+            x: week.start.addingTimeInterval(halfWeek),
+            title: String(localized: "Week of \(ReadoutText.day(week.start))"),
+            rows: [
+                ChartReadoutRow(
+                    String(localized: "Strength"), LoadText.whole(week.strength), color: LoadText.strengthColor
+                ),
+                ChartReadoutRow(String(localized: "Ride"), LoadText.whole(week.ride), color: LoadText.rideColor)
+            ]
+        )
     }
 }
 
@@ -397,6 +421,22 @@ private struct LoadCurveChart: View {
         .chartYScale(domain: valueDomain)
         .chartYAxis { StatsChartStyle.quietAxis }
         .chartLegend(.hidden)
+        .chartReadout(Date.self) { date in
+            DayChartReadout.content(at: date, [
+                DayChartReadout.Series(
+                    label: String(localized: "Fitness"), color: LoadText.fitnessColor,
+                    kind: .daily(days.map { (date: $0.date, value: $0.fitness) }), format: LoadText.whole
+                ),
+                DayChartReadout.Series(
+                    label: String(localized: "Fatigue"), color: LoadText.fatigueColor,
+                    kind: .daily(days.map { (date: $0.date, value: $0.fatigue) }), format: LoadText.whole
+                ),
+                DayChartReadout.Series(
+                    label: String(localized: "Form"), color: LoadText.formColor,
+                    kind: .daily(days.map { (date: $0.date, value: $0.form) }), format: LoadText.signed
+                )
+            ])
+        }
         .statsChartMotion()
         .accessibilityElement()
         .accessibilityLabel(Text("Fitness, fatigue and form"))

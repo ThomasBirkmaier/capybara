@@ -16,7 +16,9 @@ extension ExchangeData {
                 target: SetTarget(rawValue: exercise.targetRaw) ?? .default(for: kind),
                 load: SetLoad(rawValue: exercise.loadRaw) ?? .default(for: kind),
                 oneRepMaxBaseExerciseId: exercise.baseExerciseId,
-                oneRepMaxFactor: exercise.oneRepMaxFactor
+                oneRepMaxFactor: exercise.oneRepMaxFactor,
+                muscleShares: exercise.muscleShares,
+                systemicLoad: exercise.systemicLoad
             )
         }
         let builtIn = Set(RideLibrary.templates.map(\.id))
@@ -86,7 +88,13 @@ extension ExchangeData {
                     weeks: block.cycles.map { cycle in
                         InterchangeWeekPlanState.Week(
                             id: cycle.id, name: cycle.name, days: cycle.days.map(dayState),
-                            rideScalePercent: cycle.rideScalePercent
+                            rideScalePercent: cycle.rideScalePercent,
+                            // Issue #855: which weeks a revision may remove, as the app decides it.
+                            isProtected: InterchangeWeekPlanState.Week.isProtected(
+                                isRoot: cycle.isRoot, isGenerated: cycle.generatedFromCycleId != nil,
+                                authoredRootFlags: block.cycles.filter { $0.generatedFromCycleId == nil }.map(\.isRoot)
+                            ),
+                            generatedFromWeekId: cycle.generatedFromCycleId
                         )
                     },
                     // Issue #762: what a revision of the block checks its main lifts and weeks against.

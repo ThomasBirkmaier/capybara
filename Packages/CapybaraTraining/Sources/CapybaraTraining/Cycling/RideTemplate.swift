@@ -58,17 +58,28 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
     public var category: Category
     public var segments: [Segment]
     public var note: String?
+    /// Issue #856: the id of the template this one is a variant of (a built-in one, an own one
+    /// or one from the same plan); nil for a template of its own. A variant shares the history of
+    /// its base's lineage as long as its segments keep the same durations (`RideHistory`). Once
+    /// set on an own template it never changes, so the lineage stays stable.
+    public var basedOn: String?
 
-    public init(id: String, name: String, category: Category, segments: [Segment], note: String? = nil) {
+    public init(
+        id: String, name: String, category: Category, segments: [Segment], note: String? = nil,
+        basedOn: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.category = category
         self.segments = segments
         self.note = note
+        self.basedOn = basedOn
     }
 
+    // A field added here also goes into `init(from:)`, or saving any template drops it from the
+    // stored library (the synthesized encoder writes it, this decoder would not read it back).
     private enum CodingKeys: String, CodingKey {
-        case id, name, category, segments, note
+        case id, name, category, segments, note, basedOn
     }
 
     /// Tolerant decoding: a missing or unknown `category` (a newer app's, or one Claude made up)
@@ -81,7 +92,14 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
         category = categoryRaw.flatMap(Category.init(rawValue:)) ?? .custom
         segments = try container.decodeIfPresent([Segment].self, forKey: .segments) ?? []
         note = try container.decodeIfPresent(String.self, forKey: .note)
+        let base = try container.decodeIfPresent(String.self, forKey: .basedOn)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        basedOn = base?.isEmpty == false ? base : nil
     }
+
+    /// Issue #856: the durations of the segments in order, what makes two versions of a template
+    /// the same unit (`RideHistory`).
+    public var segmentSeconds: [Int] { segments.map(\.seconds) }
 
     public var totalSeconds: Int { segments.reduce(0) { $0 + max(0, $1.seconds) } }
 

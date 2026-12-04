@@ -35,6 +35,9 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case unknownRideTemplate
         case invalidRideTemplate
         case coachedAthleteRide
+        // A ride template's lineage (issue #856)
+        case invalidRideTemplateBase
+        case rideTemplateBaseChanged
         // Exercise references
         case ambiguousReference
         case unknownExercise
@@ -49,6 +52,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case invalidVariationBase
         case invalidVariationFactor
         case baseOnNonVariation
+        /// Issue #862: a systemic load outside 0.05 … 1.0, or on a movement kind.
+        case invalidSystemicLoad
         // Start 1RMs
         case invalidStartOneRepMax
         case duplicateStartOneRepMax
@@ -87,6 +92,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case adjustmentNotVariation
         case duplicateAdjustment
         case adjustmentReasonMissing
+        /// Issue #862: an entry that names no factor, systemic load or muscle shares.
+        case adjustmentEmpty
         // Training logs of hand-filled sheets (issue #589)
         case logSheetCodeMismatch
         case logRideDay
@@ -114,6 +121,7 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case revisionKindChange
         case revisionNewDayIncomplete
         case revisionOverlapsBlock
+        case revisionWeekNotRemovable
         // Issue #579: whose plan it is
         case athleteMissing
         case wrongAthlete
@@ -130,6 +138,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case logUncertainValues
         case logDateOutsideWeek
         case rideTemplateReplaced
+        case rideTemplateBaseAdded
+        case rideTemplateNewVersion
         case rideScaleClamped
         case blockAlreadyImported
         case blockOverlaps
@@ -140,10 +150,14 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case revisionChangesNothing
         case revisionExtendsBlock
         case revisionEndsBlock
+        case revisionShortensBlock
         // Block plans against the focus (issue #658)
         case focusLimitedPlannedHeavy
         case focusLiftMissing
         case focusWeeklyGoalShort
+        // Issue #862: a new exercise that may already exist, or one without muscle shares
+        case similarExercise
+        case missingMuscleShares
     }
 
     public var severity: Severity

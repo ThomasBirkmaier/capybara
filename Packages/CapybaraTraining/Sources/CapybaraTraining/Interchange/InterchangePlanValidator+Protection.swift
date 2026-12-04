@@ -43,9 +43,14 @@ extension InterchangePlanValidator.Run {
             let affected = days == 0
                 ? "No planned day uses it yet."
                 : "\(days) planned day\(days == 1 ? "" : "s") in your blocks will ride the new version."
+            // Issue #856: other segment durations start a new version of the unit.
+            let structure = own.segmentSeconds == template.segmentSeconds
+                ? ""
+                : " Its segments change in number or length, so earlier rides stay a version of their own "
+                    + "and aren't compared with the new ones."
             warning(
                 .rideTemplateReplaced, InterchangePlanPath.join("rideTemplates", id),
-                "Replaces the athlete's own template \"\(own.name)\". \(affected)"
+                "Replaces the athlete's own template \"\(own.name)\". \(affected)\(structure)"
             )
         }
         return replacements

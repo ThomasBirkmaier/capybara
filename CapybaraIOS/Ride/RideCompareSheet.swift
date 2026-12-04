@@ -9,6 +9,7 @@ import CapybaraTraining
 /// corridor, both averages in the intervals with the change, and one sentence. Issue #486: what
 /// both rides were ridden with, side by side, differences highlighted. Issue #627: either ride
 /// may be imported; then both lie on one axis second by second, measured over the whole ride.
+/// Issue #861: two rides on a route lie over each other by distance, so a climb lies on a climb.
 struct RideCompareSheet: View {
     let newerID: UUID
     let olderID: UUID
@@ -31,6 +32,9 @@ struct RideCompareSheet: View {
         /// Its segments in recorded seconds; one span over the whole recording for an imported ride.
         let spans: [RideMetrics.Span]
         let planned: [RideSegment]
+        /// An imported ride's distance since the start per second, decimeters; empty without
+        /// positions (indoors), where the ride is laid over by time.
+        var distance: [Int?] = []
     }
 
     struct Model {
@@ -40,8 +44,11 @@ struct RideCompareSheet: View {
         /// The newer ride's segments, the common axis.
         let axis: [RideMetrics.Span]
         let planned: [RideSegment]
-        /// 10-second means on the axis, per metric: (newer, older).
+        /// 10-second means on the axis, per metric: (newer, older); by distance, one value per
+        /// `RideTrend.distanceStepMeters`, each drawn as ten axis units.
         let series: [TargetCorridor.Metric: ([Int?], [Int?])]
+        /// Whether both rides lie over each other by distance (issue #861).
+        var byDistance = false
     }
 
     var body: some View {
@@ -85,7 +92,8 @@ struct RideCompareSheet: View {
         let samples = RideSamples(activitySeries: series)
         return Ride(
             date: activity.startDate, scaling: nil, note: activity.notes, summary: summary, samples: samples,
-            spans: [.whole(samples.count)], planned: []
+            spans: [.whole(samples.count)], planned: [],
+            distance: series.hasRoute ? series.distance : []
         )
     }
 
@@ -96,6 +104,11 @@ struct RideCompareSheet: View {
         let bySegment = days.contains { $0.id == newerID } && days.contains { $0.id == olderID }
         guard let newer = ride(newerID, profile: profile, wholeRide: !bySegment),
               let older = ride(olderID, profile: profile, wholeRide: !bySegment) else { return }
+        // Two rides outdoors (on one route, issue #861) lie over each other by distance.
+        if !bySegment, newer.distance.contains(where: { $0 != nil }), older.distance.contains(where: { $0 != nil }) {
+            model = distanceModel(newer: newer, older: older)
+            return
+        }
         let axis: [RideMetrics.Span] = bySegment
             ? newer.spans : [.whole(max(newer.samples.count, older.samples.count))]
         let olderSpans = bySegment ? older.spans : axis
@@ -121,6 +134,25 @@ struct RideCompareSheet: View {
         )
     }
 
+    private func distanceModel(newer: Ride, older: Ride) -> Model {
+        func series(_ newerValues: [Int?], _ olderValues: [Int?]) -> ([Int?], [Int?]) {
+            (
+                RideTrend.distanceMeans(newerValues, distance: newer.distance),
+                RideTrend.distanceMeans(olderValues, distance: older.distance)
+            )
+        }
+        let all: [TargetCorridor.Metric: ([Int?], [Int?])] = [
+            .power: series(newer.samples.power, older.samples.power),
+            .heartRate: series(newer.samples.heartRate, older.samples.heartRate),
+            .cadence: series(newer.samples.cadence, older.samples.cadence)
+        ]
+        let steps = all.values.map { max($0.0.count, $0.1.count) }.max() ?? 0
+        return Model(
+            newer: newer, older: older, pair: RideTrend.pair(newer: newer.summary, older: older.summary),
+            axis: [.whole(steps * 10)], planned: [], series: all, byDistance: true
+        )
+    }
+
     private func content(_ model: Model) -> some View {
         VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
             HStack(spacing: CapyTheme.space8) {
@@ -138,6 +170,11 @@ struct RideCompareSheet: View {
             Text(sentence(model))
                 .font(.capyBody)
                 .foregroundStyle(.secondary)
+            if model.byDistance {
+                Text("Both rides are laid over each other by distance.")
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -231,7 +268,9 @@ struct RideCompareSheet: View {
                     axis: model.axis, planned: model.planned,
                     intervals: model.planned.isEmpty
                         ? [] : Set(model.newer.summary.blocks.filter(\.isInterval).map(\.index)),
-                    metric: metric
+                    metric: metric, byDistance: model.byDistance,
+                    newerLabel: model.newer.date.formatted(.dateTime.day().month(.abbreviated)),
+                    olderLabel: model.older.date.formatted(.dateTime.day().month(.abbreviated))
                 )
                 .frame(height: 96)
             }
@@ -274,6 +313,11 @@ struct RideCompareChart: View {
     let planned: [RideSegment]
     let intervals: Set<Int>
     let metric: TargetCorridor.Metric
+    /// Issue #861: each value is a 100-m step (ten axis units) instead of 10 seconds.
+    var byDistance = false
+    /// The rides' dates, naming the lines in the readout (issue #865).
+    var newerLabel = ""
+    var olderLabel = ""
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
@@ -333,11 +377,40 @@ struct RideCompareChart: View {
                 Rectangle().frame(width: proxy.size.width * (reduceMotion ? 1 : progress))
             }
         }
+        .canvasReadout { fraction in readout(at: fraction) }
         .accessibilityHidden(true)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.2)) { progress = 1 }
         }
+    }
+
+    /// Both rides' values at the finger (issue #865): at the ride time, or at the kilometre when
+    /// the rides lie over each other by distance.
+    private func readout(at fraction: Double) -> ChartReadoutContent<Double>? {
+        let count = max(newer.count, older.count)
+        guard let index = ChartReadout.sampleIndex(at: fraction * total, step: 10, count: count) else {
+            return nil
+        }
+        let bounds = scale
+        func row(_ series: [Int?], label: String, opacity: Double) -> ChartReadoutRow? {
+            guard series.indices.contains(index), let value = series[index] else { return nil }
+            let height = 1 - (Double(value) - bounds.low) / (bounds.high - bounds.low)
+            return ChartReadoutRow(
+                label, "\(value) \(metric.unit)", color: metric.tint.opacity(opacity), y: height
+            )
+        }
+        let title = byDistance
+            ? "km " + (Double(index) / 10).formatted(.number.precision(.fractionLength(1)))
+            : RideFormat.clock(index * 10)
+        let named = !newerLabel.isEmpty && newerLabel != olderLabel
+        let rows = [
+            row(newer, label: named ? newerLabel : String(localized: "Newer"), opacity: 1),
+            row(older, label: named ? olderLabel : String(localized: "Older"), opacity: 0.55)
+        ]
+        return ChartReadoutContent(
+            x: min(1, Double(index * 10 + 5) / total), title: title, rows: rows.compactMap { $0 }
+        )
     }
 
     /// The older ride is drawn dashed and faded, the newer one solid.

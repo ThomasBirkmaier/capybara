@@ -115,6 +115,10 @@ LTHR with "valid from") as JSON, exactly the stored bytes. Backups from before #
 values haven't changed since don't have the field; the app then reads the entered profile as the only
 entry from its test date.
 
+`profiles[].customRideTemplatesData` (issue #463) is the athlete's own interval library as JSON, exactly
+the stored bytes, each template in the format of `rideTemplates` in `plan-v1.md`, since #856 with its
+`basedOn`.
+
 `profiles[].focusHistoryData` (issue #658) is the focus history (every adopted version with "adopted
 on", see `plan-v1.md` › "Focus") as JSON, exactly the stored bytes. Backups from before #658 and
 profiles without a focus don't have the field.

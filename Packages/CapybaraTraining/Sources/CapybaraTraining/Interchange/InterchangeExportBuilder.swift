@@ -68,7 +68,7 @@ public enum InterchangeExportBuilder {
                 profile, threshold: threshold, curves: curves,
                 factors: FactorEstimate.variationFactors(ownExercises, curves: curves), now: metadata.exportedAt
             ),
-            exercises: ownExercises.map { exerciseRecord($0) },
+            exercises: ownExercises.map { exerciseRecord($0, library: ownExercises) },
             rideTemplates: RideLibrary.templates + profile.customRideTemplates,
             oneRepMaxHistory: ownSnapshots.map { snapshotRecord($0) },
             blocks: ownBlocks.map { blockRecord($0) },
@@ -175,7 +175,7 @@ public enum InterchangeExportBuilder {
 
     // MARK: - Library
 
-    static func exerciseRecord(_ exercise: Exercise) -> InterchangeExport.ExerciseRecord {
+    static func exerciseRecord(_ exercise: Exercise, library: [Exercise]) -> InterchangeExport.ExerciseRecord {
         InterchangeExport.ExerciseRecord(
             id: exercise.id,
             name: exercise.name,
@@ -187,7 +187,8 @@ public enum InterchangeExportBuilder {
             categoryName: exercise.category?.name,
             oneRepMaxBaseExerciseId: exercise.oneRMBaseExerciseId,
             oneRepMaxFactor: exercise.oneRMFactor,
-            weightStepKg: exercise.weightStepKg
+            weightStepKg: exercise.weightStepKg,
+            systemicLoad: Strain.effectiveFactor(for: exercise, allMetrics: library)
         )
     }
 

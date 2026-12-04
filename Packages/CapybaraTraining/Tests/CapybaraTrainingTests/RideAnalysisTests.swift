@@ -216,15 +216,46 @@ struct RideAnalysisTests {
 
     // MARK: - Same unit
 
-    @Test("Rides group by template, else by name and segment lengths")
-    func sr_f622d742_ak_zbqc_historyKey() {
-        #expect(RideHistory.key(templateId: "threshold-3x8", name: "Anything", segmentSeconds: [1])
-            == "template:threshold-3x8")
-        let first = RideHistory.key(templateId: nil, name: "Tempo ", segmentSeconds: [600, 1_200])
-        #expect(first == RideHistory.key(templateId: nil, name: "tempo", segmentSeconds: [600, 1_200]))
-        #expect(first != RideHistory.key(templateId: nil, name: "Tempo", segmentSeconds: [600, 900]))
-        #expect(RideHistory.key(templateId: nil, name: " ", segmentSeconds: [600]) == nil)
-        #expect(RideHistory.key(templateId: nil, name: "Tempo", segmentSeconds: []) == nil)
+    @Test("Rides group by template lineage and segment durations, else by name and segment lengths")
+    func sr_f622d742_ak_zbqc_historyKey() throws {
+        func key(_ template: String?, _ name: String, _ seconds: [Int], root: String? = nil) -> String? {
+            RideHistory.key(of: RideUnitSource(
+                templateId: template, lineageRoot: root, name: name, segmentSeconds: seconds
+            ))
+        }
+        #expect(key("threshold-3x8", "Anything", [600, 480]) == "template:threshold-3x8|600,480")
+        #expect(key("threshold-3x8", "Other name", [600, 480]) == key("threshold-3x8", "Anything", [600, 480]))
+        #expect(key("custom-variant", "Variant", [600, 480], root: "threshold-3x8") == "template:threshold-3x8|600,480")
+        #expect(key("threshold-3x8", "Anything", []) == nil)
+        let first = key(nil, "Tempo ", [600, 1_200])
+        #expect(first == "plan:tempo|600,1200")
+        #expect(first == key(nil, "tempo", [600, 1_200]))
+        #expect(first != key(nil, "Tempo", [600, 900]))
+        #expect(key(nil, " ", [600]) == nil)
+        #expect(key(nil, "Tempo", []) == nil)
+        #expect(RideHistory.key(of: RideUnitSource(
+            templateId: "threshold-3x8", name: "Free", segmentSeconds: [600], origin: .free
+        )) == nil)
+
+        // Name, category, notes, segment names, cadence, heart rate, power and mode don't count.
+        let base = try #require(RideLibrary.template(id: "threshold-3x8"))
+        var dressed = base
+        dressed.name = "Renamed"
+        dressed.category = .custom
+        dressed.note = "A note"
+        for index in dressed.segments.indices {
+            dressed.segments[index].name = "Part \(index)"
+            dressed.segments[index].cadence = TargetCorridor.Range(90, 100)
+            dressed.segments[index].heartRatePercent = TargetCorridor.Range(80, 90)
+            dressed.segments[index].heartRateReference = .thresholdHeartRate
+            dressed.segments[index].power = RelativePowerTarget(.map, 70, 75)
+            dressed.segments[index].mode = .free
+            dressed.segments[index].note = "Steady"
+        }
+        #expect(RideHistory.key(of: dressed, custom: []) == RideHistory.key(of: base, custom: []))
+        var longer = base
+        longer.segments[1].seconds += 60
+        #expect(RideHistory.key(of: longer, custom: []) != RideHistory.key(of: base, custom: []))
     }
 
     @Test("Earlier rides are the ridden days of the same unit before this one")

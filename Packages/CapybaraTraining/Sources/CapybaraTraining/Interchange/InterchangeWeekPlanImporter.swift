@@ -47,7 +47,9 @@ public enum InterchangeWeekPlanImporter {
                         InterchangeWeekPlanState.Week(
                             id: cycle.id, name: cycle.name,
                             days: cycle.sortedDays.map { dayState($0, withContent: withContent) },
-                            rideScalePercent: cycle.rideScalePercent
+                            rideScalePercent: cycle.rideScalePercent,
+                            isProtected: !BlockPlanner.canDeleteCycle(cycle, in: block),
+                            generatedFromWeekId: cycle.generatedFromCycleId
                         )
                     },
                     pinnedOneRepMaxIDs: Set(block.plannedOneRepMaxes.keys),
@@ -91,9 +93,11 @@ public enum InterchangeWeekPlanImporter {
             guard let day = days[change.dayId] else { throw ImportError.noLongerValid([]) }
             return (day, change)
         }
+        // The values the preview showed (old and new), so a value edited in the app since then
+        // fails the check instead of becoming the new "old" one (issue #862).
         do {
             try InterchangeExerciseAdjustments.apply(
-                fresh.factorChanges,
+                validated.factorChanges,
                 to: Dictionary(exercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             )
         } catch InterchangeExerciseAdjustments.AdjustmentError.changedSincePreview(let name) {
@@ -108,7 +112,7 @@ public enum InterchangeWeekPlanImporter {
         try context.saveChangesOrThrow()
         // Issue #692: the main context holds these days and exercises with their old values.
         container.rereadInMainContext(TrainingDay.self)
-        if !fresh.factorChanges.isEmpty { container.rereadInMainContext(Exercise.self) }
+        if !validated.factorChanges.isEmpty { container.rereadInMainContext(Exercise.self) }
         return block.id
     }
 

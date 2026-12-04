@@ -23,6 +23,13 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
     /// result for the next finish. `result` is absent then, but the day counts as logged, so a
     /// week plan can't move it, in the app and on the MCP server alike.
     public var resultKept: Bool?
+    /// Issue #856, export only (an import ignores it): where a ridden session from the Ride tab
+    /// came from; absent for a planned ride. A free ride is compared with nothing.
+    public var origin: RideOrigin?
+    /// Issue #856, export only (an import ignores it): the short code of the app's comparison key
+    /// of a ridden session (`RideHistory.unitCode(ofKey:)`); two rides with the same code are the
+    /// same unit. Absent for a free ride and a ride whose structure isn't known.
+    public var unitKey: String?
 
     public init(
         name: String, segments: [Segment], templateId: String? = nil, scalePercent: Int? = nil,
@@ -36,7 +43,7 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, segments, result, templateId, scalePercent, resultKept
+        case name, segments, result, templateId, scalePercent, resultKept, origin, unitKey
     }
 
     /// Tolerant decoding: a library day may leave out `segments` and `name`.
@@ -48,6 +55,9 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
         templateId = try container.decodeIfPresent(String.self, forKey: .templateId)
         scalePercent = try container.decodeIfPresent(Int.self, forKey: .scalePercent)
         resultKept = try container.decodeIfPresent(Bool.self, forKey: .resultKept)
+        // Issue #856: an origin this version doesn't know reads as none.
+        origin = try? container.decodeIfPresent(RideOrigin.self, forKey: .origin)
+        unitKey = try container.decodeIfPresent(String.self, forKey: .unitKey)
     }
 
     nonisolated public enum Mode: String, Codable, Equatable, Sendable {
@@ -135,6 +145,40 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
         /// Issue #469: the best mean power over 5 s, 1 min, 5 min and 20 min; absent without a
         /// recorded power.
         public var bests: Bests?
+        /// Issue #856: the ride's figures over its work seconds; absent without a recording.
+        public var work: Work?
+    }
+
+    /// Issue #856, export only: a recorded ride's figures over its work seconds (the intervals,
+    /// segments whose ridden power target reaches 90 % of the hardest one's, else the whole
+    /// ride), as `RideAnalysis.summarize` works them out from the 1 Hz recording. Each is absent
+    /// when the recording lacks what it needs.
+    nonisolated public struct Work: Codable, Equatable, Sendable {
+        /// Mean power in W over the work seconds.
+        public var power: Double?
+        /// Mean heart rate in bpm over the work seconds.
+        public var heartRate: Double?
+        /// Mean cadence in rpm over the work seconds while pedaling.
+        public var cadence: Double?
+        /// Power ÷ heart rate over the work seconds with both (W per beat); absent below 120 s.
+        public var wattsPerBeat: Double?
+        /// The mean heart-rate drop in bpm in the minute after each interval.
+        public var heartRateRecovery: Double?
+        /// Only present (true) when the cadence fell by at least 5 rpm from the first to the last
+        /// third of the work seconds.
+        public var cadenceFades: Bool?
+
+        public init(
+            power: Double? = nil, heartRate: Double? = nil, cadence: Double? = nil, wattsPerBeat: Double? = nil,
+            heartRateRecovery: Double? = nil, cadenceFades: Bool? = nil
+        ) {
+            self.power = power
+            self.heartRate = heartRate
+            self.cadence = cadence
+            self.wattsPerBeat = wattsPerBeat
+            self.heartRateRecovery = heartRateRecovery
+            self.cadenceFades = cadenceFades
+        }
     }
 
     /// A form change during the ride (issue #468): from segment `segmentIndex` on, the power

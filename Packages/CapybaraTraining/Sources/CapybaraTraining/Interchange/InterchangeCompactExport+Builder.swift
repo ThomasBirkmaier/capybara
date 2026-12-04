@@ -149,7 +149,9 @@ nonisolated extension InterchangeCompactExport {
                 .text(exercise.categoryName),
                 .text(exercise.catalogKey),
                 // The exercise's own weight step (issue #510); null = the app's global step.
-                .number(exercise.weightStepKg)
+                .number(exercise.weightStepKg),
+                // Issue #862: the resolved systemic load per hard set; null for movement exercises.
+                .number(exercise.systemicLoad)
             ]
         }
     }

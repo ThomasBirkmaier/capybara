@@ -388,7 +388,8 @@ extension ExchangeQueries {
     // MARK: - Ride templates
 
     /// The interval library of the context file: without `id` a table (id, name, category,
-    /// minutes, segments); with `id` that template in full (relative targets, as the plan uses it).
+    /// minutes, segments, basedOn since #856); with `id` that template in full (relative targets,
+    /// as the plan uses it).
     public func rideTemplates(id: String?, category: String?) throws(ExchangeError) -> JSONValue {
         let templates = data.context.rideTemplates
         if let id, !id.isEmpty {
@@ -412,12 +413,15 @@ extension ExchangeQueries {
                 [
                     .string(template.id), .string(template.name), .string(template.category.rawValue),
                     .integer(template.segments.reduce(0) { $0 + $1.seconds } / 60),
-                    .integer(template.segments.count)
+                    .integer(template.segments.count),
+                    .text(template.basedOn)
                 ]
             }
         return .compact([
             "count": .integer(rows.count),
-            "templates": Self.table(columns: ["id", "name", "category", "minutes", "segments"], rows: rows),
+            "templates": Self.table(
+                columns: ["id", "name", "category", "minutes", "segments", "basedOn"], rows: rows
+            ),
             "hint": "Plan a ride day with cycling { templateId, scalePercent? }; pass id for one template's segments."
         ])
     }

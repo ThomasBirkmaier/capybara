@@ -62,6 +62,18 @@ struct PowerProfileHistoryCharts: View {
                 .chartXAxis { StatsChartStyle.quietAxis }
                 .chartYScale(domain: StatsChartScale.valueDomain(values))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Date.self) { date in
+                    DayChartReadout.content(at: date, [
+                        DayChartReadout.Series(
+                            label: trendLabel, color: CapyTheme.accent, kind: .trend(trend), format: Self.watts
+                        ),
+                        DayChartReadout.Series(
+                            label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
+                            kind: .dots(heartRatePoints.map { (date: $0.date, value: Double($0.aerobicWatts)) }),
+                            format: Self.watts
+                        )
+                    ])
+                }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
                         if !trend.isEmpty {
@@ -113,6 +125,9 @@ struct PowerProfileHistoryCharts: View {
                 .chartXAxis { StatsChartStyle.quietAxis }
                 .chartYScale(domain: StatsChartScale.valueDomain(amounts))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Date.self) {
+                    readout(at: $0, trend: trend, dots: (estimates, fromHeartRate), steps: steps, unit: unit)
+                }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     StatsLegendRow {
                         if !trend.isEmpty { StatsLegendKey(kind: .trend(band: true), label: trendLabel) }
@@ -126,12 +141,17 @@ struct PowerProfileHistoryCharts: View {
                 .accessibilityLabel(Text(accessibility))
                 footnote(value)
             } else {
-                if value == .thresholdHeartRate {
-                    StatsEmptyNote("Enter your LTHR in Settings › Power profile to see it over time.")
-                } else {
-                    StatsEmptyNote("Ride with power, or enter a value, to see it over time.")
-                }
+                emptyNote(value)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func emptyNote(_ value: PowerProfile.Value) -> some View {
+        if value == .thresholdHeartRate {
+            StatsEmptyNote("Enter your LTHR in Settings › Power profile to see it over time.")
+        } else {
+            StatsEmptyNote("Ride with power, or enter a value, to see it over time.")
         }
     }
 
@@ -198,6 +218,40 @@ struct PowerProfileHistoryCharts: View {
         .font(.footnote)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The readout of an FTP, MAP or LTHR chart (issue #865) on the day nearest the finger.
+    private func readout(
+        at date: Date, trend: [[SmoothedTrend.Sample]],
+        dots: (estimates: [PowerProfileTimeline.ChartPoint], fromHeartRate: [PowerProfileTimeline.ChartPoint]),
+        steps: [Step], unit: String
+    ) -> ChartReadoutContent<Date>? {
+        let format: (Double) -> String = { "\(Int($0.rounded())) \(unit)" }
+        return DayChartReadout.content(at: date, [
+            DayChartReadout.Series(label: trendLabel, color: CapyTheme.accent, kind: .trend(trend), format: format),
+            DayChartReadout.Series(
+                label: estimatedLabel, color: StatsChartStyle.dayDot, kind: .dots(Self.readings(dots.estimates)),
+                format: format
+            ),
+            DayChartReadout.Series(
+                label: heartRateLabel, color: StatsChartStyle.otherDot, kind: .dots(Self.readings(dots.fromHeartRate)),
+                format: format
+            ),
+            DayChartReadout.Series(
+                label: enteredLabel, color: StatsChartStyle.referenceColor,
+                kind: .steps(steps.map { (date: $0.date, value: Double($0.amount)) }), format: format
+            )
+        ])
+    }
+
+    /// "245 W" — a power value in the readout.
+    private static func watts(_ value: Double) -> String {
+        "\(Int(value.rounded())) W"
+    }
+
+    /// Chart points as the readout's day values.
+    private static func readings(_ points: [PowerProfileTimeline.ChartPoint]) -> [(date: Date, value: Double)] {
+        points.map { (date: $0.date, value: Double($0.amount)) }
     }
 
     /// The entered values as steps, the last one carried to `upper` so a single entry still

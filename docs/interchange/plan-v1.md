@@ -67,8 +67,9 @@ begun (see below).
 - **Starting 1RMs apply only to this block**: as when it is created by hand, the block freezes the
   1RMs that apply on its start date, and `startOneRepMaxes` overrides them. The 1RM history in
   Settings stays unchanged.
-- **Factor adjustments** (`exerciseAdjustments`, since #603) give the named variations a new 1RM
-  factor. It applies from the import, also for the rest of a running block.
+- **Exercise adjustments** (`exerciseAdjustments`, since #603) give the named variations a new 1RM
+  factor and, since #862, any lifting exercise a new systemic load or new muscle shares. They apply
+  from the import, also for the rest of a running block.
 - Everything is created in **one** save. If anything fails, everything is discarded — no half
   block, no orphaned exercise. Logged data is never touched.
 
@@ -154,22 +155,31 @@ second block:
 | `categoryName` | String? | name of an existing category (`categoryName` from the export, ignoring case); missing or unknown = no category (unknown gives a warning) |
 | `oneRepMaxBaseExerciseId` / `oneRepMaxBaseNewExerciseKey` | String? | `variation` only: exactly one — the base main lift, existing or new |
 | `oneRepMaxFactor` | Number? | `variation` only, required, 0.3–1.5: effective 1RM = base 1RM × factor |
+| `systemicLoad` | Number? | since #862, main lifts, variations and accessories only, 0.05–1.0: systemic load per hard set from the rubric in `calculation-rules.md`; missing = inherited (a variation its base's value, else the kind's default: main lift 0.9, variation 0.85, accessory 0.2) |
 
 ### `exerciseAdjustments[]` (since #603)
 
 This is how variations adapt to the athlete over time: if the athlete keeps managing more or less on
 a variation than base 1RM × factor says, Claude suggests a new factor. The preview shows it as "old →
 new" with the reason; it is adopted with the plan. A block plan and a week plan can carry the
-section, a week plan also **only** it.
+section, a week plan also **only** it, and so can a revision (#762).
+
+Since #862 an entry can also give an exercise a new **systemic load** or new **muscle shares**: the
+values don't adapt on their own, Claude suggests them from the athlete's data (e.g. the first working
+set of the next session regularly feels harder than planned after this exercise) and the athlete
+confirms them in the preview. An entry carries at least one of the three values; the others stay.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `exerciseId` | UUID | an existing exercise with `kind = variation` and a base (`baseExerciseId` in the export) |
-| `oneRepMaxFactor` | Number | new factor, 0.3–1.5: effective 1RM = base 1RM × factor |
+| `exerciseId` | UUID | an existing exercise; for `oneRepMaxFactor` one with `kind = variation` and a base (`baseExerciseId` in the export) |
+| `oneRepMaxFactor` | Number? | new factor, 0.3–1.5: effective 1RM = base 1RM × factor |
+| `systemicLoad` | Number? | since #862: new systemic load per hard set, 0.05–1.0; main lifts, variations and accessories only. On a main lift it also moves its variations that inherit it |
+| `muscleShares` | Object? | since #862: the new muscle shares, replacing the old ones entirely; rules as in `newExercises` (at least one share) |
 | `reason` | String | required: what the suggestion rests on, e.g. "5 sets at RPE 8 in 3 weeks, e1RM 104 kg on average = 0.87 × bench" |
 
-The factor belongs to the exercise and has no history: it applies everywhere from the import, also
-for the remaining days of the running block; logged sets stay as they are. New variations
+The values belong to the exercise and have no history: they apply everywhere from the import, also
+for the remaining days of the running block and for the statistics of past weeks; logged sets stay
+as they are. New variations
 (`newExercises`) get their factor right there, not here. Main lifts have no factor (they have a 1RM
 of their own).
 
@@ -252,6 +262,7 @@ are off limits. Plans for coached athletes have no ride days and no templates.
 | `name` | String | display name, not empty |
 | `category` | String? | `endurance`, `sweetSpot`, `threshold`, `vo2max`, `anaerobic`, `sprint`, `test`, `custom` (missing/unknown = `custom`) |
 | `note` | String? | description |
+| `basedOn` | String? | since #856: id of the template this one is a variant of — a built-in one, an own one or one in this plan's `rideTemplates`; see "Comparing rides" below. Once set on an own template it never changes |
 | `segments[]` | Array | at least one segment |
 | `segments[].name` | String | segment name |
 | `segments[].seconds` | Int | > 0 |
@@ -279,6 +290,26 @@ are off limits. Plans for coached athletes have no ride days and no templates.
 
 If the profile lacks a segment's reference value (e.g. no MAP entered), the app rides that segment
 free without a power target and says so before the start.
+
+**Comparing rides (since #856).** The app compares a ride with the earlier rides of the same
+workout (history, comparison with the last ride, block review, progress). Two rides of library
+templates are the same workout when their templates share a **lineage** and their segments have the
+same **count, order and duration** (seconds). The lineage is `basedOn` followed to its first
+template; a template without `basedOn` starts its own. A base that no longer exists still names the
+lineage. Nothing else counts: name, category, notes, segment names, cadence and heart-rate targets
+and their reference, power percentages and their reference, and `erg` or `free` may all change
+without setting rides apart. Changing a duration, adding or removing a segment or reordering
+segments starts a **new version**: the app shows its rides apart from the older ones and never
+compares the two. Rides written in watts (without `templateId`) are the same workout when their
+names (ignoring case and surrounding spaces) and segment durations match.
+
+So to vary a template — say, add a cadence target to a built-in interval session — add an own
+template with `basedOn` set to the original's id and the same segment durations; its rides then
+continue the original's history. Replacing an own template under its id with the same durations
+keeps its history as well. Change a duration only to start a new version on purpose. Example:
+`{ "id" : "custom-threshold-3x8-cadence", "name" : "Threshold 3 × 8, high cadence", "basedOn" :
+"threshold-3x8", "segments" : [ … ] }` with the seven segments of `threshold-3x8` at the same
+seconds and a cadence target on the three work segments.
 
 ### `sets[]` (one set)
 
@@ -328,14 +359,21 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
 - ride days or `rideTemplates` in a coached athlete's plan (strength only)
 - new ride template: id empty, duplicated or a built-in id, name empty, no segments, a segment with
   `seconds` ≤ 0, a percentage outside 1–400, `erg` without `power`
+- `basedOn` of a new ride template (#856): an id that is neither a built-in nor an own template nor
+  one of this plan's, the template's own id, or a chain of `basedOn` that comes back to it or runs
+  longer than 8 templates (`invalidRideTemplateBase`); a `basedOn` that differs from the one an own
+  template of the same id already has, also a missing one (`rideTemplateBaseChanged`)
 - reference: not exactly one of `exerciseId`/`newExerciseKey`; unknown id; unknown key
 - new exercise: key empty/duplicated, name empty, **name already exists** (the message names the
   existing exercise's id — reference that one instead), time + weight (`time` with `loaded` or
   `bodyweightPlus`, which the exercise editor blocks too), invalid muscle shares, a variation
   without a valid base main lift or without a factor of 0.3–1.5, base/factor on a non-variation
 - starting 1RM: on a non-main lift, ≤ 0, duplicated
-- factor adjustment (#603): unknown id, not a variation with a base, factor outside 0.3–1.5,
-  `reason` empty, the same exercise twice (path `exerciseAdjustments[0] › Pin Bench`)
+- new exercise (#862): `systemicLoad` outside 0.05–1.0 or on a movement kind (`invalidSystemicLoad`)
+- exercise adjustment (#603, #862): unknown id, none of the three values (`adjustmentEmpty`), a factor
+  on an exercise that is not a variation with a base, factor outside 0.3–1.5, systemic load outside
+  0.05–1.0 or on a movement kind, empty or invalid muscle shares, `reason` empty, the same exercise
+  twice (path `exerciseAdjustments[0] › Pin Bench`)
 - a planned main lift (or the main-lift base of a planned variation) has **no 1RM at all** —
   neither a starting 1RM nor a value in Settings: "no weights can be suggested". This always applies
   to a new main lift without a starting 1RM
@@ -351,9 +389,24 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
   Settings — the block then freezes the 1RM from Settings that applies at its start
 - a strength day without exercises
 - a new exercise names an unknown category — it is created without a category
+- a new exercise looks like one already in the library (`similarExercise`, #862): a comparable kind
+  (two lifting kinds, or the same movement kind) and either names sharing at least 60 % of their
+  words (case, accents, filler words like "with" and English plurals ignored) or muscle profiles at
+  least 0.99 alike (cosine of the shares). A new variation's own base lift never counts, its sibling
+  variations of the same base only by name (they inherit the base's split). Only the library is
+  compared, not the plan's other new exercises. The warning names up to three, most shared words
+  first, then the closer profile, with their ids — reference one if it is the same movement
+- a new main lift, variation or accessory has no `muscleShares` (`missingMuscleShares`, #862) — it
+  then counts for no muscle group
 - a ride day carries a `result` — it is ignored
-- a factor adjustment changes the factor by more than 0.15 or not at all
-- a new ride template replaces an own one with the same id (names the planned days that use it)
+- an exercise adjustment changes the factor by more than 0.15 or the systemic load by more than 0.3,
+  or leaves a value as it is
+- a new ride template replaces an own one with the same id (names the planned days that use it;
+  since #856 also whether its segment durations change, so earlier rides become a version of their
+  own)
+- since #856: a `basedOn` set on an own template that had none — its earlier rides join that lineage
+  (`rideTemplateBaseAdded`); a template whose segment durations differ from its base's — its rides
+  start a new version and aren't compared with the base's (`rideTemplateNewVersion`)
 - a day's `scalePercent` plus its week's `rideScalePercent` lies outside −20 to +10; the app then
   rides the limit
 - there already is a block with the same name and the same first strength day (imported twice?) or
@@ -386,13 +439,13 @@ Code: `InterchangeWeekPlan` (value types + check), `InterchangeWeekPlanImporter`
 | `days[].checksum` | String | `checksum` of the day from the context file, returned unchanged |
 | `days[].date` | Date | new date; only the calendar day counts, the day's time stays |
 | `days[].note` | String? | replaces the day's note; `""` deletes it, missing = stays |
-| `exerciseAdjustments` | Array? | since #603: new 1RM factors for variations, see "`exerciseAdjustments[]`" |
+| `exerciseAdjustments` | Array? | since #603: new 1RM factors for variations, since #862 also systemic loads and muscle shares, see "`exerciseAdjustments[]`" |
 
 The **whole** plan is rejected if any of these applies:
 
 - block unknown (or of another profile) or closed; week not in this block
-- no days and no factor adjustment; a day twice; a day not in this week
-- an invalid factor adjustment (as for the block plan)
+- no days and no exercise adjustment; a day twice; a day not in this week
+- an invalid exercise adjustment (as for the block plan)
 - a day is no longer planned (trained or skipped), was started, has logged sets or a ride
 - the checksum no longer matches: the day changed on the iPhone since the export (date, status,
   note, exercises, plan, log or ride). Then export again and plan again.
@@ -402,9 +455,9 @@ The **whole** plan is rejected if any of these applies:
   running block"), not by a week plan
 
 Warnings: export older than the last logged set (`basedOnExportAt`), two strength sessions on the
-same day, a factor adjustment by more than 0.15 or without a change.
+same day, an exercise adjustment that moves a value a lot or not at all (as for the block plan).
 
-The preview shows before and after per day (date, note) and the factors old → new; "Apply" adopts
+The preview shows before and after per day (date, note) and the exercise changes old → new; "Apply" adopts
 everything in one save. Right before that, the app checks the plan once more against the data on
 the iPhone; if anything changed since the preview, nothing is written. After "Apply" a folder file
 moves to `Plans/Imported/`, a rejected one to `Plans/Rejected/`, as for the block plan.
@@ -449,6 +502,7 @@ Code: `InterchangeBlockRevision` (value types), `InterchangeBlockRevisionValidat
 | `note` | String? | why the block is changed like this; shown in the preview, not stored |
 | `newExercises`, `rideTemplates`, `exerciseAdjustments` | | as for the block plan (new exercises, own rides, factors of variations) |
 | `newWeeks[]` | Array? | weeks appended to the end of the block: `key` (free, only within this file), `name` (missing = "W<n>"), `deload`, `rideScalePercent` |
+| `removeWeeks[]` | Array? | since #855: `id`s of existing weeks that go; each holds no day afterwards (see "Shortening the block") |
 | `days[]` | Array | the days that change, go or are added |
 | `days[].dayId` | UUID? | an existing day; missing = a new day |
 | `days[].checksum` | String? | required with `dayId`: `checksum` of the day from the context file |
@@ -470,7 +524,7 @@ The **whole** plan is rejected if any of these applies:
 
 - block unknown, of another profile or closed (`weekUnknownBlock`, `weekBlockClosed`); the block
   has repeat weeks not yet generated (`revisionPendingWeeks`: first "Create weeks" in the Plan tab)
-- neither days nor factors (`revisionEmpty`); a day twice
+- neither days, weeks to remove nor factors (`revisionEmpty`); a day twice
 - a day is trained, skipped, started, has sets or a ride, lies in the past (`revisionDayInPast`) or
   its session is running (`revisionSessionRunning`); the checksum no longer matches
 - `remove` together with other fields or without `dayId` (`revisionRemoveWithChanges`); a day
@@ -481,17 +535,33 @@ The **whole** plan is rejected if any of these applies:
 - afterwards, the days of a week span more than 7 days or lie before those of the previous week; a
   day falls into another block (`revisionOverlapsBlock`)
 - a day's exercises or rides break a rule of the block plan; a main lift without a 1RM
+- a week under `removeWeeks` is unknown or named twice (`revisionUnknownWeek`), is week 1 or a
+  week later weeks were created from, or still holds a day afterwards: a trained, skipped, started,
+  past or running one, an open one the revision doesn't remove, or one it moves or adds into it
+  (`revisionWeekNotRemovable`)
 
 Warnings: export older than the last logged set, two strength sessions on the same day, the
 revision changes nothing (`revisionChangesNothing`), it ends the block because no open day remains
-afterwards (`revisionEndsBlock`), it extends it (`revisionExtendsBlock`), an existing week has no
-day left afterwards and stays empty in the block (`emptyWeek`).
+afterwards (`revisionEndsBlock`), it extends it (`revisionExtendsBlock`), it removes weeks
+(`revisionShortensBlock`), an existing week has no day left afterwards but can't go, because it is
+week 1 or later weeks were created from it, and stays empty in the block (`emptyWeek`).
+
+**Shortening the block** (since #855). An existing week the revision leaves without days (all
+removed or moved elsewhere) goes on "Apply" by itself. `removeWeeks` names a week that goes
+explicitly, such as one that is already empty; its days need their own `"remove": true` entries
+(with their checksums), so a day changed on the phone since the export is never deleted unseen.
+Week 1 and a week later weeks were created
+from ("Create weeks") always stay. The weeks after a removed one move up: their numbers, sheet
+codes and the block's end follow from their new place; a week named "W<n>" after its old place is
+renamed to its new number ("W6" → "W5"), any other name ("Deload") and the deload mark stay. The
+preview shows the removed weeks and the block's new last day; `validate_plan` names them under
+`summary.removedWeeks` and `summary.lastDay`.
 
 The preview ("Block update from Claude") says how many days stay, an extension separately, and
 shows old → new per week and day as when a block is replaced (a moved date too). "Apply" checks once
 more against the data on the iPhone right before and writes everything in one save or nothing; the
 app deletes the calendar events of days that went. `validate_plan` (MCP) sums up the change under
-`summary` (days, new weeks, untouched days).
+`summary` (days, new weeks, removed weeks, the block's last day, untouched days).
 
 ```json
 {

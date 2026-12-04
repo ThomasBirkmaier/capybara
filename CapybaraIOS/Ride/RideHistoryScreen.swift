@@ -7,7 +7,9 @@ import CapybaraTraining
 /// date axis with the last power test marked; page 2 (swipe) the figures and all rides, two of
 /// which can be compared. Opened from a library ride ("All rides of this unit") and from a
 /// ride's overview ("History ›"). Issue #627: imported rides of the same workout join it, and
-/// an imported ride on the trainer opens the history of its own workout.
+/// an imported ride on the trainer opens the history of its own workout. Issue #856: only the
+/// opened version of a template is charted and compared; the lineage's other versions are listed
+/// under the rides, each opening its own history.
 struct RideHistoryScreen: View {
     /// `RideHistory.key` of the unit, or `RideHistory.key(of:)` of an imported ride.
     let key: String
@@ -178,6 +180,7 @@ struct RideHistoryScreen: View {
                     }
                 }
                 compareButton
+                RideOtherVersionsCard(key: key)
             }
             .padding(.horizontal, CapyTheme.screenMargin)
             .padding(.top, CapyTheme.space8)
@@ -289,6 +292,12 @@ struct RideHistorySheet: View {
                         Button("Done") { dismiss() }
                     }
                 }
+                // Issue #856: another version of the unit opens within the sheet.
+                .navigationDestination(for: RideRoute.self) { route in
+                    if case .history(let other) = route {
+                        RideHistoryScreen(key: other)
+                    }
+                }
         }
     }
 }
@@ -347,6 +356,7 @@ struct RideTrendRow: View {
                         Rectangle().frame(width: proxy.size.width * (reduceMotion ? 1 : progress))
                     }
                 }
+                .canvasReadout(sized: { fraction, size in readout(at: fraction, size: size) })
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(RideHistoryText.title(metric)))
@@ -362,14 +372,62 @@ struct RideTrendRow: View {
         return "\(RideHistoryText.value(first.1, metric)) → \(RideHistoryText.value(last.1, metric))"
     }
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize) {
-        guard let start = points.first?.date, let end = points.last?.date else { return }
+    /// Where the dates and values sit in a canvas of `size`, shared by the drawing and the readout.
+    private struct Layout {
+        let x: (Date) -> CGFloat
+        let y: (Double) -> CGFloat
+        /// The values at the precision they're shown at.
+        let shown: [(date: Date, value: Double)]
+    }
+
+    private func layout(_ size: CGSize) -> Layout? {
+        guard let start = points.first?.date, let end = points.last?.date else { return nil }
         let span = max(end.timeIntervalSince(start), 1)
         let inset: CGFloat = 26
         let width = max(1, size.width - 2 * inset)
-        func x(_ date: Date) -> CGFloat {
-            points.count < 2 ? size.width / 2 : inset + CGFloat(date.timeIntervalSince(start) / span) * width
+        let count = points.count
+        let x: (Date) -> CGFloat = { date in
+            count < 2 ? size.width / 2 : inset + CGFloat(date.timeIntervalSince(start) / span) * width
         }
+        // Issue #484: values are drawn at the precision they're shown at, so two rides labelled
+        // "130" lie flat, and the axis spans at least ten such steps, so a 1 bpm change doesn't
+        // fill the whole height.
+        let step = RideHistoryText.step(metric)
+        let shown = values.map { (date: $0.0, value: ($0.1 / step).rounded() * step) }
+        let numbers = shown.map(\.value)
+        guard let lowest = numbers.min(), let highest = numbers.max() else { return nil }
+        let middle = (lowest + highest) / 2
+        let low = min(lowest, middle - step * 5)
+        let high = max(highest, middle + step * 5)
+        let labelRoom: CGFloat = 12
+        let y: (Double) -> CGFloat = { value in
+            labelRoom + (1 - CGFloat((value - low) / (high - low))) * (size.height - 2 * labelRoom)
+        }
+        return Layout(x: x, y: y, shown: shown)
+    }
+
+    /// The ride nearest the finger (issue #865): its date and the value as shown.
+    private func readout(at fraction: Double, size: CGSize) -> ChartReadoutContent<Double>? {
+        guard size.width > 0, size.height > 0, let layout = layout(size) else { return nil }
+        let positions = layout.shown.map { Double(layout.x($0.date)) }
+        guard let index = ChartReadout.nearestIndex(to: fraction * size.width, in: positions) else {
+            return nil
+        }
+        let entry = layout.shown[index]
+        return ChartReadoutContent(
+            x: positions[index] / size.width, title: ReadoutText.day(entry.date),
+            rows: [ChartReadoutRow(
+                RideHistoryText.title(metric), RideHistoryText.value(entry.value, metric),
+                color: RideHistoryText.color(metric), y: Double(layout.y(entry.value) / size.height)
+            )]
+        )
+    }
+
+    private func draw(_ context: GraphicsContext, _ size: CGSize) {
+        guard let layout = layout(size) else { return }
+        let x = layout.x
+        let y = layout.y
+        let shown = layout.shown
         if let testedAt {
             var marker = Path()
             marker.move(to: CGPoint(x: x(testedAt), y: 0))
@@ -379,33 +437,19 @@ struct RideTrendRow: View {
                 style: StrokeStyle(lineWidth: 1, dash: [3, 3])
             )
         }
-        // Issue #484: values are drawn at the precision they're shown at, so two rides labelled
-        // "130" lie flat, and the axis spans at least ten such steps, so a 1 bpm change doesn't
-        // fill the whole height.
-        let step = RideHistoryText.step(metric)
-        let shown = values.map { ($0.0, ($0.1 / step).rounded() * step) }
-        let numbers = shown.map(\.1)
-        guard let lowest = numbers.min(), let highest = numbers.max() else { return }
-        let middle = (lowest + highest) / 2
-        let low = min(lowest, middle - step * 5)
-        let high = max(highest, middle + step * 5)
-        let labelRoom: CGFloat = 12
-        func y(_ value: Double) -> CGFloat {
-            labelRoom + (1 - CGFloat((value - low) / (high - low))) * (size.height - 2 * labelRoom)
-        }
         let color = RideHistoryText.color(metric)
         var line = Path()
         for (index, entry) in shown.enumerated() {
-            let point = CGPoint(x: x(entry.0), y: y(entry.1))
+            let point = CGPoint(x: x(entry.date), y: y(entry.value))
             if index == 0 { line.move(to: point) } else { line.addLine(to: point) }
         }
         context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         for (index, entry) in shown.enumerated() {
-            let point = CGPoint(x: x(entry.0), y: y(entry.1))
+            let point = CGPoint(x: x(entry.date), y: y(entry.value))
             let dot = CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)
             context.fill(Path(ellipseIn: dot), with: .color(color))
             guard index == 0 || index == shown.count - 1 else { continue }
-            let label = Text(verbatim: RideHistoryText.value(entry.1, metric))
+            let label = Text(verbatim: RideHistoryText.value(entry.value, metric))
                 .font(.capyOverline)
                 .foregroundStyle(.secondary)
             let above = point.y > size.height / 2

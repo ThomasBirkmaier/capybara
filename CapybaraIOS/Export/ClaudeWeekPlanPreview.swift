@@ -29,9 +29,9 @@ struct ClaudeWeekPlanPreview: View {
             if plan.factorChanges.isEmpty {
                 Text("Only these days change: their date and note. Nothing is added or deleted.")
             } else if plan.changes.isEmpty {
-                Text("Only the factors below change. Nothing is added or deleted.")
+                Text("Only the exercise values below change. Nothing is added or deleted.")
             } else {
-                Text("Only these days (date and note) and the factors below change. Nothing is added or deleted.")
+                Text("Only these days (date, note) and the exercise values below change. Nothing is added or deleted.")
             }
         }
         if let importError {

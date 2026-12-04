@@ -233,12 +233,16 @@ enum DemoSeed {
                 let heartRate = (isThreshold ? 150 + 12 * progress + Double(second) / 400 : 118 + watts / 10)
                     + heartRateOffset
                 let cadence = segment.cadence.map { ($0.lower + $0.upper) / 2 } ?? 88
+                // Issue #501: the pedals' split, even but for the second threshold interval, so
+                // the "Left / Right" card and its column in "Per interval" show.
+                let balanceLeft = 50.2 + sin(Double(second) / 40) * 0.8
+                    - (segment.name == "Threshold 2" ? 2.6 : 0)
                 samples.record(
                     second: second,
                     power: .init(value: watts, source: .pedals),
                     cadence: .init(value: cadence + sin(Double(second) / 5) * 2, source: .pedals),
                     heartRate: .init(value: heartRate.rounded(), source: .strap),
-                    erg: segment.mode == .erg, speedKmh: 22 + watts / 15
+                    erg: segment.mode == .erg, speedKmh: 22 + watts / 15, balanceLeft: balanceLeft
                 )
                 second += 1
             }

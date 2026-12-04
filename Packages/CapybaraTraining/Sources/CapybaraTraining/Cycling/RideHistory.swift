@@ -1,24 +1,17 @@
 import Foundation
 
-/// Which rides are "the same unit" (issues #473, #474): rides of one library template, or —
-/// for rides Claude wrote in watts — the same name and the same order of segment lengths.
+/// Which rides are "the same unit" (issues #473, #474, #856): rides of one template lineage with
+/// the same segment structure, or — for rides Claude wrote in watts — the same name and the same
+/// order of segment lengths. The key is built in one place, `key(of: RideUnitSource)`, so every
+/// screen, the block review and the progress trend group alike.
 public enum RideHistory {
 
-    /// The grouping key of a ride day; nil for a strength day or a ride without a plan (a free
-    /// ride is compared with nothing).
-    nonisolated public static func key(templateId: String?, name: String, segmentSeconds: [Int]) -> String? {
-        if let templateId, !templateId.isEmpty { return "template:\(templateId)" }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty, !segmentSeconds.isEmpty else { return nil }
-        return "plan:\(trimmed)|\(segmentSeconds.map(String.init).joined(separator: ","))"
-    }
-
+    /// The grouping key of a ride day; nil for a strength day, a free ride (compared with
+    /// nothing) or a ride whose structure isn't known (a template day without stored segments
+    /// whose template is gone).
     public static func key(of day: TrainingDay) -> String? {
-        guard day.isCycling, day.rideOrigin != .free else { return nil }
-        return key(
-            templateId: day.rideTemplateId, name: day.rideName,
-            segmentSeconds: day.rideTemplateId == nil ? day.rideSegments.map(\.seconds) : []
-        )
+        guard day.isCycling else { return nil }
+        return key(of: RideUnitSource(day: day))
     }
 
     /// When a ride was ridden: its start, else its planned date.

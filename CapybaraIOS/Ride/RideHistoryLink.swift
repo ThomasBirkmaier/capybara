@@ -3,11 +3,13 @@ import CapybaraTraining
 
 /// "History of this unit ›" with the number of rides (issue #627): opens `RideHistoryScreen`
 /// for `key`, pushed onto the Ride tab's path when `pushes`, else as a sheet. Shown by a ride's
-/// page once the unit has another ride.
+/// page once the unit has another ride. Issue #858: "History of this route ›" for the rides on
+/// one route, keyed by `RideHistory.routeKey`.
 struct RideHistoryLink: View {
-    /// `RideHistory.key` of the unit.
+    /// `RideHistory.key` of the unit, or `RideHistory.routeKey` of a route.
     let key: String
     let rideCount: Int
+    var title: LocalizedStringKey = "History of this unit"
     /// Whether the screen sits on the Ride tab's path, which knows `RideRoute.history`.
     var pushes = false
 
@@ -25,7 +27,7 @@ struct RideHistoryLink: View {
             CapyCard(style: .classic, padding: CapyTheme.space12) {
                 HStack(spacing: CapyTheme.space8) {
                     Image(systemName: "chart.line.uptrend.xyaxis")
-                    Text("History of this unit")
+                    Text(title)
                     Spacer(minLength: 0)
                     Text("\(rideCount) rides")
                         .font(.capyCaption)

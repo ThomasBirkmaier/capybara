@@ -23,7 +23,8 @@ struct InterchangeHistoryTests {
       "createdBy" : "Claude",
       "source" : "Training 2025.xlsx",
       "newExercises" : [
-        { "key" : "bench", "name" : "Bench Press", "kind" : "main_lift", "categoryName" : "Main Lifts" }
+        { "key" : "bench", "name" : "Bench Press", "kind" : "main_lift", "categoryName" : "Main Lifts",
+          "muscleShares" : { "chest" : 0.5, "triceps" : 0.3, "shoulders" : 0.2 } }
       ],
       "blocks" : [
         {

@@ -15,7 +15,7 @@ as a new block (or in place of a block that hasn't begun yet), as a week plan th
 notes, as a revision that changes only the open days of the running block (never a trained one), as past training (closed blocks), as the sets of a hand-filled, scanned weekly sheet
 that Claude read (only days with nothing logged yet), or as the athlete's focus per main lift and
 the bike (shown in Progress, block plans are checked against it); block and week plans may also adjust
-variations' 1RM factors. From the same folder the app only reads the coach notebook Claude keeps
+variations' 1RM factors and exercises' systemic load and muscle shares. From the same folder the app only reads the coach notebook Claude keeps
 there (`Coach/coach-notes.json`) and shows it as "Coach notes". Once the athlete picks a backup folder (Settings ›
 Backup, apart from the Claude folder), the app also writes a complete backup there after every session and when it goes to the
 background, and can restore one after a reinstall; that is the one automatic way out, switched

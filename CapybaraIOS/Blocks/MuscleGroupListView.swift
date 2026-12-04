@@ -5,7 +5,9 @@ import CapybaraTraining
 /// Sankey at its former call site. One row per `TonnageDistribution.Result.groups` entry, in the
 /// order the engine already produced (heaviest first, the "No group" bucket last — never re-sorted
 /// here): the group's `MuscleGroup+UI` symbol in its tint, name, absolute amount (hard sets per
-/// week under `.hardSets`, issue #506; tonnage otherwise) and percentage share of the total. Tapping a row hands its group index back so the container can present the
+/// week under `.hardSets`, issue #506; tonnage otherwise) and, for tonnage, the percentage share
+/// of the total. Hard sets show no percentage (issue #862): a set counts for several muscles, so
+/// the muscles add up to more than the hard sets and a share would read against the wrong total. Tapping a row hands its group index back so the container can present the
 /// per-muscle drill-down (`MuscleGroupDetailSheet`); every row, "No group" included, is tappable.
 struct MuscleGroupListView: View {
     let result: TonnageDistribution.Result
@@ -36,7 +38,7 @@ struct MuscleGroupListView: View {
         let symbolName = slice.group?.symbolName
         let name = slice.group?.displayName ?? String(localized: "No group")
         let load = measure.formatted(slice.tonnage, unit: unit)
-        let percent = "\(Int((slice.share * 100).rounded())) %"
+        let percent: String? = measure == .hardSets ? nil : "\(Int((slice.share * 100).rounded())) %"
         // The horizontal layout can't fit at accessibility Dynamic Type sizes in either direction:
         // scaling the name down truncates it to one or two letters, while letting the load value
         // wrap splits it mid-digit ("20.88" / "0 kg" reads as two numbers). So accessibility sizes
@@ -54,7 +56,7 @@ struct MuscleGroupListView: View {
         // One combined element (issue #114's intent) so VoiceOver reads name + load + share as a
         // single tappable row rather than three fragments — true in both layout variants.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(name), \(load), \(percent)"))
+        .accessibilityLabel(Text(verbatim: ([name, load] + [percent].compactMap { $0 }).joined(separator: ", ")))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -65,7 +67,7 @@ struct MuscleGroupListView: View {
         symbolName: String?,
         name: String,
         load: String,
-        percent: String
+        percent: String?
     ) -> some View {
         HStack(spacing: CapyTheme.space12) {
             groupIcon(symbolName: symbolName, tint: tint)
@@ -77,7 +79,7 @@ struct MuscleGroupListView: View {
             Spacer(minLength: CapyTheme.space8)
             VStack(alignment: .trailing, spacing: 2) {
                 loadText(load).fixedSize()
-                percentText(percent)
+                if let percent { percentText(percent) }
             }
             chevron
         }
@@ -91,7 +93,7 @@ struct MuscleGroupListView: View {
         symbolName: String?,
         name: String,
         load: String,
-        percent: String
+        percent: String?
     ) -> some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(spacing: CapyTheme.space12) {
@@ -104,7 +106,7 @@ struct MuscleGroupListView: View {
             }
             HStack(spacing: CapyTheme.space8) {
                 loadText(load).fixedSize()
-                percentText(percent).fixedSize()
+                if let percent { percentText(percent).fixedSize() }
             }
         }
     }

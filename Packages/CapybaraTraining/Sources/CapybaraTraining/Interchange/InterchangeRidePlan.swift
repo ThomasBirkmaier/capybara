@@ -149,6 +149,13 @@ nonisolated public enum InterchangeRidePlan {
         )
         // Review L2: say that the day still holds a result, so the MCP server locks it like the app.
         if day.status != .completed, day.rideResult != nil { session.resultKept = true }
+        // Issue #856: a ridden session says where it came from and which unit it is, so the MCP
+        // server compares rides as the app does. Only then: a planned day's key would follow its
+        // template and change the day's checksum with every edit of it.
+        if session.result != nil {
+            session.origin = day.rideOrigin
+            session.unitKey = RideHistory.key(of: day).map(RideHistory.unitCode(ofKey:))
+        }
         return session
     }
 
@@ -173,10 +180,26 @@ nonisolated public enum InterchangeRidePlan {
                 segmentIndex: $0.segment, atSecond: $0.second, percent: $0.percent, watts: $0.watts
             )
         }
-        exported.decouplingPercent = samples == nil
-            ? nil
-            : RideAnalysis.summarize(day, profile: nil)?.decouplingPercent.map(Self.rounded)
+        let summary = samples == nil ? nil : RideAnalysis.summarize(day, profile: nil)
+        exported.decouplingPercent = summary?.decouplingPercent.map(Self.rounded)
+        exported.work = summary.flatMap(exportedWork)
         return exported
+    }
+
+    /// Issue #856: the figures over the work seconds; nil when the recording gave none.
+    static func exportedWork(_ summary: RideAnalysis.Summary) -> InterchangeCyclingSession.Work? {
+        guard summary.workPower != nil || summary.workHeartRate != nil || summary.workCadence != nil else {
+            return nil
+        }
+        return InterchangeCyclingSession.Work(
+            power: summary.workPower.map(Self.rounded),
+            heartRate: summary.workHeartRate.map(Self.rounded),
+            cadence: summary.workCadence.map(Self.rounded),
+            // Three decimals: the app's verdicts work with changes of a few percent of about 2 W/beat.
+            wattsPerBeat: summary.efficiency.map { ($0 * 1000).rounded() / 1000 },
+            heartRateRecovery: summary.heartRateRecovery.map(Self.rounded),
+            cadenceFades: summary.cadenceFades ? true : nil
+        )
     }
 
     /// The exported result; a recorded ride (issue #449) adds its measured figures and the

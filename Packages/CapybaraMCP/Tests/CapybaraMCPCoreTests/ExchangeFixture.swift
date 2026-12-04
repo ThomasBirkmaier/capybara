@@ -26,7 +26,7 @@ enum ExchangeFixture {
     }
 
     static let columns = #"""
-    "columns":{"exercises":["id","name","kind","target","load","baseExerciseId","oneRepMaxFactor","category","catalogKey","weightStepKg"],
+    "columns":{"exercises":["id","name","kind","target","load","baseExerciseId","oneRepMaxFactor","category","catalogKey","weightStepKg","systemicLoad"],
     "loggedSets":["setIndex","reps","weightKg","rpe","durationSeconds","t","skipped"],
     "oneRepMaxValues":["exerciseId","kg","source"],"oneRepMaxes":["exerciseId","kg","source","since"],
     "plannedSets":["reps","rpe","weightKg","durationSeconds","amrap"]}
@@ -34,10 +34,13 @@ enum ExchangeFixture {
 
     static let exercises = #"""
     "exercises":[
-     ["C0FFEE00-0000-4000-8000-000000000001","Squat","main_lift","reps","loaded",null,null,"Main Lifts","capy.exercise.squat",null],
-     ["C0FFEE00-0000-4000-8000-000000000002","Paused Squat","variation","reps","loaded","C0FFEE00-0000-4000-8000-000000000001",0.85,"Main Lifts",null,null],
-     ["C0FFEE00-0000-4000-8000-000000000003","Lat Pulldown","accessory","reps","loaded",null,null,"Back",null,2.5]],
-    "muscleShares":{}
+     ["C0FFEE00-0000-4000-8000-000000000001","Squat","main_lift","reps","loaded",null,null,"Main Lifts","capy.exercise.squat",null,1],
+     ["C0FFEE00-0000-4000-8000-000000000002","Paused Squat","variation","reps","loaded","C0FFEE00-0000-4000-8000-000000000001",0.85,"Main Lifts",null,null,1],
+     ["C0FFEE00-0000-4000-8000-000000000003","Lat Pulldown","accessory","reps","loaded",null,null,"Back",null,2.5,0.45]],
+    "muscleShares":{
+     "C0FFEE00-0000-4000-8000-000000000001":{"quads":0.4,"glutes":0.3,"lower_back_erectors":0.15,"core":0.15},
+     "C0FFEE00-0000-4000-8000-000000000002":{"quads":0.5,"glutes":0.3,"lower_back_erectors":0.2},
+     "C0FFEE00-0000-4000-8000-000000000003":{"lats_upper_back":0.7,"biceps":0.2,"forearms":0.1}}
     """#
 
     static let header = #"""

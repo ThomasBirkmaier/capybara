@@ -74,6 +74,9 @@ struct RideActivityCards<AfterZones: View>: View {
     @Query private var profiles: [AthleteProfile]
     /// The other rides, measured off the main thread; nil until done.
     @State private var rides: [ActivityComparisons.Ride]?
+    /// The other rides on this ride's route, worked out with `rides` off the main thread: comparing
+    /// whole tracks (issue #861) is too much work for every redraw.
+    @State private var sameRouteRides: [ActivityComparisons.Ride] = []
     /// The second the finger rests on in the curves. An object, so only the map's marker redraws
     /// while it moves, not this page (performance review M3).
     @State private var selection = RideSelection()
@@ -111,6 +114,12 @@ struct RideActivityCards<AfterZones: View>: View {
                     guard opensRides else { return }
                     router?.ridePath.append(.activity(id))
                 }
+                // Issue #858: the rides on this route in a history of their own, to compare two.
+                if let key = RideHistory.routeKey(rideIDs: [current.id] + sameRoute.map(\.id)) {
+                    RideHistoryLink(
+                        key: key, rideCount: sameRoute.count + 1, title: "History of this route", pushes: opensRides
+                    )
+                }
             }
         }
         .task(id: rideID) { await compare() }
@@ -147,16 +156,19 @@ struct RideActivityCards<AfterZones: View>: View {
         for entry in entries {
             if let ride = fresh[entry.id] { ActivityRideCache.store(ride, for: entry) }
         }
-        rides = entries.compactMap { fresh[$0.id] ?? ActivityRideCache.ride(for: $0) }
+        let all = entries.compactMap { fresh[$0.id] ?? ActivityRideCache.ride(for: $0) }
+        rides = all
+        if let current = all.first(where: { $0.id == rideID }) {
+            sameRouteRides = await Task.detached(priority: .userInitiated) {
+                ActivityComparisons.sameRoute(as: current, among: all)
+            }.value
+        } else {
+            sameRouteRides = []
+        }
     }
 
     private var currentRide: ActivityComparisons.Ride? {
         rides?.first { $0.id == rideID }
-    }
-
-    private var sameRouteRides: [ActivityComparisons.Ride] {
-        guard let rides, let current = currentRide else { return [] }
-        return ActivityComparisons.sameRoute(as: current, among: rides)
     }
 
     private var bestNotes: [Int: ActivityComparisons.BestNote] {

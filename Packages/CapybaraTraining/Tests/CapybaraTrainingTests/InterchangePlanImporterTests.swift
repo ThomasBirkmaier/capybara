@@ -480,6 +480,21 @@ struct InterchangePlanImporterTests {
         #expect(exported.segments.isEmpty)
     }
 
+    @Test("A plan's variant keeps its base in the athlete's library (issue #856)")
+    func sr_f622d742_ak_vbbn_planImportKeepsBase() throws {
+        let graph = try makeGraph()
+        var plan = try InterchangePlanValidatorTests.fixture()
+        var variant = InterchangePlanValidatorTests.tempoTemplate
+        variant.basedOn = "sweetspot-3x12"
+        plan.rideTemplates = [variant]
+        _ = try graph.importPlan(try validated(plan, graph: graph))
+
+        let fresh = ModelContext(graph.container)
+        let profile = try #require(try fresh.fetch(FetchDescriptor<AthleteProfile>()).first)
+        #expect(profile.customRideTemplates.map(\.basedOn) == ["sweetspot-3x12"])
+        #expect(RideHistory.lineageRoot(ofId: "custom-tempo", custom: profile.customRideTemplates) == "sweetspot-3x12")
+    }
+
     @Test("A week's ride percentage lands on its cycle and adds to the day's in the preview")
     func sr_258e3d8f_ak_gygd_weekRideScale() throws {
         let graph = try makeGraph()

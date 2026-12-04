@@ -61,7 +61,10 @@ struct RideFingerprintTests {
     func sr_a9c8703d_ak_bh7j_routeAndHeartRate() throws {
         let series = series()
         let fingerprint = RideFingerprint(series: series, distanceMeters: nil)
-        let expected = try #require(ActivityComparisons.routeKey(series, distanceMeters: ActivityAnalysis.lastDistance(series)))
+        var expected = try #require(ActivityComparisons.routeKey(series, distanceMeters: ActivityAnalysis.lastDistance(series)))
+        // The stored key keeps start, halfway point and distance; the track (issue #861) is only
+        // worked out where rides are compared.
+        expected.track = []
         #expect(fingerprint.routeKey == expected)
         let heartRate = ActivityAnalysis.filled(series.heartRate)
         #expect(fingerprint.twentyMinuteHeartRate == RideBests.bestMean(heartRate.map { $0 ?? 0 }, window: 1_200))

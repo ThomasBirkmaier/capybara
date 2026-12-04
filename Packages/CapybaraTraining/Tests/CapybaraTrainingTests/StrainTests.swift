@@ -44,7 +44,7 @@ struct StrainFormulaTests {
     func sr_841e216e_ak_sszt_kindDefaults() {
         #expect(Strain.defaultFactor(for: .mainLift) == 0.9)
         #expect(Strain.defaultFactor(for: .variation) == 0.85)
-        #expect(Strain.defaultFactor(for: .accessory) == 0.3)
+        #expect(Strain.defaultFactor(for: .accessory) == 0.2)
         for kind in ExerciseKind.allCases {
             #expect(Strain.bearsStrain(kind) == (Strain.defaultFactor(for: kind) != nil))
         }
@@ -138,7 +138,7 @@ struct StrainResolutionTests {
         let main = makeExercise("Deadlift", kind: .mainLift, store: store)
         let accessory = makeExercise("Curl", kind: .accessory, store: store)
         #expect(Strain.effectiveFactor(for: main, allMetrics: [main, accessory]) == 0.9)
-        #expect(Strain.effectiveFactor(for: accessory, allMetrics: [main, accessory]) == 0.3)
+        #expect(Strain.effectiveFactor(for: accessory, allMetrics: [main, accessory]) == 0.2)
     }
 
     @Test("Movement kinds bear no strain, even with a stored factor")
@@ -192,12 +192,12 @@ struct StrainResolutionTests {
 @MainActor
 struct CatalogStrainTests {
 
-    @Test("Main lifts carry the decided anchors: deadlift 1.0, squat 0.95, bench 0.65")
+    @Test("Main lifts carry the decided anchors: squat 1.0, deadlift 0.95, bench 0.6")
     func sr_841e216e_ak_sszt_mainLiftAnchors() {
         let bySlug = Dictionary(uniqueKeysWithValues: ExerciseCatalog.entries.map { ($0.slug, $0) })
-        #expect(bySlug["deadlift"]?.strainFactor == 1.0)
-        #expect(bySlug["squat"]?.strainFactor == 0.95)
-        #expect(bySlug["bench"]?.strainFactor == 0.65)
+        #expect(bySlug["squat"]?.strainFactor == 1.0)
+        #expect(bySlug["deadlift"]?.strainFactor == 0.95)
+        #expect(bySlug["bench"]?.strainFactor == 0.6)
     }
 
     @Test("Every accessory has a strain; movement entries none; all values in (0…1] on 0.05 steps")
@@ -230,12 +230,12 @@ struct CatalogStrainTests {
         let byKey = Dictionary(uniqueKeysWithValues: metrics.compactMap { metric in
             metric.catalogKey.map { ($0, metric) }
         })
-        #expect(byKey["capy.exercise.deadlift"]?.strainFactor == 1.0)
-        #expect(byKey["capy.exercise.good-morning"]?.strainFactor == 0.75)
-        // Front squat has no explicit entry value — it inherits the squat's 0.95 at resolution
+        #expect(byKey["capy.exercise.deadlift"]?.strainFactor == 0.95)
+        #expect(byKey["capy.exercise.good-morning"]?.strainFactor == 0.8)
+        // Front squat has no explicit entry value — it inherits the squat's 1.0 at resolution
         // time instead of materializing a copy.
         let frontSquat = try #require(byKey["capy.exercise.squat-front"])
         #expect(frontSquat.strainFactor == nil)
-        #expect(Strain.effectiveFactor(for: frontSquat, allMetrics: metrics) == 0.95)
+        #expect(Strain.effectiveFactor(for: frontSquat, allMetrics: metrics) == 1.0)
     }
 }

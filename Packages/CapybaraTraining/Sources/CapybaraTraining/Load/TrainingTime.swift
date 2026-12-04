@@ -111,6 +111,9 @@ nonisolated public enum TrainingTime {
         public var lastYear: [Double]?
         public var canGoBack: Bool
         public var canGoForward: Bool
+        /// The top of the hour axis, the same for every period of this scale (issue #866): see
+        /// `axisHours(entries:scale:now:calendar:)`.
+        public var axisHours: Double = 1
 
         public var isRunning: Bool { comparedStretch != nil }
     }
@@ -235,8 +238,42 @@ nonisolated public enum TrainingTime {
         return Summary(
             scale: scale, interval: interval, buckets: buckets, totals: totals(past, in: interval),
             previous: previous, previousInterval: previousInterval, comparedStretch: stretch, lastYear: lastYear,
-            canGoBack: hasEarlier, canGoForward: interval.end <= now
+            canGoBack: hasEarlier, canGoForward: interval.end <= now,
+            axisHours: axisHours(entries: past, scale: scale, now: now, calendar: calendar)
         )
+    }
+
+    // MARK: - Axis
+
+    /// The top of the hour axis for every period of `scale` (issue #866): the largest bar of all
+    /// training up to `now` (a month for the year, a week for the month, a day for the week),
+    /// rounded up by `roundedHours`. Last year's marks are months of the same history, so they
+    /// fit too. One scale for all periods, so paging never rescales the bars.
+    public static func axisHours(
+        entries: [Entry], scale: Scale, now: Date = Date(), calendar: Calendar = TrainingLoad.weekCalendar
+    ) -> Double {
+        let component: Calendar.Component = switch scale {
+        case .year: .month
+        case .month: .weekOfYear
+        case .week: .day
+        }
+        var seconds: [Date: Double] = [:]
+        for entry in entries where entry.date <= now {
+            guard let start = calendar.dateInterval(of: component, for: entry.date)?.start else { continue }
+            seconds[start, default: 0] += entry.seconds
+        }
+        return roundedHours(seconds.values.max() ?? 0)
+    }
+
+    /// `seconds` in hours rounded up to 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten,
+    /// and at least one hour.
+    static func roundedHours(_ seconds: Double) -> Double {
+        let hours = seconds / 3_600
+        guard hours > 1 else { return 1 }
+        let magnitude = pow(10, floor(log10(hours)))
+        let steps: [Double] = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+        let step = steps.first { $0 * magnitude >= hours - 1e-9 } ?? 10
+        return step * magnitude
     }
 
     static func totals(_ entries: [Entry], in interval: DateInterval) -> Totals {

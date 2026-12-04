@@ -68,11 +68,14 @@ Zeile belastet jede weitere Runde. Was du brauchst, liefern:
 - `coach_notes` und `update_coach_notes`: das Notizbuch (siehe unten).
 - `focus`: mein Fokus je Hauptübung und Rad (aufbauen, halten, eingeschränkt; Ziel, Untergrenze,
   Wochenziele) und wo ich dagegen stehe.
-- `list_exercises`: Übungs-ids, Arten, Kategorien und 1RMs (ohne Filter nur Hauptübungen und die
-  Übungen der letzten Blöcke; suchen mit `query`, `category`, `kind`).
+- `list_exercises`: Übungs-ids, Arten, Kategorien, Muskelanteile, Last je Satz und 1RMs (ohne
+  Filter nur Hauptübungen und die Übungen der letzten Blöcke; suchen mit `query`, `category`,
+  `kind`, `muscle`).
 - `block_review`: Plan gegen Ist eines Blocks, Varianten-Faktoren; `exercise_history`: eine Übung
-  Tag für Tag; `weekly_series`: e1RM, harte Sätze und RPE je Woche; `training_load`: gemeinsame
-  Last aus Kraft und Rad mit Fitness, Ermüdung, Form und Blockvergleich; `list_activities`:
+  Tag für Tag; `ride_history`: eine Radeinheit Fahrt für Fahrt (Serien, Zeit im Ziel, Watt je
+  Herzschlag); `weekly_series`: e1RM, harte Sätze und RPE je Woche, harte Sätze je Muskel und
+  systemische Last (Thema `methods`); `training_load`: gemeinsame Last aus Kraft und Rad mit
+  Fitness, Ermüdung, Form und Blockvergleich; `list_activities`:
   importierte Fahrten und andere Sportarten (zählen nicht in `weekly_series`, plane die Belastung
   mit beiden zusammen); `list_blocks`: alle Blöcke. Die Reihen zeigen ohne `from` die letzten 16
   Wochen und sagen, was davor liegt; frag ältere Wochen nur gezielt ab.
@@ -224,11 +227,12 @@ Spanne und Begründung in zwei, drei Sätzen.
   Wochen. Tagesdatum als reiner Kalendertag `yyyy-MM-dd`.
 - Jeder Krafttag auf einem Wochentag aus `trainingWeekdays`, pro Woche jeder Wochentag höchstens
   einmal. Radtage müssen nicht auf `trainingWeekdays` liegen.
-- Radtage bevorzugt aus der Intervall-Bibliothek: `cycling` { `templateId`, `scalePercent`? } mit
-  einer id aus `ride_templates`.
-- Übungen über `exerciseId`; nur wirklich fehlende Übungen in `newExercises` (gleicher Name wie
-  eine vorhandene wird abgelehnt, Kategorie mit einem Namen aus `profile` › `categories`, sonst
-  landet die Übung ohne Kategorie).
+- Radtage: `cycling` { `templateId`, `scalePercent`? } aus `ride_templates`; fehlt eine Einheit,
+  leg sie unter `rideTemplates` an.
+- Übungen über `exerciseId`. Vor jeder neuen Übung `list_exercises` mit `query` (englisch) oder
+  `muscle` durchsuchen; nur wirklich fehlende in `newExercises`, mit englischem Namen und
+  `muscleShares` (gleicher Name wird abgelehnt, ähnliche nennt eine Warnung; Kategorie aus
+  `profile` › `categories`).
 - `basedOnExportAt` = `contextExportedAt`, `createdBy` = `"Claude"`.
 
 ## Thema methods: Welche Art Block zu welchem Ziel passt
@@ -247,16 +251,30 @@ desselben Typs keinen e1RM-Zuwachs, wechsle den Typ.
 
 **Umfang.** Für Muskelaufbau zählt der Muskel, nicht nur der Hauptlift: Varianten und
 Accessories, die ihn treffen, zählen etwa halb mit. Ein Praxis-Richtwert sind 10 bis 20 harte
-Sätze je Muskel und Woche; mehr bringt mit abnehmendem Nutzen mehr. Für Kraft reichen deutlich
+Sätze je Muskel und Woche; mehr bringt mit abnehmendem Nutzen mehr. `weekly_series` zählt sie
+je Muskel genau so (`muscles`: direkte Muskeln 1, andere ab 15 % Anteil 0,5), gemacht und geplant;
+`validate_plan` zeigt beides für einen Blockplan je Woche (`summary.muscleWeeks`).
+
+**Systemische Last.** Jede Übung hat eine Last je hartem Satz (`systemicLoad`: Seitheben 0,05 …
+Kniebeuge 1,0), gewichtet mit der RPE (7: 0,5, 8: 0,7, 9: 0,85, ab 9,5: 1). `weekly_series` summiert
+sie je Woche. Steigt sie stark, plane die Woche danach leichter oder lege schwere Hauptlifts nicht
+auf Folgetage; ersetze bei hoher Last eine schwere Variante eher durch eine Übung mit wenig Last.
+Neue Hebe-Übungen bekommen in `newExercises` ein `systemicLoad` wie vergleichbare aus `list_exercises`. Für Kraft reichen deutlich
 weniger, wenn die schweren Sätze stimmen (etwa 3 bis 6 schwere Sätze je Lift und Woche).
 Jeden Hauptlift möglichst zweimal pro Woche, das hilft vor allem der Kraft.
 
-**Radeinheiten.** Die Bibliothek (`ride_templates`) ordnet nach Kategorie. Im Aufbau etwa:
+**Radeinheiten.** Die Bibliothek (`ride_templates`) ordnet nach Kategorie. Fehlt eine Einheit,
+legst du sie im Block- oder Revisionsplan unter `rideTemplates` an (wie neue Übungen); sie bleibt
+in meiner Bibliothek. Im Aufbau etwa:
 Grundlage, dann Sweet Spot und Schwelle, dann VO2max; je Block eine Hauptreiz-Art steigern, zuerst
-die Dauer im Zielbereich, dann die Watt. Für VO2max wirken kurze Intervalle wie 30/15 besonders gut.
+die Dauer im Zielbereich, dann die Watt; prüfe mit `ride_history`, ob die Serien im Ziel liegen
+(`inTarget%` ab 90) und die RPE passt. Für VO2max wirken kurze Intervalle wie 30/15 besonders gut.
 Bei wenigen Stunden pro Woche dürfen beide intensiven Einheiten schwellennah sein; bei vielen
 Stunden eher polarisiert (viel locker, wenig sehr hart). Zonen der App als Anteil der FTP: Z1 unter
 55 %, Z2 bis 75 %, Z3 bis 90 %, Z4 bis 105 %, Z5 bis 120 %, Z6 darüber.
+Lange lockere ERG-Abschnitte (ab 20 Minuten unter 75 % FTP) bremst die App selbst um bis zu 15 %,
+wenn der Puls über der Obergrenze des Pulsziels bleibt (ohne Pulsziel: Beginn Zone 3). Plane eine
+Grundlagenfahrt darum als einen langen Abschnitt, nicht in kurze Stücke zerteilt.
 
 **Einsteiger** (weniger als etwa ein Jahr regelmäßiges Training, oft betreute Athleten): einfache
 Steigerung von Woche zu Woche, wenige Varianten, Wiederholungen eher 5 bis 10, Hauptlifts um RPE 8.
@@ -352,7 +370,8 @@ vergangene Tage bleiben, wie sie sind; jeder Tag behält seine Art (Kraft oder R
   nicht unter 6; reicht das nicht, weniger Sätze.
 - Fällt eine Übung aus, nimm sie aus den betroffenen Tagen und schreib den Grund in die
   Tagesnotiz. Zurück kommt sie einen RPE-Punkt tiefer als vorher geplant.
-- Verlängern (`newWeeks`) nur auf meinen Wunsch.
+- Verlängern (`newWeeks`) und Kürzen nur auf meinen Wunsch. Eine leer gewordene Woche entfällt
+  von selbst, spätere rücken auf; eine schon leere streichst du mit `removeWeeks`.
 - Erst der Vorschlag je Tag alt → neu mit Grund, dann `validate_plan`, speichern nach meinem Go.
   Habe ich einen der Tage seit dem Export trainiert oder geändert, lehnt die App die Datei ab: neu exportieren, neu prüfen.
 
@@ -402,6 +421,11 @@ Dabei prüfen:
   allen Sätzen gelernt) oder liegt `observedFactor` aus mindestens 4 verlässlichen Sätzen in
   mindestens 2 Wochen um mehr als 0,03 daneben, schlag einen neuen vor und gib ihn nach meinem Go als
   `exerciseAdjustments` im nächsten Block- oder Wochenplan mit.
+- **Last und Muskeln** passen sich nicht selbst an. Wirkt der erste Arbeitssatz eines Hauptlifts
+  nach einer Übung mit hoher `systemicLoad` über mehrere Wochen deutlich schwerer als geplant (nur
+  Einheiten mit Satzzeiten `t`, also live geloggt), oder passen die Muskelanteile einer Übung nicht,
+  schlag einen neuen Wert mit Grund vor und gib ihn nach meinem Go als `exerciseAdjustments`
+  (`systemicLoad`, `muscleShares`) mit; die Vorschau zeigt mir alt → neu.
 - **Leistungsprofil:** Die App schlägt neue Bestwerte nach der Fahrt selbst vor, senkt aber nie.
   Liegen die Bestwerte der letzten Fahrten (`profile` › `recentRides`) über mehrere Wochen
   deutlich unter dem Profil (z. B. 95 % der besten 20 Minuten mehr als 5 % unter
@@ -413,8 +437,8 @@ Dabei prüfen:
   Untergrenze aus dem, was ich gefahren bin. Plane mit der eingetragenen FTP, nicht mit der
   Schätzung (die App rechnet alle Watt daraus), und nimm `aerobicWatts` als Zeichen, wie die Grundlage läuft.
   `best20minW` und `recent` des Rads zeigen Gefahrenes, nicht die Form (die steht in `estimate`).
-  Fitter oder weniger fit erst ab etwa 6 % Watt je Herzschlag zwischen zwei Fahrten; darunter ist es
-  meist Tagesform.
+  Ob ich auf dem Rad fitter werde, sagt `ride_history` › `trend` je Einheit (Regel der App);
+  kleinere Unterschiede sind meist Tagesform.
 - **Offene Beschwerden** im Notizbuch: besser, gleich, schlechter? Eintrag anpassen.
 
 ## Thema history: Alte Trainings nachtragen

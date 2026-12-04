@@ -13,6 +13,10 @@ acceptance-criteria:
     text: Given the library list, when it is sorted, then a tap steps from A to Z to shortest to longest and back, ignoring case, equal lengths by name.
   - key: hk11
     text: Given a ride, when its strip is drawn, then it spans the full width, keeps short sprints visible and is coloured by zone.
+  - key: gvp6
+    text: Given the built-in 30/15 ride, when it is checked, then its 30-second efforts and its 15-second recoveries between them aim at a cadence of 90 to 100 rpm, its warm-up, the rest between the sets and its cool-down at 75 to 85 rpm, and its segment durations are those of before.
+  - key: v96g
+    text: Given the built-in 60-minute endurance ride and the sub-threshold 2 × 20 ride, when they are checked, then warm-up, recoveries and cool-down aim at 75 to 85 rpm, the endurance part at 85 to 90 rpm and the sub-threshold efforts at 85 to 95 rpm, and their segment durations are those of before.
 packages:
   - { id: d2fa0dc1-1c81-4c50-90ba-ce0e9bdab847, version: n2:579a061a26fb802c, title: Planning rides }
 verification-method: test

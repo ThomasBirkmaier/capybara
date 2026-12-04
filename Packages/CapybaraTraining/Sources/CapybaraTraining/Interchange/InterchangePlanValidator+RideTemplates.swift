@@ -2,7 +2,8 @@ import Foundation
 
 /// New ride templates a plan adds to the athlete's own library (issue #463): a fresh id that
 /// isn't a built-in one, a name, at least one segment, positive durations and percentages.
-/// Replacing one of the athlete's own templates by its id is allowed.
+/// Replacing one of the athlete's own templates by its id is allowed. Issue #856: `basedOn`
+/// follows the lineage rules (`checkRideTemplateLineage`).
 extension InterchangePlanValidator.Run {
 
     nonisolated mutating func checkRideTemplates() {
@@ -37,6 +38,7 @@ extension InterchangePlanValidator.Run {
                 checkHeartRate(segment, path: segmentPath)
             }
         }
+        checkRideTemplateLineage()
     }
 
     /// Issue #631: a heart-rate target in % of the maximum or of the LTHR, within what a heart can

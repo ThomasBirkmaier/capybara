@@ -15,6 +15,32 @@ struct PlanToolsTests {
             .filter { $0.hasSuffix(".capyplan") }.sorted()
     }
 
+    /// A ride template as plan JSON text.
+    private static func template(
+        _ id: String, _ seconds: [Int], basedOn: String? = nil, cadence: Bool = false
+    ) -> String {
+        let extra = cadence ? #","cadence":{"lower":85,"upper":95}"# : ""
+        let segments = seconds.map { seconds in
+            #"{"name":"Tempo","seconds":\#(seconds),"mode":"erg","#
+                + #""power":{"reference":"threshold","lowerPercent":80,"upperPercent":85}\#(extra)}"#
+        }
+        let base = basedOn.map { #","basedOn":"\#($0)""# } ?? ""
+        return #"{"id":"\#(id)","name":"Tempo","category":"sweetSpot"\#(base),"segments":["#
+            + segments.joined(separator: ",") + "]}"
+    }
+
+    /// An exchange folder whose athlete has the own template `custom-tempo` (600 s, 900 s).
+    private static func folderWithOwnTempo() throws -> URL {
+        let folder = try ExchangeFixture.makeFolder()
+        let url = ExchangeFixture.contextFile(in: folder)
+        let context = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+            .replacingOccurrences(
+                of: #""rideTemplates":[]"#, with: #""rideTemplates":["# + template("custom-tempo", [600, 900]) + "]"
+            )
+        try Data(context.utf8).write(to: url)
+        return folder
+    }
+
     @Test("A valid block plan passes the app's validator and writes nothing")
     func sr_b584e197_ak_jv5d_validateBlockPlan() throws {
         let folder = try ExchangeFixture.makeFolder()
@@ -25,6 +51,64 @@ struct PlanToolsTests {
         #expect(result["errors"] == .array([]))
         #expect(result["summary"]?["days"]?.intValue == 1)
         #expect(try planFiles(in: folder).isEmpty)
+    }
+
+    @Test("The summary says per new ride template whether its rides compare with its lineage (issue #856)")
+    func sr_b584e197_ak_rkt6_templateVersions() throws {
+        let folder = try Self.folderWithOwnTempo()
+        let templates = [
+            Self.template("custom-tempo", [600, 900], cadence: true),
+            Self.template("custom-tempo-long", [600, 1_200], basedOn: "custom-tempo"),
+            Self.template("custom-tempo-cadence", [600, 900], basedOn: "custom-tempo", cadence: true),
+            Self.template("custom-fresh", [1_800])
+        ].joined(separator: ",")
+        let planText = ExchangeFixture.validBlockPlan.encodedString()
+            .replacingOccurrences(of: #"{"basedOnExportAt""#, with: #"{"rideTemplates":["# + templates + #"],"basedOnExportAt""#)
+        let plan = try JSONValue.decode(Data(planText.utf8))
+
+        let result = try ExchangeFixture.tools(folder: folder).call("validate_plan", arguments: ["plan": plan])
+        #expect(result["valid"]?.boolValue == true)
+        guard case .array(let entries)? = result["summary"]?["rideTemplates"] else {
+            Issue.record("no rideTemplates in the summary")
+            return
+        }
+        #expect(entries.map { $0["id"]?.stringValue } == ["custom-tempo", "custom-tempo-long", "custom-tempo-cadence", "custom-fresh"])
+        #expect(entries.map { $0["comparableWith"]?.stringValue } == ["custom-tempo", nil, "custom-tempo", nil])
+        #expect(entries.map { $0["newVersion"]?.boolValue } == [nil, true, nil, nil])
+
+        // Without new templates the summary has none.
+        let plain = try ExchangeFixture.tools(folder: folder)
+            .call("validate_plan", arguments: ["plan": ExchangeFixture.validBlockPlan])
+        #expect(plain["summary"]?["rideTemplates"] == nil)
+    }
+
+    @Test("A revision's summary says per new ride template whether its rides compare (issue #856)")
+    func sr_b584e197_ak_rkt6_revisionTemplateVersions() throws {
+        let folder = try Self.folderWithOwnTempo()
+        let tools = ExchangeFixture.tools(folder: folder)
+        let revisionText = RevisionToolsTests.revision(days: [RevisionToolsTests.lighterMonday]).encodedString()
+        let longer = Self.template("custom-tempo-long", [600, 1_200], basedOn: "custom-tempo")
+        let withTemplate = revisionText.replacingOccurrences(
+            of: #""basedOnExportAt""#, with: #""rideTemplates":["# + longer + #"],"basedOnExportAt""#
+        )
+        #expect(withTemplate != revisionText)
+        let result = try tools.call("validate_plan", arguments: ["plan": JSONValue.decode(fromText: withTemplate)])
+        #expect(result["kind"]?.stringValue == "revision")
+        #expect(result["valid"]?.boolValue == true, "\(result)")
+        guard case .array(let entries)? = result["summary"]?["rideTemplates"] else {
+            Issue.record("no rideTemplates in the revision's summary")
+            return
+        }
+        #expect(entries.map { $0["id"]?.stringValue } == ["custom-tempo-long"])
+        #expect(entries.first?["newVersion"]?.boolValue == true)
+        #expect(entries.first?["comparableWith"] == nil)
+
+        // Without new templates the summary has none.
+        let plain = try tools.call(
+            "validate_plan", arguments: ["plan": RevisionToolsTests.revision(days: [RevisionToolsTests.lighterMonday])]
+        )
+        #expect(plain["valid"]?.boolValue == true)
+        #expect(plain["summary"]?["rideTemplates"] == nil)
     }
 
     @Test("An invalid plan lists the app's error with its path")

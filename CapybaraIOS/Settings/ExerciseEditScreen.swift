@@ -4,7 +4,7 @@ import CapybaraTraining
 
 /// One exercise: name, kind, what a set counts and its load up front, a variation's derived
 /// 1RM (base × factor, required) right below; the muscle shares behind "Advanced" (issue #522).
-/// The strain factor is curated catalog data and no longer shown (see #506). `exercise == nil` =
+/// The systemic load (`strainFactor`) is curated catalog data, shown read only (#506, #862). `exercise == nil` =
 /// create (as a sheet with its own cancel button, or pushed from `QuickExerciseCreateSheet`'s
 /// "More options", seeded with its answers and without a Cancel of its own).
 struct ExerciseEditScreen: View {
@@ -239,6 +239,13 @@ struct ExerciseEditScreen: View {
                 }
             }
 
+            // The stored exercise's value: hidden while the kind is being changed, and for holds,
+            // which produce no strain.
+            if let exercise, kind == exercise.kind, exercise.target == .reps,
+               let load = Strain.effectiveFactor(for: exercise, allMetrics: allMetrics) {
+                systemicLoadSection(load)
+            }
+
             // Issue #431: the exercise's all-time progress, pushed onto Settings' stack. Absent in
             // the create flow (nothing logged yet).
             if let exercise, !exercise.isDeleted {
@@ -294,6 +301,33 @@ struct ExerciseEditScreen: View {
         .onAppear(perform: loadOnce)
         .onChange(of: baseId) { _, newBaseId in
             seedMuscleSharesFromBase(newBaseId)
+        }
+    }
+
+    /// Issue #862: the exercise's systemic load per hard set, read only — the catalog rates it,
+    /// and Claude's plans change it only after the athlete confirms them in the preview.
+    private func systemicLoadSection(_ load: Double) -> some View {
+        Section {
+            LabeledContent("Systemic load") {
+                let value = load.formatted(.number.precision(.fractionLength(0...3)))
+                Text(verbatim: "\(Self.levelName(SystemicLoad.level(of: load))) · \(value)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .capyListRow()
+        } footer: {
+            // swiftlint:disable:next line_length
+            Text("How much a hard set tires the whole body, from 0.05 (lateral raise) to 1.0 (squat). Claude can suggest a new value with its plan; it changes only when you import that plan.")
+        }
+    }
+
+    private static func levelName(_ level: SystemicLoad.Level) -> String {
+        switch level {
+        case .veryLow: String(localized: "Very low")
+        case .low: String(localized: "Low")
+        case .moderate: String(localized: "Moderate")
+        case .high: String(localized: "High")
+        case .veryHigh: String(localized: "Very high")
         }
     }
 

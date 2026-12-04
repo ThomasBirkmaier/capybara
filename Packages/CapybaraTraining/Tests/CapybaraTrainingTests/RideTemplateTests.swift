@@ -60,6 +60,42 @@ struct RideTemplateTests {
         #expect(subThreshold.totalSeconds == 600 + 2 * 1_200 + 300 + 600)
     }
 
+    @Test("30/15 aims efforts and the recoveries between them at 90–100 rpm, the rest at 75–85 (issue #856)")
+    func sr_00f7cc6f_ak_gvp6_thirtyFifteenCadence() throws {
+        let thirtyFifteen = try Self.template("vo2max-2x8-30-15")
+        let efforts = thirtyFifteen.segments.filter { $0.name.hasPrefix("On") }
+        let recoveries = thirtyFifteen.segments.filter { $0.name.hasPrefix("Off") }
+        let others = thirtyFifteen.segments.filter { !$0.name.hasPrefix("On") && !$0.name.hasPrefix("Off") }
+        #expect(efforts.count == 16)
+        #expect(efforts.allSatisfy { $0.seconds == 30 && $0.cadence == TargetCorridor.Range(90, 100) })
+        #expect(recoveries.count == 16)
+        #expect(recoveries.allSatisfy { $0.seconds == 15 && $0.cadence == TargetCorridor.Range(90, 100) })
+        // Warm-up, the rest between the two sets and cool-down.
+        #expect(others.map(\.seconds) == [600, 180, 600])
+        #expect(others.allSatisfy { $0.cadence == TargetCorridor.Range(75, 85) })
+        // The durations of before, in order, so earlier rides of it still compare.
+        let set = Array(repeating: [30, 15], count: 8).flatMap { $0 }
+        #expect(thirtyFifteen.segmentSeconds == [600] + set + [180] + set + [600])
+    }
+
+    @Test("Endurance 60 and sub-threshold 2 × 20 carry their cadence targets, durations unchanged (issue #856)")
+    func sr_00f7cc6f_ak_v96g_enduranceAndSubThresholdCadence() throws {
+        let easy = TargetCorridor.Range(75, 85)
+        let endurance = try Self.template("endurance-60")
+        #expect(endurance.segmentSeconds == [600, 2_400, 600])
+        #expect(endurance.segments.map(\.cadence) == [easy, TargetCorridor.Range(85, 90), easy])
+
+        let subThreshold = try Self.template("subthreshold-2x20")
+        #expect(subThreshold.segmentSeconds == [600, 1_200, 300, 1_200, 600])
+        let work = TargetCorridor.Range(85, 95)
+        #expect(subThreshold.segments.map(\.cadence) == [easy, work, easy, work, easy])
+
+        // The other built-ins keep their warm-up and cool-down without a cadence target.
+        let threshold = try Self.template("threshold-3x8")
+        #expect(threshold.segments.first?.cadence == nil)
+        #expect(threshold.segments.last?.cadence == nil)
+    }
+
     @Test("Lookup: built-in first, then the athlete's own")
     func sr_00f7cc6f_ak_fvd3_lookup() throws {
         let own = RideTemplate(

@@ -124,6 +124,33 @@ struct LiftProgressionView: View {
         }
     }
 
+    /// One line of a block chart as the readout (issue #865) reads it.
+    struct ReadoutSeries {
+        var label: String
+        var color: Color
+        var value: (LiftProgression.LiftPoint) -> Double?
+        var format: (Double) -> String
+    }
+
+    /// The readout at the session nearest the finger that carries a value on any of `series`:
+    /// "Week 2 · 12 Jun 2026" and each line's value there.
+    func readout(at x: Double, _ series: [ReadoutSeries]) -> ChartReadoutContent<Double>? {
+        let carrying = points.filter { point in series.contains { $0.value(point) != nil } }
+        guard let index = ChartReadout.nearestIndex(to: x, in: carrying.map { Double($0.index) }) else {
+            return nil
+        }
+        let point = carrying[index]
+        let rows = series.compactMap { line in
+            line.value(point).map { ChartReadoutRow(line.label, line.format($0), color: line.color, y: $0) }
+        }
+        let cycle = point.cycleName.isEmpty
+            ? String(localized: "Week \(point.cycleNumber)")
+            : point.cycleName
+        return ChartReadoutContent(
+            x: Double(point.index), title: "\(cycle) · \(ReadoutText.day(point.date))", rows: rows
+        )
+    }
+
     /// "Week 2, 12 Jun 2026" — a point mark's accessibility label: its week (named, or
     /// "Week N" when unnamed) plus its date.
     func pointAccessibilityLabel(_ point: LiftProgression.LiftPoint) -> String {

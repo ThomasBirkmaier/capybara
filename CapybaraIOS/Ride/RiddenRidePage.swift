@@ -410,35 +410,53 @@ extension RiddenRidePage {
             .joined(separator: " · ")
     }
 
+    /// With the pedals' "L / R" column the names no longer fit beside the figures (issue #501,
+    /// "Threshol…" at 402 pt): each name then stands on its own line above its figures.
     private func intervalsGrid(_ summary: RideAnalysis.Summary) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: CapyTheme.space8, verticalSpacing: CapyTheme.space8) {
+        let hasBalance = summary.balanceLeft != nil
+        return Grid(alignment: .leading, horizontalSpacing: CapyTheme.space8, verticalSpacing: CapyTheme.space8) {
             GridRow {
-                Text("Interval")
+                if !hasBalance {
+                    Text("Interval")
+                }
                 Text(verbatim: TargetCorridor.Metric.power.unit)
                 Text(verbatim: TargetCorridor.Metric.heartRate.unit)
                 Text(verbatim: TargetCorridor.Metric.cadence.unit)
                 Text("In target")
-                if summary.balanceLeft != nil {
+                if hasBalance {
                     Text(verbatim: "L / R")
                 }
             }
             .capyOverline()
             .foregroundStyle(.secondary)
             ForEach(summary.intervals, id: \.index) { interval in
-                GridRow(alignment: .center) {
+                if hasBalance {
                     Text(interval.name)
                         .font(.capyLabel)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .padding(.top, CapyTheme.space4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    number(interval.avgPower)
-                    number(interval.avgHeartRate)
-                    number(interval.avgCadence)
-                    inTargetBar(interval.inTarget)
-                    if summary.balanceLeft != nil {
+                    GridRow(alignment: .center) {
+                        number(interval.avgPower)
+                        number(interval.avgHeartRate)
+                        number(interval.avgCadence)
+                        inTargetBar(interval.inTarget)
                         balanceCell(interval.balanceLeft)
                     }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    GridRow(alignment: .center) {
+                        Text(interval.name)
+                            .font(.capyLabel)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        number(interval.avgPower)
+                        number(interval.avgHeartRate)
+                        number(interval.avgCadence)
+                        inTargetBar(interval.inTarget)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
     }

@@ -114,12 +114,32 @@ nonisolated public struct InterchangeWeekPlanState: Equatable, Sendable {
         public var days: [Day]
         /// Issue #762: the week's ride scaling (`TrainingCycle.rideScalePercent`), for a revised ride.
         public var rideScalePercent: Int?
+        /// Issue #855: week 1 (the block's root) or, in a block without a root marker, its only
+        /// authored week — never removed, as "Delete week" never offers it (`isProtected(…)`).
+        public var isProtected: Bool
+        /// Issue #855: the week this one was created from ("Create weeks"), if any. A week others were
+        /// created from is never removed while they stay.
+        public var generatedFromWeekId: UUID?
 
-        public init(id: UUID, name: String, days: [Day], rideScalePercent: Int? = nil) {
+        public init(
+            id: UUID, name: String, days: [Day], rideScalePercent: Int? = nil, isProtected: Bool = false,
+            generatedFromWeekId: UUID? = nil
+        ) {
             self.id = id
             self.name = name
             self.days = days
             self.rideScalePercent = rideScalePercent
+            self.isProtected = isProtected
+            self.generatedFromWeekId = generatedFromWeekId
+        }
+
+        /// `BlockPlanner.canDeleteCycle` negated, on plain values: a generated week is never
+        /// protected; among the authored ones the root is, or, without a root marker, the last one.
+        /// `authoredRootFlags` holds `isRoot` of every authored (not generated) week of the block.
+        public static func isProtected(isRoot: Bool, isGenerated: Bool, authoredRootFlags: [Bool]) -> Bool {
+            if isGenerated { return false }
+            if authoredRootFlags.contains(true) { return isRoot }
+            return authoredRootFlags.count <= 1
         }
     }
 

@@ -9,10 +9,11 @@ import Foundation
 ///   stored blobs on the main actor; `evaluate` decodes and measures one ride and runs anywhere,
 ///   so the app can do the whole list off the main thread.
 /// - **Same route.** Two rides with a route take the same one when they start within
-///   `sameStartMeters`, their distances differ by at most `distanceTolerance`, and the points
-///   at half their distance lie within `max(halfwayMinimumMeters, halfwayShare × distance)`
-///   of each other. The halfway point tells a loop to the east from one to the west that
-///   starts at the same door.
+///   `sameStartMeters`, their distances differ by at most `distanceTolerance`, they go the same
+///   way round, and their whole tracks lie on each other (issue #861, `ActivityComparisons+Track`):
+///   of each ride's track at most `maxOffShare`, and never more than `maxOffStretchMeters` in one
+///   piece, lies farther than `corridorMeters` from the other's. A short detour stays the same
+///   route; another road for a stretch, or a loop the other way round, does not.
 /// - **Best notes.** Per window (5 s to 20 min): "best so far" when no earlier ride with that
 ///   window reached it, "best since <date>" when the last earlier ride that did lies at least
 ///   `bestSinceDays` back. Only earlier rides count, so the note says what it said that day.
@@ -34,17 +35,20 @@ nonisolated public enum ActivityComparisons {
         }
     }
 
-    /// What identifies a route: where it starts, where it is at half its distance, and how long
-    /// it is.
+    /// What identifies a route: where it starts, where it is at half its distance, how long it
+    /// is, and (issue #861) its track, a position every `trackStepMeters` along it.
     nonisolated public struct RouteKey: Equatable, Sendable {
         public var start: Coordinate
         public var halfway: Coordinate
         public var distanceMeters: Double
+        /// Empty in a key kept in a `RideFingerprint`, which compares with nothing.
+        public var track: [Coordinate]
 
-        public init(start: Coordinate, halfway: Coordinate, distanceMeters: Double) {
+        public init(start: Coordinate, halfway: Coordinate, distanceMeters: Double, track: [Coordinate] = []) {
             self.start = start
             self.halfway = halfway
             self.distanceMeters = distanceMeters
+            self.track = track
         }
     }
 
@@ -170,7 +174,8 @@ nonisolated public enum ActivityComparisons {
         return RouteKey(
             start: Coordinate(latitude: start.latitude, longitude: start.longitude),
             halfway: Coordinate(latitude: halfway.latitude, longitude: halfway.longitude),
-            distanceMeters: distanceMeters
+            distanceMeters: distanceMeters,
+            track: track(series)
         )
     }
 
@@ -185,13 +190,22 @@ nonisolated public enum ActivityComparisons {
         return 2 * radius * atan2(sqrt(chord), sqrt(max(0, 1 - chord)))
     }
 
+    /// Whether two routes are the same: the same start, a similar distance, the same way round,
+    /// and tracks that lie on each other (issue #861). A key without a track is the same as none.
     public static func isSameRoute(_ first: RouteKey, _ second: RouteKey) -> Bool {
         let longer = max(first.distanceMeters, second.distanceMeters)
         guard longer > 0, abs(first.distanceMeters - second.distanceMeters) <= longer * distanceTolerance else {
             return false
         }
         guard meters(first.start, second.start) <= sameStartMeters else { return false }
-        return meters(first.halfway, second.halfway) <= max(halfwayMinimumMeters, halfwayShare * longer)
+        guard first.track.count > 1, second.track.count > 1 else { return false }
+        // The same way round: a quarter and three quarters along, both rides are in the same place.
+        let tolerance = max(halfwayMinimumMeters, halfwayShare * longer)
+        for share in [0.25, 0.75] {
+            let apart = meters(point(first.track, at: share), point(second.track, at: share))
+            guard apart <= tolerance else { return false }
+        }
+        return liesOn(first.track, second.track) && liesOn(second.track, first.track)
     }
 
     /// The other rides of `rides` on the same route as `ride`, newest first; empty when `ride`

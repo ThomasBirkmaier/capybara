@@ -9,8 +9,8 @@ import Foundation
 /// under just one of them; `links` carries the full cross-group split (one link per (group,
 /// exercise) share), so that same lift correctly appears in *both* groups' breakdowns with its
 /// partial tonnage. The links into a group sum exactly to the group's `GroupSlice.tonnage` — both
-/// derive from `exercise tonnage × normalized share` — so each contribution's `share` is a true
-/// fraction (0…1) of the group total.
+/// derive from `exercise tonnage × normalized share` (for hard sets, issue #862: `hard sets × set
+/// credit`) — so each contribution's `share` is a true fraction (0…1) of the group total.
 ///
 /// Pure math over the value-type `Result` (no `@Model` access), mirroring the sibling strength
 /// engines' display-only derivations.

@@ -145,26 +145,17 @@ public struct PlanTools {
                 "firstDay": .text(days.map(\.date).min().map { ExchangeDates.day($0, calendar: calendar) }),
                 "lastDay": .text(days.map(\.date).max().map { ExchangeDates.day($0, calendar: calendar) }),
                 "factorChanges": Self.factorChanges(validation.validatedPlan?.factorChanges ?? []),
-                "replaces": Self.replacement(validation.validatedPlan?.replacement)
+                "replaces": Self.replacement(validation.validatedPlan?.replacement),
+                "rideTemplates": Self.templateVersions(
+                    plan.rideTemplates, custom: exchange.planLibrary.customRideTemplates
+                ),
+                "muscleWeeks": exchange.planMuscleWeeks(plan),
+                "muscleNote": exchange.context.columns.exercises.contains("systemicLoad") ? .null
+                    : .string("This export has no systemic load yet, so the weeks count kind defaults; "
+                        + "update Capybara and tap \"Export now\".")
             ])
         }
         return Verdict(isValid: validation.errors.isEmpty, value: .object(members), suggestedName: name)
-    }
-
-    /// Issue #720: the block the plan replaces (`replacesBlockId`) or that the app will offer to
-    /// update instead of creating a new one; null without one.
-    private static func replacement(_ replacement: InterchangeBlockReplacement?) -> JSONValue {
-        guard let replacement else { return .null }
-        let note = replacement.isExplicit
-            ? "Capybara updates this block in place (it hasn't begun); its id stays."
-            : "The app also offers to update this block instead of creating a second one. To replace it "
-                + "for sure, set \"replacesBlockId\" to its id."
-        return .object([
-            "blockId": .string(replacement.blockId.uuidString),
-            "block": .string(replacement.blockName),
-            "explicit": .bool(replacement.isExplicit),
-            "note": .string(note)
-        ])
     }
 
     private func weekVerdict(_ planData: Data, exchange: ExchangeData, now: Date) -> Verdict {
@@ -215,9 +206,16 @@ public struct PlanTools {
                     "days": .array(days),
                     "newWeeks": revision.newWeekNames.isEmpty
                         ? .null : .array(revision.newWeekNames.map { .string($0) }),
+                    // Issue #855: the weeks that go, and where the block ends afterwards.
+                    "removedWeeks": revision.removedWeekNames.isEmpty
+                        ? .null : .array(revision.removedWeekNames.map { .string($0) }),
+                    "lastDay": .text(revision.lastDay.map { ExchangeDates.day($0, calendar: calendar) }),
                     "untouchedTrainedOrPastDays": .integer(revision.lockedDayCount),
                     "endsBlock": revision.endsBlock ? .bool(true) : .null,
                     "factorChanges": Self.factorChanges(revision.factorChanges),
+                    "rideTemplates": Self.templateVersions(
+                        revision.plan.rideTemplates, custom: library.customRideTemplates
+                    ),
                     "note": "Show the athlete these changes and save only what they agreed to."
                 ])
             ])
@@ -262,19 +260,6 @@ public struct PlanTools {
             "exercises": exercises,
             "ride": ride
         ])
-    }
-
-    /// Issue #603: the adjusted variations, old → new; null without any.
-    private static func factorChanges(_ changes: [InterchangeFactorChange]) -> JSONValue {
-        guard !changes.isEmpty else { return .null }
-        return .array(changes.map { change in
-            .compact([
-                "exercise": .string(change.name),
-                "from": .decimal(change.oldFactor),
-                "to": .decimal(change.newFactor),
-                "reason": .string(change.reason)
-            ])
-        })
     }
 
     /// Issue #590: past training with its performed sets, checked against the library and every

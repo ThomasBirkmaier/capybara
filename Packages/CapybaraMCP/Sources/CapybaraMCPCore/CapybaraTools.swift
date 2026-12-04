@@ -36,7 +36,7 @@ public struct CapybaraTools {
 
     // MARK: - Definitions
 
-    public static let tools: [Tool] = dataTools + notebookTools
+    public static let tools: [Tool] = dataTools + rideTools + notebookTools
 
     private static let dataTools: [Tool] = [
         Tool(
@@ -54,7 +54,8 @@ public struct CapybaraTools {
                         "type": "string",
                         "enum": .array(GuideLibrary.topics.map(JSONValue.string)),
                         "description": """
-                            block (plan a block), concurrent (strength and bike in one week), injury \
+                            block (plan a block), methods (which kind of block suits which goal), concurrent \
+                            (strength and bike in one week), injury \
                             (complaints, illness, breaks, coming back), week (lay out the coming week), review \
                             (evaluate a block), history (old records), log (scanned weekly sheet).
                             """
@@ -154,8 +155,10 @@ public struct CapybaraTools {
         Tool(
             name: "ride_templates",
             description: """
-                The interval library for ride days: id, name, category, minutes and segment count as a table. \
-                Pass id for one template's segments (relative targets).
+                The interval library for ride days: id, name, category, minutes, segment count and basedOn as \
+                a table. Pass id for one template's segments (relative targets). A block plan or revision may \
+                add missing templates under rideTemplates (plan-v1, section block); basedOn keeps a variant \
+                comparable with its base.
                 """,
             inputSchema: schema([
                 "id": property("string", "One template's id."),
@@ -168,12 +171,24 @@ public struct CapybaraTools {
         Tool(
             name: "list_exercises",
             description: """
-                The exercise library as a table: id, name, kind, target, load, category, base exercise, 1RM \
-                factor and current 1RM. Without a filter only the main lifts and the exercises of the recent and \
-                planned blocks; search with query, category or kind, or pass all.
+                The exercise library as a table: id, name, kind, target, load, category, muscles (share in \
+                percent), systemic load per hard set (0.05 lateral raise … 1.0 squat), base exercise, 1RM factor \
+                and current 1RM. Without a filter only the main lifts and the \
+                exercises of the recent and planned blocks; search with query, category, kind or muscle, or pass \
+                all. Search here before every new exercise: the library likely has it under an English name.
                 """,
             inputSchema: schema([
-                "query": property("string", "Part of the exercise name, case-insensitive."),
+                "query": property(
+                    "string", "Part of the exercise name or its words in any order, case-insensitive (English names)."
+                ),
+                "muscle": property(
+                    "string",
+                    """
+                    Only exercises training this muscle group (at least 15 %), most first: chest, shoulders, triceps, \
+                    biceps, forearms, lats_upper_back, lower_back_erectors, traps_neck, core, quads, hamstrings, \
+                    glutes, calves.
+                    """
+                ),
                 "category": property("string", "Only this category (a name from profile's categories)."),
                 "kind": property(
                     "string", "Only this kind: main_lift, variation, accessory, warm_up, mobility, stretch, rehab."
@@ -199,15 +214,19 @@ public struct CapybaraTools {
             description: """
                 One row per week across all blocks, the same numbers as the app's Statistics: per main lift \
                 e1RM, hard sets (done and planned) and first-set/planned RPE; for rides count, minutes, kJ and \
-                average power. Tables: liftColumns once, then per lift one array per week; flags (deload) are \
-                0/1. Default range: the last 16 weeks; pass from for older weeks (the answer counts what it \
-                left out).
+                average power; per week the hard sets per muscle (direct muscles 1, others with a share of at \
+                least 15 % 0.5) and the systemic load (Σ exercise load × RPE weight), done and planned. \
+                Tables: liftColumns once, then per lift one array per week; flags (deload) are 0/1. Default \
+                range: the last 16 weeks; pass from for older weeks (the answer counts what it left out).
                 """,
             inputSchema: schema([
                 "exercise": property("string", "Only this main lift (name or id)."),
                 "from": property("string", "First week start, yyyy-MM-dd."),
                 "to": property("string", "Last week start, yyyy-MM-dd."),
-                "includeRides": property("boolean", "Include the ride weeks (default true; ignored with exercise).")
+                "includeRides": property("boolean", "Include the ride weeks (default true; ignored with exercise)."),
+                "includeMuscles": property(
+                    "boolean", "Include hard sets per muscle and systemic load (default true; ignored with exercise)."
+                )
             ])
         ),
         Tool(
@@ -368,13 +387,8 @@ extension CapybaraTools {
             return try notesTool(name, arguments: arguments, in: athletes.resolve(athlete))
         case "exercise_history", "weekly_series", "training_load":
             return try seriesTool(name, arguments: arguments, in: athletes.resolve(athlete))
-        case "list_activities":
-            let queries = try makeQueries(athletes.resolve(athlete))
-            let range = try queries.range(
-                from: arguments["from"]?.stringValue, to: arguments["to"]?.stringValue,
-                defaultDays: InterchangeCompactExport.contextActivityDays
-            )
-            return try queries.activities(sport: arguments["sport"]?.stringValue, in: range)
+        case "list_activities", "ride_history":
+            return try rideTool(name, arguments: arguments, in: athletes.resolve(athlete))
         case "list_blocks", "block_review":
             return try blockTool(name, arguments: arguments, in: athletes.resolve(athlete))
         case "validate_plan", "patch_plan", "save_plan":
@@ -382,6 +396,20 @@ extension CapybaraTools {
         default:
             throw ExchangeError("Unknown tool \(name).")
         }
+    }
+
+    /// `list_activities` (issue #592) and `ride_history` (issue #873): imported activities and the
+    /// rides of one unit.
+    private func rideTool(
+        _ name: String, arguments: JSONValue, in target: ExchangeFolder
+    ) throws(ExchangeError) -> JSONValue {
+        if name == "ride_history" { return try rideHistory(arguments, in: target) }
+        let queries = try makeQueries(target)
+        let range = try queries.range(
+            from: arguments["from"]?.stringValue, to: arguments["to"]?.stringValue,
+            defaultDays: InterchangeCompactExport.contextActivityDays
+        )
+        return try queries.activities(sport: arguments["sport"]?.stringValue, in: range)
     }
 
     /// `planning_guide` and `format_doc` (issue #620): the Markdown packed with the extension.
@@ -437,7 +465,8 @@ extension CapybaraTools {
         default:
             return queries.exercises(
                 matching: arguments["query"]?.stringValue, category: arguments["category"]?.stringValue,
-                kind: arguments["kind"]?.stringValue, all: arguments["all"]?.boolValue ?? false
+                kind: arguments["kind"]?.stringValue, muscle: arguments["muscle"]?.stringValue,
+                all: arguments["all"]?.boolValue ?? false
             )
         }
     }
@@ -504,7 +533,8 @@ extension CapybaraTools {
         }
         let range = try seriesRange(arguments, queries: queries)
         return queries.weeklySeries(
-            exercise: exercise, in: range, includeRides: arguments["includeRides"]?.boolValue ?? true
+            exercise: exercise, in: range, includeRides: arguments["includeRides"]?.boolValue ?? true,
+            includeMuscles: arguments["includeMuscles"]?.boolValue ?? true
         )
     }
 

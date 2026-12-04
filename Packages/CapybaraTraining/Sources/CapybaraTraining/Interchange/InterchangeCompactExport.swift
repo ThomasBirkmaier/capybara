@@ -134,7 +134,7 @@ nonisolated public enum InterchangeCompactExport {
     nonisolated public struct Columns: Codable, Equatable, Sendable {
         public var exercises = [
             "id", "name", "kind", "target", "load", "baseExerciseId", "oneRepMaxFactor", "category", "catalogKey",
-            "weightStepKg"
+            "weightStepKg", "systemicLoad"
         ]
         public var oneRepMaxes = ["exerciseId", "kg", "source", "since"]
         public var oneRepMaxValues = ["exerciseId", "kg", "source"]

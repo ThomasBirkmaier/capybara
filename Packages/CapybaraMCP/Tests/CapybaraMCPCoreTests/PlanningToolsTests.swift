@@ -89,7 +89,7 @@ struct PlanningToolsTests {
         let url = ExchangeFixture.contextFile(in: folder)
         let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         let template = #"""
-            "rideTemplates":[{"id":"threshold-2x10","name":"Schwelle 2×10","category":"threshold","segments":[
+            "rideTemplates":[{"id":"threshold-2x10","name":"Schwelle 2×10","category":"threshold","basedOn":"threshold-3x8","segments":[
              {"name":"Warm-up","seconds":600,"mode":"erg","power":{"reference":"threshold","lowerPercent":50,"upperPercent":60}},
              {"name":"Work","seconds":1200,"mode":"erg","power":{"reference":"threshold","lowerPercent":95,"upperPercent":100}}]}]
             """#
@@ -99,6 +99,7 @@ struct PlanningToolsTests {
         let rows = ExchangeQueriesTests.objects(list["templates"])
         #expect(rows.first?["id"]?.stringValue == "threshold-2x10")
         #expect(rows.first?["minutes"]?.intValue == 30)
+        #expect(rows.first?["basedOn"]?.stringValue == "threshold-3x8")
         #expect(try tools.call("ride_templates", arguments: ["category": "sprint"])["count"]?.intValue == 0)
         let one = try tools.call("ride_templates", arguments: ["id": "threshold-2x10"])
         guard case .array(let segments)? = one["segments"] else {

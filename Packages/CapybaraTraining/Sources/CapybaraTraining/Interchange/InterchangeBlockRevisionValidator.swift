@@ -114,8 +114,8 @@ extension InterchangeBlockRevisionValidator {
             )
             errors += adjustments.errors
             warnings += adjustments.warnings
-            if plan.days.isEmpty && (plan.exerciseAdjustments ?? []).isEmpty {
-                error(.revisionEmpty, "days", "The revision changes no day and adjusts no exercise.")
+            if plan.days.isEmpty && (plan.exerciseAdjustments ?? []).isEmpty && (plan.removeWeeks ?? []).isEmpty {
+                error(.revisionEmpty, "days", "The revision changes no day or week and adjusts no exercise.")
             }
             guard let block = state.blocks.first(where: { $0.id == plan.blockId }) else {
                 error(.weekUnknownBlock, "blockId", "No block with this id — use a block id from the context file.")
@@ -129,6 +129,9 @@ extension InterchangeBlockRevisionValidator {
             let weekNames = checkNewWeeks(block)
             var finals = initialDays(block)
             let operations = resolveDays(block, weekNames: weekNames, finals: &finals)
+            let removedWeeks = resolveRemovedWeeks(
+                block, weekNames: weekNames, operations: operations, finals: finals
+            )
             checkFinalState(block, weekNames: weekNames, operations: operations, finals: finals)
             checkOneRepMaxes(block)
             let templateReplacements = content.checkReplacedTemplates()
@@ -136,7 +139,7 @@ extension InterchangeBlockRevisionValidator {
             warnings += content.warnings
             guard errors.isEmpty else { return .invalid(errors: errors, warnings: warnings) }
             return .valid(validated(
-                block, weekNames: weekNames, operations: operations, finals: finals,
+                block, weekNames: weekNames, operations: operations, finals: finals, removedWeeks: removedWeeks,
                 factorChanges: adjustments.changes, templateReplacements: templateReplacements
             ))
         }
@@ -159,7 +162,7 @@ extension InterchangeBlockRevisionValidator {
         /// The checked revision: its operations by new date, and what the preview tells.
         private mutating func validated( // swiftlint:disable:this function_parameter_count
             _ block: InterchangeWeekPlanState.Block, weekNames: [String],
-            operations: [InterchangeBlockRevisionOperation], finals: [FinalDay],
+            operations: [InterchangeBlockRevisionOperation], finals: [FinalDay], removedWeeks: Set<Int>,
             factorChanges: [InterchangeFactorChange], templateReplacements: [InterchangeTemplateReplacement]
         ) -> InterchangeValidatedBlockRevision {
             let ordered = operations.sorted { lhs, rhs in
@@ -181,7 +184,9 @@ extension InterchangeBlockRevisionValidator {
             )
             validated.lockedDayCount = block.weeks.flatMap(\.days).filter { !isChangeable($0) }.count
             validated.endsBlock = endsBlock
-            validated.diff = diff(block, weekNames: weekNames, operations: ordered)
+            validated.removedWeekIndices = removedWeeks.sorted()
+            validated.lastDay = finals.map { calendar.startOfDay(for: $0.date) }.max()
+            validated.diff = diff(block, weekNames: weekNames, operations: ordered, removedWeeks: removedWeeks)
             return validated
         }
 

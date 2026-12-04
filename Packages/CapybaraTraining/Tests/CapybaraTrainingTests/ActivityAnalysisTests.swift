@@ -190,26 +190,77 @@ struct ActivityAnalysisTests {
         #expect(abs(east - 500) < 2)
     }
 
-    @Test("Same start, similar distance and the same halfway point make the same route")
-    func sr_bc1cdd13_ak_qscy_sameRoute() {
-        let route = ActivityComparisons.RouteKey(
-            start: coordinate(0), halfway: coordinate(20_000), distanceMeters: 40_000
+    /// The route through `corners` (meters north, east), its track every 50 m along the way.
+    private func loop(_ corners: [(Double, Double)]) -> ActivityComparisons.RouteKey {
+        let track = ActivityComparisons.track(corners.map { coordinate($0.0, $0.1) })
+        let length = zip(track, track.dropFirst()).map { ActivityComparisons.meters($0, $1) }.reduce(0, +)
+        return ActivityComparisons.RouteKey(
+            start: track[0], halfway: track[track.count / 2], distanceMeters: length, track: track
         )
-        var other = route
-        other.start = coordinate(200)
-        other.distanceMeters = 42_000
-        other.halfway = coordinate(21_500)
+    }
+
+    /// A 40 km square loop, 10 km north first.
+    private let square: [(Double, Double)] = [(0, 0), (10_000, 0), (10_000, 10_000), (0, 10_000), (0, 0)]
+
+    @Test("Same start, similar distance and tracks on each other make the same route")
+    func sr_bc1cdd13_ak_qscy_sameRoute() {
+        let route = loop(square)
+        // GPS a little off: 200 m later at the start, 60 m beside the road all the way.
+        let other = loop([(200, 60), (10_000, 60), (10_060, 10_000), (60, 10_000), (60, 60)])
         #expect(ActivityComparisons.isSameRoute(route, other))
-        // The loop the other way round from the same door.
-        var mirrored = route
-        mirrored.halfway = coordinate(-20_000)
-        #expect(!ActivityComparisons.isSameRoute(route, mirrored))
-        var longer = route
-        longer.distanceMeters = 50_000
+        #expect(ActivityComparisons.isSameRoute(other, route))
+        var longer = other
+        longer.distanceMeters = route.distanceMeters * 1.2
         #expect(!ActivityComparisons.isSameRoute(route, longer))
-        var elsewhere = route
-        elsewhere.start = coordinate(500)
+        let elsewhere = loop(square.map { ($0.0 + 500, $0.1) })
         #expect(!ActivityComparisons.isSameRoute(route, elsewhere))
+        var untracked = route
+        untracked.track = []
+        #expect(!ActivityComparisons.isSameRoute(route, untracked))
+    }
+
+    @Test("A short detour off the route keeps it the same route")
+    func sr_bc1cdd13_ak_xvs7_shortDetour() {
+        let route = loop(square)
+        // 400 m into a field and back halfway up the first side: 500 m off the road, 1.2 %.
+        let detour = loop([
+            (0, 0), (5_000, 0), (5_000, -400), (5_000, 0), (10_000, 0), (10_000, 10_000), (0, 10_000), (0, 0)
+        ])
+        #expect(ActivityComparisons.isSameRoute(route, detour))
+        #expect(ActivityComparisons.isSameRoute(detour, route))
+    }
+
+    @Test("Another road for more than 1 km, or more than 2 % off in all, is another route")
+    func sr_bc1cdd13_ak_mh3k_anotherRoad() {
+        let route = loop(square)
+        // A parallel road 600 m to the west from km 2 to km 6.
+        let parallel = loop([(0, 0), (2_000, 0), (2_000, -600), (6_000, -600), (6_000, 0), (10_000, 0),
+                             (10_000, 10_000), (0, 10_000), (0, 0)])
+        #expect(!ActivityComparisons.isSameRoute(route, parallel))
+        #expect(!ActivityComparisons.isSameRoute(parallel, route))
+        // Three detours of 500 m off the road, one on each of the first three sides: each short,
+        // 3.5 % together.
+        let detours = loop([
+            (0, 0), (5_000, 0), (5_000, -400), (5_000, 0), (10_000, 0),
+            (10_000, 5_000), (10_400, 5_000), (10_000, 5_000), (10_000, 10_000),
+            (5_000, 10_000), (5_000, 10_400), (5_000, 10_000), (0, 10_000), (0, 0)
+        ])
+        #expect(!ActivityComparisons.isSameRoute(route, detours))
+    }
+
+    @Test("The same loop the other way round is another route")
+    func sr_bc1cdd13_ak_m1gr_otherWayRound() {
+        #expect(!ActivityComparisons.isSameRoute(loop(square), loop(square.reversed())))
+    }
+
+    @Test("A track is a position every 50 m along the way, the last one included")
+    func sr_bc1cdd13_ak_qscy_track() {
+        let track = ActivityComparisons.track([coordinate(0), coordinate(120), coordinate(120, 80)])
+        // 200 m: 0, 50, 100, 150 (30 m along the second leg), 200.
+        #expect(track.count == 5)
+        #expect(ActivityComparisons.meters(track[3], coordinate(120, 30)) < 1)
+        #expect(ActivityComparisons.meters(track[4], coordinate(120, 80)) < 1)
+        #expect(ActivityComparisons.track([]).isEmpty)
     }
 
     @Test("The route key: first position and the position at half the distance")
@@ -219,15 +270,15 @@ struct ActivityAnalysisTests {
         #expect(key?.start.latitude == 48)
         // Half of 10 km is reached at second 500, 5 km north.
         #expect(key.map { abs(ActivityComparisons.meters($0.halfway, coordinate(5_000))) < 2 } == true)
+        // 10 km north: a position every 50 m.
+        #expect(key.map { abs($0.track.count - 201) <= 1 } == true)
         #expect(ActivityComparisons.routeKey(ride, distanceMeters: nil) == nil)
         #expect(ActivityComparisons.routeKey(series(seconds: 10, positions: false), distanceMeters: 100) == nil)
     }
 
     @Test("Other rides on the same route, newest first; rides without one stay out")
     func sr_bc1cdd13_ak_fhm3_sameRouteList() {
-        let route = ActivityComparisons.RouteKey(
-            start: coordinate(0), halfway: coordinate(20_000), distanceMeters: 40_000
-        )
+        let route = loop(square)
         let current = ActivityComparisons.Ride(id: UUID(), date: start, route: route)
         let old = ActivityComparisons.Ride(id: UUID(), date: start.addingTimeInterval(-86_400 * 300), route: route)
         let recent = ActivityComparisons.Ride(id: UUID(), date: start.addingTimeInterval(-86_400), route: route)

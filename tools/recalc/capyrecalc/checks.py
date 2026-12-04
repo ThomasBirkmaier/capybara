@@ -230,7 +230,7 @@ def _trained_rides(export: Export):
 
 
 def check_trained_rides(export: Export, recordings: list[str]) -> Check:
-    check = Check("Rides", "rides trained in Capybara against their FIT copy (NP, bests, decoupling)")
+    check = Check("Rides", "rides trained in Capybara against their FIT copy (NP, bests, decoupling, work values)")
     series_by_start = {}
     for path in activity_files.recording_files(recordings):
         try:
@@ -262,6 +262,12 @@ def check_trained_rides(export: Export, recordings: list[str]) -> Check:
             best = rides.best_mean(power, seconds)
             check.compare(where, f"bests.{key}", (result.get("bests") or {}).get(key),
                           None if best is None else round(best), 1.0)
+        if result.get("work"):    # since #856, over the work seconds of the ridden targets
+            intervals = rides.interval_indices(rides.ridden_power_midpoints(day["cycling"], result))
+            work = rides.work_values(power, heart, series.cadence, result.get("segments") or [], intervals)
+            for key, tolerance in (("power", 1.0), ("heartRate", 1.0), ("cadence", 1.0),
+                                   ("wattsPerBeat", 0.01), ("heartRateRecovery", 1.5), ("cadenceFades", 0.0)):
+                check.compare(where, f"work.{key}", result["work"].get(key), work[key], tolerance)
         if result.get("decouplingPercent") is not None:
             whole = rides.decoupling_percent(power, heart)
             candidates = {"whole ride": whole}

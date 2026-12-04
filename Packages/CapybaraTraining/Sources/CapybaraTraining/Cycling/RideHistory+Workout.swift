@@ -104,10 +104,14 @@ extension RideHistory {
     }
 
     /// The rides of the unit `key`: the ridden own Capybara days and the imported rides, each
-    /// list oldest first.
+    /// list oldest first. A `routeKey` gives the rides of that route (issue #858).
     public static func rides(
         ofKey key: String, days: [TrainingDay], activities: [ExternalActivity]
     ) -> (days: [TrainingDay], activities: [ExternalActivity]) {
+        // Issue #858: a route's history holds exactly the rides its key names.
+        if let ids = rideIDs(ofRouteKey: key) {
+            return rides(ofRoute: ids, days: days, activities: activities)
+        }
         let ridden = days.filter { $0.status == .completed && $0.rideResult != nil && isOwnTraining($0) }
         let anchor = workout(ofKey: key)
         let trained = ridden

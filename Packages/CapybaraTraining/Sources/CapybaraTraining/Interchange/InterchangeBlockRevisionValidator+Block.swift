@@ -18,10 +18,7 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         for week in block.weeks.count..<weekNames.count where dates(week).isEmpty {
             error(.emptyWeek, weekNames[week], "The new week has no days.")
         }
-        // An existing week the revision empties stays in the block as an empty week.
-        for week in touched.sorted() where week < block.weeks.count && dates(week).isEmpty {
-            warning(.emptyWeek, weekNames[week], "No day is left in this week; it stays in the block, empty.")
-        }
+        // An existing week the revision empties goes, or stays with a warning (`resolveRemovedWeeks`).
         for week in touched.sorted() {
             guard let first = dates(week).min(), let last = dates(week).max(),
                   let span = calendar.dateComponents([.day], from: first, to: last).day,
@@ -97,9 +94,11 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
 
     // MARK: Preview
 
-    /// Old → new per week and day; nil unless every touched existing day carries its content.
+    /// Old → new per week and day; nil unless every touched existing day carries its content. A week
+    /// that goes is marked removed (issue #855), and one whose number moves up names its old name.
     func diff(
-        _ block: InterchangeWeekPlanState.Block, weekNames: [String], operations: [InterchangeBlockRevisionOperation]
+        _ block: InterchangeWeekPlanState.Block, weekNames: [String], operations: [InterchangeBlockRevisionOperation],
+        removedWeeks: Set<Int> = []
     ) -> InterchangeBlockDiff? {
         let days = Dictionary(
             block.weeks.flatMap(\.days).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
@@ -136,13 +135,35 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
             }
             changes[operation.weekIndex, default: []].append(change)
         }
-        let weeks = changes.keys.sorted().map { index in
-            InterchangeBlockDiff.WeekChange(
-                name: weekNames[index], oldName: nil, change: index >= block.weeks.count ? .added : .changed,
+        let weeks = weekChanges(
+            changes, weekNames: weekNames, existingWeekCount: block.weeks.count, removedWeeks: removedWeeks
+        )
+        return InterchangeBlockDiff(weeks: weeks)
+    }
+
+    /// The preview's weeks: those with changed days, those that go and those whose number moves up
+    /// (issue #855), in block order.
+    func weekChanges(
+        _ changes: [Int: [InterchangeBlockDiff.DayChange]], weekNames: [String], existingWeekCount: Int,
+        removedWeeks: Set<Int>
+    ) -> [InterchangeBlockDiff.WeekChange] {
+        let finalNames = InterchangeValidatedBlockRevision.renumbered(weekNames, removing: removedWeeks)
+        let renamed = weekNames.indices.filter { index in
+            finalNames[index].map { name in name != weekNames[index] } ?? false
+        }
+        let shown = Set(changes.keys).union(removedWeeks).union(renamed)
+        let weeks = shown.sorted().map { index in
+            var change = InterchangeBlockDiff.Change.changed
+            if removedWeeks.contains(index) { change = .removed }
+            if index >= existingWeekCount { change = .added }
+            let name = finalNames[index] ?? weekNames[index]
+            return InterchangeBlockDiff.WeekChange(
+                name: name, oldName: name == weekNames[index] || index >= existingWeekCount ? nil : weekNames[index],
+                change: change,
                 days: changes[index] ?? []
             )
         }
-        return InterchangeBlockDiff(weeks: weeks)
+        return weeks
     }
 
     /// The day as the revision leaves it, in the preview's terms.

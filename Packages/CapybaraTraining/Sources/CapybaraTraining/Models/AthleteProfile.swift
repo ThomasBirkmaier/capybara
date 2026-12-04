@@ -150,11 +150,15 @@ public final class AthleteProfile {
         }
     }
 
-    /// Adds `template`, or replaces the own template with the same id.
+    /// Adds `template`, or replaces the own template with the same id. A replaced template's
+    /// `basedOn` stays when the new one has none (issue #856): its lineage, and so the history of
+    /// its rides, never changes once set.
     public func saveCustomRideTemplate(_ template: RideTemplate) {
         var templates = customRideTemplates
         if let index = templates.firstIndex(where: { $0.id == template.id }) {
-            templates[index] = template
+            var replacement = template
+            if replacement.basedOn == nil { replacement.basedOn = templates[index].basedOn }
+            templates[index] = replacement
         } else {
             templates.append(template)
         }

@@ -7,6 +7,8 @@ mean over a window; decoupling compares power per heartbeat of the first and sec
 
 from __future__ import annotations
 
+import math
+
 NP_WINDOW = 30
 FILL_LIMIT = 10        # a gap of at most this many seconds repeats the last value
 MIN_DECOUPLING_SECONDS = 120
@@ -120,3 +122,103 @@ def seconds_in_zones(values: list, reference: float, limits) -> list[int]:
         if value is not None:
             counts[zone(value, reference, limits) - 1] += 1
     return counts
+
+
+# Work values (calculation-rules.md › "Figures" › "Work values", since #856).
+
+INTERVAL_SHARE_OF_HARDEST = 0.9
+MIN_THIRD_SECONDS = 30
+CADENCE_FADE_RPM = 5.0
+
+
+def rounded_to_five(watts: float) -> int:
+    """To the nearest 5 W, halves away from zero, at least 5 W (as the app rounds targets)."""
+    return max(5, int(math.floor(watts / 5 + 0.5)) * 5)
+
+
+def ridden_power_midpoints(cycling: dict, result: dict) -> list:
+    """The middle of each segment's power target as ridden: the day's form for a ride written in
+    watts, then the form changes from their segment on and the brake steps in their segment."""
+    overall = (result.get("scaling") or {}).get("overallPercent") or 0
+    from_template = cycling.get("templateId") is not None
+    changes = result.get("formChanges") or []
+    midpoints = []
+    for index, segment in enumerate(cycling.get("segments") or []):
+        power = segment.get("power")
+        if not power or len(power) != 2:
+            midpoints.append(None)
+            continue
+        low, high = power
+        if overall and not from_template:
+            factor = 1 + overall / 100
+            low, high = rounded_to_five(low * factor), rounded_to_five(high * factor)
+        factor = 1.0
+        for change in changes:
+            if change.get("watts") is None and change.get("segmentIndex", 0) <= index:
+                factor *= 1 + (change.get("percent") or 0) / 100
+        if factor != 1:
+            low, high = rounded_to_five(low * factor), rounded_to_five(high * factor)
+        brake = sum(change["watts"] for change in changes
+                    if change.get("watts") is not None and change.get("segmentIndex") == index)
+        if brake:
+            low, high = max(0, low + brake), max(0, high + brake)
+        midpoints.append((low + high) / 2)
+    return midpoints
+
+
+def interval_indices(midpoints: list) -> set:
+    """Segments whose target reaches 90 % of the hardest one's; none when all of them do."""
+    present = [value for value in midpoints if value is not None]
+    hardest = max(present, default=0)
+    if hardest <= 0:
+        return set()
+    chosen = {index for index, value in enumerate(midpoints)
+              if (value or 0) >= hardest * INTERVAL_SHARE_OF_HARDEST}
+    return set() if len(chosen) == len(midpoints) else chosen
+
+
+def work_values(power: list, heart_rate: list, cadence: list, result_segments: list, intervals: set) -> dict:
+    """`result.work` from a per-second series: the segments laid back to back by `actualSeconds`."""
+    spans, start = [], 0
+    for segment in result_segments:
+        seconds = int(segment.get("actualSeconds") or 0)
+        if seconds > 0:
+            spans.append((segment.get("index"), start, start + seconds))
+            start += seconds
+    count = len(power)
+    if intervals:
+        ranges = [(min(first, count), min(end, count)) for index, first, end in spans if index in intervals]
+    else:
+        ranges = [(0, count)]
+    work = [second for first, end in ranges for second in range(first, end)]
+
+    def at(series: list, second: int):
+        return series[second] if second < len(series) else None
+
+    paired = [(at(power, second), at(heart_rate, second)) for second in work
+              if at(power, second) and at(heart_rate, second) is not None]
+    pedaling = [at(cadence, second) for second in work if at(cadence, second)]
+    values = {
+        "power": mean(at(power, second) for second in work),
+        "heartRate": mean(at(heart_rate, second) for second in work),
+        "cadence": mean(pedaling),
+        "wattsPerBeat": None,
+        "heartRateRecovery": None,
+        "cadenceFades": None,
+    }
+    if len(paired) >= MIN_DECOUPLING_SECONDS:
+        beats = sum(beat for _, beat in paired)
+        values["wattsPerBeat"] = sum(watts for watts, _ in paired) / beats if beats else None
+    drops = []
+    for index, _, end in spans:
+        if index not in intervals or end < 5 or end + 60 > len(heart_rate):
+            continue
+        at_end, later = mean(heart_rate[end - 5:end]), mean(heart_rate[end + 55:end + 60])
+        if at_end is not None and later is not None:
+            drops.append(at_end - later)
+    values["heartRateRecovery"] = sum(drops) / len(drops) if drops else None
+    third = len(pedaling) // 3
+    if third >= MIN_THIRD_SECONDS:
+        first_third, last_third = mean(pedaling[:third]), mean(pedaling[-third:])
+        values["cadenceFades"] = True if first_third - last_third >= CADENCE_FADE_RPM else None
+    return values

@@ -158,6 +158,8 @@ All values are absolute (watts, rpm, beats per minute), times in seconds, ranges
 | `scalePercent` | Int? | since #463: adjustment of all the template's values in percent (−20 … +10) |
 | `result` | Object? | only for a ridden session, missing otherwise |
 | `resultKept` | Bool? | since #638 only present (`true`) on a reopened or skipped session that keeps its saved result for the next finish; `result` is missing then, but a week plan can't move the day |
+| `origin` | `"free"` \| `"library"`? | since #856, export only (an import ignores it), only with `result`: a session started on the Ride tab, as a free ride or a library ride started right away; missing for a planned ride. A free ride is compared with nothing |
+| `unitKey` | String? | since #856, export only (an import ignores it), only with `result`: 16 hex digits, the first 8 bytes of SHA-256 over the app's comparison key of the session (`template:<first template of the lineage>\|<segment seconds>` or `plan:<name in lower case>\|<segment seconds>`, see "Interval library" below). Rides with the same `unitKey` are the same workout; missing for a free ride and a session whose structure isn't known |
 
 **Result:** `cycling.result`
 
@@ -181,6 +183,7 @@ All values are absolute (watts, rpm, beats per minute), times in seconds, ranges
 | `decouplingPercent` | Number? | since #468: decoupling of heart rate and power (Pa:HR) over the work seconds (intervals, else the whole ride), first against second half in percent; positive = heart rate rose at the same power. Missing with less than 2 min of power and heart rate |
 | `bests` | Object? | since #469: best mean power of the ride in W: `fiveSecondsWatts`, `oneMinuteWatts`, `fiveMinutesWatts`, `twentyMinutesWatts` (each Int?, missing for a shorter ride); missing without recorded power |
 | `balanceLeft` | Number? | since #495: the left leg's share of the power in percent (e.g. 49.2 = 49 / 51), only seconds with pedaling; only with dual-sided power-meter pedals, missing otherwise |
+| `work` | Object? | since #856, export only (an import ignores it): the figures over the work seconds (as for `decouplingPercent`: the intervals, segments whose ridden power target reaches 90 % of the hardest one's, else the whole ride), from the 1 Hz recording: `power` (mean W), `heartRate` (mean bpm), `cadence` (mean rpm while pedaling), `wattsPerBeat` (power ÷ heart rate over the work seconds with both, 3 decimals, missing below 2 min), `heartRateRecovery` (mean drop in bpm in the minute after each interval), `cadenceFades` (only `true`: the cadence fell by at least 5 rpm from the first to the last third). Each is missing when the recording lacks it; `work` is missing for a manual entry. Rules: `calculation-rules.md` › "Figures" |
 
 Optional fields are missing when no sensor delivered them. A manual entry
 (`source = "manual"`, since #448) holds `startedAt`/`finishedAt`, `durationSeconds`, per segment `index`, `actualSeconds` and
@@ -214,8 +217,12 @@ or brought by a plan). Each template has `id`, `name`, `category`, `note`? and `
 `seconds`, `mode`, `power` { `reference` (`sprint` | `anaerobic` | `map` | `threshold`),
 `lowerPercent`, `upperPercent` }?, `cadence` { `lower`, `upper` }? in rpm, `heartRatePercent`
 { `lower`, `upper` }? in % of the max HR or, since #631 with `heartRateReference`
-`thresholdHeartRate`, of the LTHR, and `note`?. The format is the same as `rideTemplates` in the plan
-(`plan-v1.md`). A ride day with `templateId` only gets its watts at the start: profile × (1 +
+`thresholdHeartRate`, of the LTHR, and `note`?, and since #856 `basedOn`? on an own template that is a
+variant of another one. The format is the same as `rideTemplates` in the plan
+(`plan-v1.md`). Two rides of templates are the same workout when their templates share a lineage
+(`basedOn` followed to its first template) and their segments have the same count, order and
+seconds; the rest (names, cadence, heart rate, power percentages, ERG or free) doesn't count
+(`plan-v1.md` › "Comparing rides"). The app's history and comparisons follow this rule. A ride day with `templateId` only gets its watts at the start: profile × (1 +
 (`scalePercent` + the cycle's `rideScalePercent`)/100) × day's form, rounded to 5 W; after that they
 are in `segments` like for any ride. A built-in template's name never changes; at most a built-in
 template disappears.

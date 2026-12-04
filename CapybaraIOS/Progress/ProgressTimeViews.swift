@@ -307,6 +307,9 @@ private struct TimeBars: View {
             }
         }
         .chartXScale(domain: buckets.indices.map(String.init))
+        // One hour scale for every period of the view (issue #866), so paging keeps the bars
+        // comparable and last year's marks mean the same on both sides of a page.
+        .chartYScale(domain: 0...summary.axisHours)
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()

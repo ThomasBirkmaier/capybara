@@ -3,7 +3,8 @@ import Foundation
 /// A revision of a running block that Claude writes with the athlete (issue #762): the same
 /// `capybara.plan` file, version 1, with `kind: "revision"`. Where a week plan (#518) only moves
 /// days, a revision changes what the open days of the block plan: their exercises or ride, date,
-/// week and note; it removes open days, adds new ones and may append weeks at the end. It names only
+/// week and note; it removes open days, adds new ones, may append weeks at the end and remove weeks
+/// it empties or names (#855). It names only
 /// the days it touches, each existing one by the id and fingerprint (`InterchangeDayChecksum`)
 /// of the context file. Everything already trained stays exactly as it is: a day that is trained,
 /// skipped, started, logged, in the past, or changed since the export rejects the whole revision.
@@ -33,6 +34,10 @@ nonisolated public struct InterchangeBlockRevision: Codable, Equatable, Sendable
     public var exerciseAdjustments: [InterchangePlan.ExerciseAdjustment]?
     /// Weeks appended after the block's last week, in order; days reach them by `key`.
     public var newWeeks: [NewWeek]?
+    /// Issue #855: existing weeks (`id`s from the context file) that go. Each must hold no day
+    /// afterwards (its days removed or moved by their own entries); so an already empty week can go.
+    /// A week the revision leaves without days goes without being named here.
+    public var removeWeeks: [String]?
     public var days: [Day]
 
     nonisolated public struct NewWeek: Codable, Equatable, Sendable {
@@ -128,9 +133,35 @@ nonisolated public struct InterchangeValidatedBlockRevision: Equatable, Sendable
     /// Per week and day old → new, when the state carried the days' content (the app).
     public var diff: InterchangeBlockDiff?
 
-    /// The new weeks' names.
-    public var newWeekNames: [String] { Array(weekNames.dropFirst(existingWeekCount)) }
+    /// Issue #855: indices into `weekNames` of the existing weeks that go, ascending.
+    public var removedWeekIndices: [Int] = []
+    /// Issue #855: the block's last day afterwards (nil when no day is left).
+    public var lastDay: Date?
+
+    /// The new weeks' names, as they are called afterwards (a removed week moves them up, #855).
+    public var newWeekNames: [String] { finalWeekNames.dropFirst(existingWeekCount).compactMap { $0 } }
     public var extendsBlock: Bool { weekNames.count > existingWeekCount }
+    /// Issue #855: the names of the weeks that go.
+    public var removedWeekNames: [String] {
+        removedWeekIndices.filter { weekNames.indices.contains($0) }.map { weekNames[$0] }
+    }
+    public var shortensBlock: Bool { !removedWeekIndices.isEmpty }
+    /// Issue #855: the name each week of `weekNames` carries afterwards; nil for a week that goes.
+    public var finalWeekNames: [String?] {
+        Self.renumbered(weekNames, removing: Set(removedWeekIndices))
+    }
+
+    /// Issue #855: the weeks' names once the weeks at `removed` are gone (nil there). A week named
+    /// "W<n>" after its old place moves up with it ("W6" → "W5"); every other name, such as
+    /// "Deload", stays.
+    public static func renumbered(_ names: [String], removing removed: Set<Int>) -> [String?] {
+        var position = 0
+        return names.enumerated().map { index, name in
+            guard !removed.contains(index) else { return nil }
+            position += 1
+            return name == "W\(index + 1)" ? "W\(position)" : name
+        }
+    }
 }
 
 nonisolated public enum InterchangeBlockRevisionValidation: Equatable, Sendable {

@@ -466,10 +466,10 @@ private struct PowerCurveChart: View {
         }
     }
 
+    /// The same for every period of the scale (issue #871), so paging never moves the axis.
     private var domain: ClosedRange<Double> {
-        let values = (overview.allTime.watts + overview.period.watts + overview.previous.watts).compactMap { $0 }
-        let low = Double(values.min() ?? 100)
-        let high = Double(values.max() ?? 1_000)
+        let low = Double(overview.axisWatts?.lowerBound ?? 100)
+        let high = Double(overview.axisWatts?.upperBound ?? 1_000)
         return max(10, low * 0.85)...max(high * 1.08, low + 1)
     }
 

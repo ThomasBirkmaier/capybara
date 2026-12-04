@@ -156,19 +156,21 @@ public final class TrainingDay {
     /// applied once the ride has started, else the plan as written, and from a segment on the
     /// form changes taken during the ride (#468). The live ride, its result, the FIT file and the
     /// export all read this, so they agree on the targets.
+    /// Issue #856: worked out by `RiddenSegments`, which the MCP server's `ride_history` reads too.
     public var effectiveRideSegments: [RideSegment] {
         // A template day's segments were resolved with the form at the start already.
-        var planned = rideSegments
-        if let rideScaling, rideTemplateId == nil { planned = rideScaling.applyToAbsolute(rideSegments) }
-        return RideFormChange.apply(rideFormChanges, to: planned)
+        RiddenSegments.resolve(
+            rideSegments, isTemplateRide: rideTemplateId != nil, form: rideScaling?.scaling, changes: rideFormChanges
+        )
     }
 
     /// Issue #852: the segments as `effectiveRideSegments` has them, but without the heart-rate
     /// brake's steps: what the brake measures its floor and plan against.
     public var rideSegmentsBeforeBrake: [RideSegment] {
-        var planned = rideSegments
-        if let rideScaling, rideTemplateId == nil { planned = rideScaling.applyToAbsolute(rideSegments) }
-        return RideFormChange.apply(rideFormChanges.filter { !$0.isBrakeStep }, to: planned)
+        RiddenSegments.resolve(
+            rideSegments, isTemplateRide: rideTemplateId != nil, form: rideScaling?.scaling,
+            changes: rideFormChanges.filter { !$0.isBrakeStep }
+        )
     }
 
     /// The athlete's own templates, reached through the day's block.

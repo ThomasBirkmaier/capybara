@@ -14,11 +14,21 @@ nonisolated public struct InterchangePlanLibrary: Equatable, Sendable {
         public var oneRepMaxBaseExerciseId: UUID?
         /// A variation's current factor (issue #603: shown as the old value of an adjustment).
         public var oneRepMaxFactor: Double?
+        /// Muscle-group slug → share (issue #862: a new exercise that looks like this one gets a
+        /// warning). Empty when unassigned.
+        public var muscleShares: [String: Double]
+        /// Issue #862: the resolved systemic load per hard set (`Strain.effectiveFactor`: own,
+        /// else the base's, else the kind default), shown as the old value of an adjustment; nil
+        /// for movement kinds.
+        public var systemicLoad: Double?
 
         public init(
             id: UUID, name: String, kind: ExerciseKind, target: SetTarget, load: SetLoad,
-            oneRepMaxBaseExerciseId: UUID? = nil, oneRepMaxFactor: Double? = nil
+            oneRepMaxBaseExerciseId: UUID? = nil, oneRepMaxFactor: Double? = nil,
+            muscleShares: [String: Double] = [:], systemicLoad: Double? = nil
         ) {
+            self.muscleShares = muscleShares
+            self.systemicLoad = systemicLoad
             self.oneRepMaxFactor = oneRepMaxFactor
             self.id = id
             self.name = name
@@ -213,7 +223,9 @@ extension InterchangePlanLibrary {
         exercises.map {
             ExerciseInfo(
                 id: $0.id, name: $0.name, kind: $0.kind, target: $0.target, load: $0.load,
-                oneRepMaxBaseExerciseId: $0.oneRMBaseExerciseId, oneRepMaxFactor: $0.oneRMFactor
+                oneRepMaxBaseExerciseId: $0.oneRMBaseExerciseId, oneRepMaxFactor: $0.oneRMFactor,
+                muscleShares: $0.muscleSharesBySlug,
+                systemicLoad: Strain.effectiveFactor(for: $0, allMetrics: exercises)
             )
         }
     }

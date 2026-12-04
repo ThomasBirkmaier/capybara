@@ -153,13 +153,18 @@ struct RideBalanceSplitBar: View {
 // MARK: - Chart
 
 /// The left share as 10-second means around the dashed 50 % line: up is more left, down more
-/// right. The balanced band (48–52 %) is green, the intervals sit behind as soft stripes. The
-/// scale spans at least ±5 % so a calm ride stays calm. The line draws in once (not with Reduce
-/// Motion).
+/// right. The balanced band (48–52 %) is green, the intervals sit behind as quieter yellow
+/// stripes. The scale spans at least ±5 % so a calm ride stays calm. The line draws in once (not
+/// with Reduce Motion).
 struct RideBalanceChart: View {
     let trace: [Double?]
     var blocks: [RideAnalysis.Block] = []
     var height: CGFloat = 90
+
+    /// Issue #501: the intervals stand out behind the line, yet stay quieter than the green
+    /// balanced band, which is what the eye should find first.
+    private static let intervalStripeOpacity = 0.12
+    private static let balancedBandOpacity = 0.18
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
@@ -189,6 +194,7 @@ struct RideBalanceChart: View {
                 labels
             }
             .frame(height: height)
+            .canvasReadout { fraction in readout(at: fraction) }
             axis
         }
         .accessibilityElement(children: .ignore)
@@ -197,6 +203,28 @@ struct RideBalanceChart: View {
             guard !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.4)) { progress = 1 }
         }
+    }
+
+    /// The 10-second mean under the finger (issue #865): the ride time, the left and right share.
+    private func readout(at fraction: Double) -> ChartReadoutContent<Double>? {
+        let total = Double(totalSeconds)
+        guard let index = ChartReadout.sampleIndex(at: fraction * total, step: 10, count: trace.count) else {
+            return nil
+        }
+        let second = index * 10
+        var rows: [ChartReadoutRow] = []
+        if let left = trace[index] {
+            rows.append(ChartReadoutRow(
+                String(localized: "Left"), "\(Int(left.rounded())) %", color: RideZoneStyle.corridorLine,
+                y: Double(y(left, 1))
+            ))
+            rows.append(ChartReadoutRow(
+                String(localized: "Right"), "\(Int((100 - left).rounded())) %", color: .secondary
+            ))
+        }
+        return ChartReadoutContent(
+            x: min(1, Double(second + 5) / total), title: RideFormat.clock(second), rows: rows
+        )
     }
 
     private func x(_ second: Int, _ width: CGFloat) -> CGFloat {
@@ -214,14 +242,14 @@ struct RideBalanceChart: View {
                 x: x(block.start, size.width), y: 0,
                 width: max(1, x(block.end, size.width) - x(block.start, size.width)), height: size.height
             )
-            context.fill(Path(rect), with: .color(RideZoneStyle.color(4).opacity(0.07)))
+            context.fill(Path(rect), with: .color(RideZoneStyle.color(4).opacity(Self.intervalStripeOpacity)))
         }
         let band = RideBalance.balancedRange
         let top = y(band.upperBound, size.height)
         let bottom = y(band.lowerBound, size.height)
         context.fill(
             Path(CGRect(x: 0, y: top, width: size.width, height: bottom - top)),
-            with: .color(CapyTheme.success.opacity(0.12))
+            with: .color(CapyTheme.success.opacity(Self.balancedBandOpacity))
         )
         var middle = Path()
         middle.move(to: CGPoint(x: 0, y: y(50, size.height)))

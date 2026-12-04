@@ -125,11 +125,18 @@ public enum RideBlockPlanner {
         return added
     }
 
-    /// What a ride plans, for telling copies apart: its template, else its name and lengths.
+    /// What a ride plans, for telling copies apart: its unit as a copy would ride it (issue #856:
+    /// the same key the ride history groups by, with a template day's template as it is now),
+    /// else its template id or name and lengths. The template id leads, so two templates of one
+    /// lineage with the same lengths (a variant with a cadence target) stay different rides.
     @MainActor
     private static func planKey(_ day: TrainingDay) -> String {
-        if let id = day.rideTemplateId { return "template:\(id)" }
-        return "plan:\(day.rideName)|\(day.rideSegments.map { String($0.seconds) }.joined(separator: ","))"
+        var source = RideUnitSource(day: day, asPlanned: true)
+        // A copy doesn't take the Ride tab's origin, so a free ride's copy counts as the same.
+        source.origin = nil
+        if let key = RideHistory.key(of: source) { return "\(day.rideTemplateId ?? "")#\(key)" }
+        let seconds = day.rideSegments.map { String($0.seconds) }.joined(separator: ",")
+        return "other:\(day.rideTemplateId ?? "")|\(day.rideName)|\(seconds)"
     }
 
     /// Puts `day` among `cycle`'s days by date and renumbers them.

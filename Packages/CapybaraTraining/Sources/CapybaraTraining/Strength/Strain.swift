@@ -5,9 +5,9 @@ import Foundation
 ///
 /// Two orthogonal parts (issue #216):
 ///
-/// - a per-exercise **strain factor** ∈ (0…1] — axial load, moved muscle mass and movement
-///   complexity (deadlift ≈ 1.0 … machine isolation ≈ 0.15), curated in `ExerciseCatalog`
-///   (`Exercise.strainFactor`) and freely editable per exercise;
+/// - a per-exercise **strain factor** ∈ (0…1], since issue #862 the exercise's systemic load
+///   per hard set from the catalog rubric (moved muscle mass, absolute load, axial loading,
+///   stabilisation: squat 1.0 … machine isolation 0.05), kept in `Exercise.strainFactor`;
 /// - a per-set **intensity curve** over the relative intensity `p = RPETable.fraction(reps:rpe:)`
 ///   — derived from reps + RPE alone, so no 1RM is needed and accessories work too:
 ///
@@ -42,16 +42,16 @@ nonisolated public enum Strain {
     }
 
     /// Fallback factor when neither the exercise nor (for a variation) its base carries an own
-    /// value. Curated: main lifts are heavy systemic barbell work (0.9 — squat/deadlift
-    /// territory), variations sit just below the lift they derive from (0.85), and the accessory
-    /// default is deliberately low (0.3) because the bucket's median is light isolation work —
-    /// the heavy compound accessories carry curated per-entry values in `ExerciseCatalog`
-    /// instead. Non-lifting kinds return nil (no strain).
+    /// value. Main lifts are heavy systemic barbell work (0.9, squat/deadlift territory),
+    /// variations sit just below the lift they derive from (0.85), and the accessory default is
+    /// deliberately low (0.2, issue #862) because the bucket's median is isolation work the
+    /// rubric scores 0.05–0.3; the heavy compound accessories carry their own values in
+    /// `ExerciseCatalog`. Non-lifting kinds return nil (no strain).
     public static func defaultFactor(for kind: ExerciseKind) -> Double? {
         switch kind {
         case .mainLift: 0.9
         case .variation: 0.85
-        case .accessory: 0.3
+        case .accessory: 0.2
         case .warmUp, .mobility, .stretch, .rehab: nil
         }
     }

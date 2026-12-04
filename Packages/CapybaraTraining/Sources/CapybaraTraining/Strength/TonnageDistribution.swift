@@ -25,8 +25,14 @@ import Foundation
 /// let pull-ups and dips count for nothing, while the question is "does every muscle get enough
 /// work?". Every load type counts (bodyweight, added weight, holds). The same `Result` carries
 /// either measure: under `.hardSets` every `tonnage` field below holds hard sets per week, the
-/// strain fields stay 0, and the per-exercise and per-group splits work exactly the same. Tonnage
-/// (`.tonnage`, the default) stays for the day planner's KPI and the distribution's "Load" figure.
+/// strain fields stay 0, and the per-exercise split works exactly the same. Tonnage (`.tonnage`,
+/// the default) stays for the day planner's KPI and the distribution's "Load" figure.
+///
+/// Issue #862: under `.hardSets` a muscle counts a set the way Claude counts it (`MuscleSetCredit`):
+/// 1 for each of the exercise's direct muscles, 0.5 for every other muscle with a share of at
+/// least 15 %, instead of the set split by the shares. A squat set is a full set for quads and
+/// glutes, half a set for the lower back, so the groups add up to more than the exercises' hard
+/// sets, and a group's `share` is its part of the groups' sum.
 ///
 /// MainActor-isolated by the project default since it reads `@Model` objects
 /// (mirrors `BlockPlanner`); the maths itself is pure.
@@ -185,9 +191,18 @@ public enum TonnageDistribution {
         // tonnage.
         let metricIds = totals.metricIds
         let sharesByMetric = normalizedShares(metricIds: metricIds, metricById: totals.metricById)
-        let dominantByMetric = dominantGroups(metricIds: metricIds, sharesByMetric: sharesByMetric)
+        // What one unit of an exercise's amount counts per group: its share of the tonnage, or —
+        // for hard sets — the set credit per muscle (issue #862), which also places the exercise.
+        let weightsByMetric = measure == .hardSets
+            ? setCredits(metricIds: metricIds, metricById: totals.metricById) : sharesByMetric
+        let dominantByMetric = dominantGroups(metricIds: metricIds, sharesByMetric: weightsByMetric)
+        let groupTotal = measure == .hardSets
+            ? totals.tonnageByMetric.reduce(0) { sum, entry in
+                sum + entry.value * (weightsByMetric[entry.key]?.values.reduce(0, +) ?? 0)
+            }
+            : total
         var groups = orderedGroups(
-            tonnageByMetric: totals.tonnageByMetric, sharesByMetric: sharesByMetric, total: total
+            tonnageByMetric: totals.tonnageByMetric, sharesByMetric: weightsByMetric, total: groupTotal
         )
 
         // A strain-only exercise's dominant muscle group may bear no tonnage, so it has no card of
@@ -208,7 +223,7 @@ public enum TonnageDistribution {
             metricIds: metricIds, totals: totals, dominantByMetric: dominantByMetric,
             groupIndex: groupIndex, unassignedIndex: unassignedIndex
         )
-        let links = attributionLinks(exercises: exercises, sharesByMetric: sharesByMetric, groupIndex: groupIndex)
+        let links = attributionLinks(exercises: exercises, sharesByMetric: weightsByMetric, groupIndex: groupIndex)
         return Result(
             total: total, strainTotal: strainTotal,
             groups: groups, exercises: exercises, links: links
@@ -390,6 +405,20 @@ public enum TonnageDistribution {
             result[metricId] = sum > 0
                 ? raw.reduce(into: [:]) { $0[$1.key] = $1.value / sum }
                 : [nil: 1]
+        }
+    }
+
+    /// Issue #862: each exercise's hard-set credit per muscle (`MuscleSetCredit.credits(for:)`,
+    /// with the catalog's direct muscles for a built-in); no shares ⇒ the unassigned bucket.
+    private static func setCredits(
+        metricIds: Set<UUID>,
+        metricById: [UUID: Exercise]
+    ) -> [UUID: [MuscleGroup?: Double]] {
+        metricIds.reduce(into: [:]) { result, metricId in
+            let credits = metricById[metricId].map(MuscleSetCredit.credits(for:)) ?? [:]
+            result[metricId] = credits.isEmpty
+                ? [nil: 1]
+                : credits.reduce(into: [:]) { $0[$1.key] = $1.value }
         }
     }
 

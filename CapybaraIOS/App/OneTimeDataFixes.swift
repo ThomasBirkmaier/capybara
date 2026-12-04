@@ -28,7 +28,9 @@ enum OneTimeDataFixes {
             InterchangeHistoryOneRepMaxes.repairImportedBlocks(context: $0)
         },
         // Issue #847: recorded rides get their time in target judged like the ride screen.
-        Fix(key: "rideTimeInTarget.likeRideScreen.v1") { RideTimeInTargetRework.run(context: $0) }
+        Fix(key: "rideTimeInTarget.likeRideScreen.v1") { RideTimeInTargetRework.run(context: $0) },
+        // Issue #862: built-in exercises get the systemic load from the catalog rubric.
+        Fix(key: "catalogSystemicLoad.v1") { ExerciseCatalog.upgradeSystemicLoad(context: $0) }
     ]
 
     /// The fixes every backup without `appliedDataFixes` already had: backups (#558) came after

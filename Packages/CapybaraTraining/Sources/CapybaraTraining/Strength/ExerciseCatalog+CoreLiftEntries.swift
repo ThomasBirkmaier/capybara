@@ -3,20 +3,19 @@ import Foundation
 // Bundled catalog — core-lift entries (main lifts + squat/bench/deadlift variations).
 // Machine-generated from Capybara_ExerciseLibrary_Comprehensive_v5.xlsx (issue #14).
 // Do not hand-edit individual rows; see ExerciseCatalog.swift.
-// Strain factors (`strain`) are hand-curated for issue #216 (systematics: axial load, moved
-// muscle mass, movement complexity): the three main lifts carry explicit values; variations
-// mostly inherit their base's factor via nil and only clearly-different setups (machine-
-// supported, unilateral/light) carry an own value. Deficit pulls stay nil — they inherit the
-// deadlift's 1.0, which is already the scale's ceiling.
+// Strain factors (`strain`) are the systemic load per hard set (0.05-1.0, issue #862), read
+// from the rubric in tools/catalog/systemic-load.md (moved muscle mass, absolute load, axial
+// loading, stabilisation demand; see tools/catalog/README.md). Variations inherit their base's
+// value via nil and only carry an own value where the rubric scores them differently.
 extension ExerciseCatalog {
 
     nonisolated static let coreLiftEntries: [Entry] = [
         // MARK: Main Lifts
-        Entry("squat", "Squat", group: "main-lifts", kind: .mainLift, strain: 0.95,
+        Entry("squat", "Squat", group: "main-lifts", kind: .mainLift, strain: 1,
               [.quads: 0.4, .glutes: 0.3, .lowerBackErectors: 0.15, .core: 0.15]),
-        Entry("bench", "Bench Press", group: "main-lifts", kind: .mainLift, strain: 0.65,
+        Entry("bench", "Bench Press", group: "main-lifts", kind: .mainLift, strain: 0.6,
               [.chest: 0.5, .triceps: 0.3, .shoulders: 0.2]),
-        Entry("deadlift", "Deadlift", group: "main-lifts", kind: .mainLift, strain: 1,
+        Entry("deadlift", "Deadlift", group: "main-lifts", kind: .mainLift, strain: 0.95,
               [.lowerBackErectors: 0.3, .glutes: 0.25, .hamstrings: 0.25, .latsUpperBack: 0.2]),
 
         // MARK: Squat Variations
@@ -27,22 +26,22 @@ extension ExerciseCatalog {
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.85,
               [.quads: 0.5, .glutes: 0.2, .core: 0.2, .lowerBackErectors: 0.1]),
         Entry("box-squat", "Box Squat", group: "squat-variations", kind: .variation, base: "squat", factor: 0.9,
-              [.glutes: 0.4, .quads: 0.3, .lowerBackErectors: 0.15, .hamstrings: 0.15]),
+              strain: 0.95, [.glutes: 0.4, .quads: 0.3, .lowerBackErectors: 0.15, .hamstrings: 0.15]),
         Entry("pause-squat", "Pause Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.85,
               [.quads: 0.4, .glutes: 0.3, .core: 0.2, .lowerBackErectors: 0.1]),
         Entry("safety-bar-squat", "Safety Bar Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.85,
-              [.quads: 0.4, .glutes: 0.3, .lowerBackErectors: 0.2, .core: 0.1]),
+              strain: 0.95, [.quads: 0.4, .glutes: 0.3, .lowerBackErectors: 0.2, .core: 0.1]),
         Entry("zercher-squat", "Zercher Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.75,
               [.quads: 0.35, .core: 0.3, .glutes: 0.2, .lowerBackErectors: 0.15]),
         Entry("goblet-squat", "Goblet Squat",
-              group: "squat-variations", kind: .variation, base: "squat", factor: 0.4, strain: 0.5,
+              group: "squat-variations", kind: .variation, base: "squat", factor: 0.4, strain: 0.45,
               [.quads: 0.5, .glutes: 0.25, .core: 0.2, .forearms: 0.05]),
         Entry("overhead-squat", "Overhead Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.5,
-              [.quads: 0.35, .shoulders: 0.25, .core: 0.25, .glutes: 0.15]),
+              strain: 0.95, [.quads: 0.35, .shoulders: 0.25, .core: 0.25, .glutes: 0.15]),
         Entry("pin-squat", "Pin Squat", group: "squat-variations", kind: .variation, base: "squat", factor: 0.8,
               [.quads: 0.45, .glutes: 0.3, .lowerBackErectors: 0.15, .core: 0.1]),
         Entry("anderson-squat", "Anderson Squat",
@@ -52,9 +51,9 @@ extension ExerciseCatalog {
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.95, strain: 0.6,
               [.quads: 0.6, .glutes: 0.25, .hamstrings: 0.15]),
         Entry("belt-squat", "Belt Squat", group: "squat-variations", kind: .variation, base: "squat", factor: 0.9,
-              strain: 0.55, [.quads: 0.5, .glutes: 0.3, .hamstrings: 0.2]),
+              strain: 0.45, [.quads: 0.5, .glutes: 0.3, .hamstrings: 0.2]),
         Entry("split-squat", "Split Squat (Static Lunge)",
-              group: "squat-variations", kind: .variation, base: "squat", factor: 0.5, strain: 0.6,
+              group: "squat-variations", kind: .variation, base: "squat", factor: 0.5, strain: 0.8,
               [.quads: 0.45, .glutes: 0.35, .hamstrings: 0.15, .core: 0.05]),
         Entry("smith-machine-squat", "Smith Machine Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.95, strain: 0.7,
@@ -102,7 +101,7 @@ extension ExerciseCatalog {
               [.quads: 0.5, .core: 0.25, .glutes: 0.2, .lowerBackErectors: 0.05]),
         Entry("cambered-bar-squat", "Cambered Bar Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.9,
-              [.glutes: 0.4, .quads: 0.3, .hamstrings: 0.2, .lowerBackErectors: 0.1]),
+              strain: 0.95, [.glutes: 0.4, .quads: 0.3, .hamstrings: 0.2, .lowerBackErectors: 0.1]),
         Entry("buffalo-bar-squat", "Buffalo Bar Squat",
               group: "squat-variations", kind: .variation, base: "squat", factor: 0.95,
               [.quads: 0.5, .glutes: 0.25, .lowerBackErectors: 0.15, .core: 0.1]),
@@ -182,7 +181,7 @@ extension ExerciseCatalog {
               group: "bench-variations", kind: .variation, base: "bench", factor: 0.95,
               [.chest: 0.45, .triceps: 0.3, .shoulders: 0.25]),
         Entry("smith-machine-bench-press", "Smith Machine Bench Press",
-              group: "bench-variations", kind: .variation, base: "bench", factor: 0.9, strain: 0.5,
+              group: "bench-variations", kind: .variation, base: "bench", factor: 0.9, strain: 0.35,
               [.chest: 0.5, .triceps: 0.3, .shoulders: 0.2]),
 
         // MARK: Deadlift Variations
@@ -206,7 +205,7 @@ extension ExerciseCatalog {
               [.lowerBackErectors: 0.3, .hamstrings: 0.25, .glutes: 0.25, .latsUpperBack: 0.2]),
         Entry("block-pull-rack-pull", "Block Pull / Rack Pull",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 1.15,
-              [.lowerBackErectors: 0.3, .latsUpperBack: 0.25, .glutes: 0.25, .hamstrings: 0.2]),
+              strain: 0.85, [.lowerBackErectors: 0.3, .latsUpperBack: 0.25, .glutes: 0.25, .hamstrings: 0.2]),
         Entry("pause-deadlift", "Pause Deadlift",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.85,
               [.lowerBackErectors: 0.3, .glutes: 0.25, .hamstrings: 0.25, .core: 0.2]),
@@ -214,7 +213,7 @@ extension ExerciseCatalog {
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.85,
               [.glutes: 0.35, .quads: 0.25, .lowerBackErectors: 0.2, .hamstrings: 0.2]),
         Entry("single-leg-romanian-deadlift", "Single-Leg Romanian Deadlift",
-              group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.35, strain: 0.5,
+              group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.35, strain: 0.45,
               [.hamstrings: 0.4, .glutes: 0.35, .core: 0.25]),
         Entry("tempo-deadlift", "Tempo Deadlift (3-1-0)",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.8,
@@ -230,13 +229,13 @@ extension ExerciseCatalog {
               [.lowerBackErectors: 0.3, .glutes: 0.3, .hamstrings: 0.25, .core: 0.15]),
         Entry("pin-pull-below-knee", "Pin Pull – Below Knee",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 1.1,
-              [.lowerBackErectors: 0.35, .hamstrings: 0.25, .glutes: 0.25, .latsUpperBack: 0.15]),
+              strain: 0.85, [.lowerBackErectors: 0.35, .hamstrings: 0.25, .glutes: 0.25, .latsUpperBack: 0.15]),
         Entry("pin-pull-above-knee", "Pin Pull – Above Knee",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 1.25,
-              [.lowerBackErectors: 0.3, .glutes: 0.3, .latsUpperBack: 0.25, .hamstrings: 0.15]),
+              strain: 0.85, [.lowerBackErectors: 0.3, .glutes: 0.3, .latsUpperBack: 0.25, .hamstrings: 0.15]),
         Entry("pin-pull-mid-thigh-lockout", "Pin Pull – Mid-Thigh / Lockout",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 1.35,
-              [.trapsNeck: 0.3, .glutes: 0.3, .lowerBackErectors: 0.25, .latsUpperBack: 0.15]),
+              strain: 0.8, [.trapsNeck: 0.3, .glutes: 0.3, .lowerBackErectors: 0.25, .latsUpperBack: 0.15]),
         Entry("banded-deadlift", "Banded Deadlift",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.85,
               [.lowerBackErectors: 0.3, .glutes: 0.3, .hamstrings: 0.25, .core: 0.15]),
@@ -248,12 +247,12 @@ extension ExerciseCatalog {
               [.lowerBackErectors: 0.3, .hamstrings: 0.3, .glutes: 0.25, .latsUpperBack: 0.15]),
         Entry("speed-deadlift", "Speed Deadlift (dynamic effort)",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.6,
-              [.glutes: 0.35, .hamstrings: 0.3, .lowerBackErectors: 0.25, .core: 0.1]),
+              strain: 0.85, [.glutes: 0.35, .hamstrings: 0.3, .lowerBackErectors: 0.25, .core: 0.1]),
         Entry("anderson-deadlift", "Anderson Deadlift (from pins)",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.8,
               [.lowerBackErectors: 0.35, .glutes: 0.3, .hamstrings: 0.25, .core: 0.1]),
         Entry("hex-bar-deadlift-high-handle", "Hex Bar Deadlift – High Handle",
-              group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 1.1, strain: 0.8,
+              group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 1.1, strain: 0.85,
               [.quads: 0.35, .glutes: 0.3, .hamstrings: 0.2, .lowerBackErectors: 0.15]),
         Entry("deadlift-against-bands", "Deadlift Against Bands (ascending)",
               group: "deadlift-variations", kind: .variation, base: "deadlift", factor: 0.8,

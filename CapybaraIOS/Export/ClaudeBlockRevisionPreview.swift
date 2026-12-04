@@ -3,9 +3,9 @@ import CapybaraTraining
 
 /// The preview of a revision of the running block from Claude (issue #762), inside
 /// `ClaudePlanImportSheet`: the block, Claude's reasoning, what stays untouched (every trained
-/// day), the warnings, an extension of the block said plainly, the new exercises, the adjusted 1RM
-/// factors and replaced ride templates, then per week and day what changes, old → new. "Apply"
-/// (the sheet's toolbar) writes exactly these changes.
+/// day), the warnings, an extension or a shortening (#855) of the block said plainly, the new
+/// exercises, the adjusted 1RM factors and replaced ride templates, then per week and day what
+/// changes, old → new. "Apply" (the sheet's toolbar) writes exactly these changes.
 struct ClaudeBlockRevisionPreview: View {
     let revision: InterchangeValidatedBlockRevision
     /// Set when "Apply" found the data changed since the preview.
@@ -49,6 +49,20 @@ struct ClaudeBlockRevisionPreview: View {
                 .capyListRow()
             } header: {
                 Text("Longer block")
+            }
+        }
+        if revision.shortensBlock {
+            Section {
+                Label {
+                    Text(verbatim: shorteningText)
+                        .font(.callout)
+                } icon: {
+                    Image(systemName: "calendar.badge.minus")
+                        .foregroundStyle(CapyTheme.accent)
+                }
+                .capyListRow()
+            } header: {
+                Text("Shorter block")
             }
         }
         if !otherWarnings.isEmpty {
@@ -129,9 +143,25 @@ struct ClaudeBlockRevisionPreview: View {
         return String(localized: "The block gets \(revision.newWeekNames.count) more weeks at its end: \(names).")
     }
 
-    /// The extension has its own section above.
+    /// Issue #855: "W5 is removed. The weeks after it move up. The block now ends on 3 Jan 2027."
+    private var shorteningText: String {
+        let names = revision.removedWeekNames.joined(separator: ", ")
+        let single = revision.removedWeekNames.count == 1
+        var removed = single
+            ? String(localized: "\(names) is removed.") : String(localized: "\(names) are removed.")
+        let finalNames = revision.finalWeekNames
+        if let first = revision.removedWeekIndices.first, finalNames.dropFirst(first).contains(where: { $0 != nil }) {
+            removed += " " + (single
+                ? String(localized: "The weeks after it move up.") : String(localized: "The weeks after them move up."))
+        }
+        guard let lastDay = revision.lastDay else { return removed }
+        let end = lastDay.formatted(date: .abbreviated, time: .omitted)
+        return removed + " " + String(localized: "The block now ends on \(end).")
+    }
+
+    /// The extension and the shortening have their own sections above.
     private var otherWarnings: [InterchangePlanIssue] {
-        revision.warnings.filter { $0.code != .revisionExtendsBlock }
+        revision.warnings.filter { $0.code != .revisionExtendsBlock && $0.code != .revisionShortensBlock }
     }
 
     private var newExerciseNames: [String] {

@@ -15,7 +15,7 @@ struct RevisionToolsTests {
     }
 
     /// Week 2's planned Monday gets a lighter squat, and a second squat day joins on Wednesday.
-    private static func revision(days: [JSONValue]) -> JSONValue {
+    static func revision(days: [JSONValue]) -> JSONValue {
         [
             "format": "capybara.plan", "formatVersion": 1, "kind": "revision", "createdBy": "Claude",
             "basedOnExportAt": "2026-11-03T20:15:00.000+01:00",
@@ -25,7 +25,7 @@ struct RevisionToolsTests {
         ]
     }
 
-    private static let lighterMonday: JSONValue = [
+    static let lighterMonday: JSONValue = [
         "dayId": .string(ExchangeFixture.plannedDayID), "checksum": .string(ExchangeFixture.plannedDayChecksum),
         "note": "Knee", "exercises": [squat(3, rpe: 6)]
     ]
@@ -86,6 +86,35 @@ struct RevisionToolsTests {
         let otherBlock = JSONValue.decode(fromText: Self.revision(days: [Self.lighterMonday]).encodedString()
             .replacingOccurrences(of: ExchangeFixture.autumnBlockID, with: ExchangeFixture.summerBlockID))
         #expect(codes(try tools.call("validate_plan", arguments: ["plan": otherBlock])) == ["weekUnknownBlock"])
+    }
+
+    @Test("A revision that removes a week names it and the block's new last day (#855)")
+    func sr_b584e197_ak_tftf_removedWeek() throws {
+        let tools = ExchangeFixture.tools(folder: try ExchangeFixture.makeFolder())
+        let plan: JSONValue = [
+            "format": "capybara.plan", "formatVersion": 1, "kind": "revision", "createdBy": "Claude",
+            "blockId": .string(ExchangeFixture.autumnBlockID), "note": "Five weeks instead of six",
+            "removeWeeks": .array([.string(ExchangeFixture.autumnWeek2ID)]),
+            "days": [[
+                "dayId": .string(ExchangeFixture.plannedDayID),
+                "checksum": .string(ExchangeFixture.plannedDayChecksum), "remove": true
+            ]]
+        ]
+        let result = try tools.call("validate_plan", arguments: ["plan": plan])
+        #expect(result["valid"]?.boolValue == true, "\(result)")
+        let summary = result["summary"]
+        guard case .array(let removed)? = summary?["removedWeeks"] else {
+            Issue.record("no removedWeeks in \(result)")
+            return
+        }
+        #expect(removed.map(\.stringValue) == ["W2"])
+        #expect(summary?["lastDay"]?.stringValue == "2026-11-02")
+        guard case .array(let days)? = summary?["days"] else {
+            Issue.record("no days")
+            return
+        }
+        #expect(days.map { $0["change"]?.stringValue } == ["remove"])
+        #expect(days.first?["dayId"]?.stringValue == ExchangeFixture.plannedDayID)
     }
 
     @Test("save_plan writes a valid revision under the block's name")

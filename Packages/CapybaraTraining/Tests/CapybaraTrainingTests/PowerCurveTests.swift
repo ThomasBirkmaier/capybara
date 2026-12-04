@@ -106,6 +106,38 @@ struct PowerCurveTests {
         #expect(empty.closestAndFurthest == nil)
     }
 
+    @Test("The detail page keeps one watt axis on every page of a view")
+    func sr_e117c717_ak_mjgt_sameAxisWhilePaging() throws {
+        let rides = [
+            PowerCurve.RideCurve(date: date(2026, 10, 14), watts: curve(250, [0: 800])),
+            PowerCurve.RideCurve(date: date(2026, 11, 11), watts: curve(200, [0: 400])),
+            PowerCurve.RideCurve(date: date(2026, 11, 25), watts: curve(180, [0: 380, 11: nil])),
+            // After now: not counted.
+            PowerCurve.RideCurve(date: date(2026, 11, 28), watts: curve(100))
+        ]
+        let now = date(2026, 11, 26)
+        func overview(_ scale: TrainingTime.Scale, _ anchor: Date) -> PowerCurve.Overview {
+            PowerCurve.overview(rides: rides, scale: scale, anchor: anchor, now: now, calendar: calendar)
+        }
+        // Weeks: the lowest week shows 180 W, the best of all time is 800 W, on every page.
+        for anchor in [date(2026, 10, 14), date(2026, 11, 4), date(2026, 11, 11), now] {
+            let week = overview(.week, anchor)
+            #expect(week.axisWatts == 180...800)
+            let axis = try #require(week.axisWatts)
+            let shown = (week.period.watts + week.previous.watts + week.allTime.watts).compactMap { $0 }
+            #expect(shown.allSatisfy { axis.contains($0) })
+        }
+        // Months: November's best is 200 W from 30 s on, October's 250 W.
+        #expect(overview(.month, date(2026, 10, 15)).axisWatts == 200...800)
+        #expect(overview(.month, now).axisWatts == 200...800)
+        // Years: one year, 250 W at its lowest.
+        #expect(overview(.year, now).axisWatts == 250...800)
+        #expect(overview(.year, now).axisWatts == overview(.year, date(2025, 6, 1)).axisWatts)
+        // No ride, no axis: the page falls back to its default.
+        let empty = PowerCurve.overview(rides: [], scale: .week, anchor: now, now: now, calendar: calendar)
+        #expect(empty.axisWatts == nil)
+    }
+
     @Test("Radar: a shared square-root scale up to the best value, rounded up to 50 W")
     func sr_e117c717_ak_y5p6_radar() {
         let allTime = PowerCurve.Envelope(

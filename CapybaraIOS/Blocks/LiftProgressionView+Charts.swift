@@ -62,6 +62,18 @@ extension LiftProgressionView {
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: valueDomain(allValues))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Double.self) { x in
+                    readout(at: x, [
+                        ReadoutSeries(
+                            label: workingLabel, color: .secondary,
+                            value: { $0.workingOneRM.map(fromKg) }, format: weightText
+                        ),
+                        ReadoutSeries(
+                            label: loggedLabel, color: CapyTheme.accent,
+                            value: { $0.estimatedOneRM.map(fromKg) }, format: weightText
+                        )
+                    ])
+                }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
                         if !workingRuns.isEmpty {
@@ -81,6 +93,11 @@ extension LiftProgressionView {
                 }
             }
         }
+    }
+
+    /// "102.5 kg" — a weight in the readout.
+    func weightText(_ value: Double) -> String {
+        "\(IOSFormat.weight(value)) \(prefs.unit.unitLabel)"
     }
 
     // MARK: - RPE
@@ -129,6 +146,21 @@ extension LiftProgressionView {
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: rpeDomain(allValues))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Double.self) { x in
+                    readout(at: x, [
+                        ReadoutSeries(
+                            label: plannedLabel, color: .secondary, value: \.plannedRPE, format: { IOSFormat.rpe($0) }
+                        ),
+                        ReadoutSeries(
+                            label: firstWorkingSetLabel, color: CapyTheme.accent,
+                            value: \.firstWorkingSetRPE, format: { IOSFormat.rpe($0) }
+                        ),
+                        ReadoutSeries(
+                            label: lastSetLabel, color: CapyTheme.accentAlt,
+                            value: \.lastSetRPE, format: { IOSFormat.rpe($0) }
+                        )
+                    ])
+                }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
                 .statsChartMotion()
                 .frame(height: chartHeight)
@@ -201,13 +233,11 @@ extension LiftProgressionView {
                     plannedBand(plannedRuns, fromKg: fromKg)
                     series(
                         plannedRuns, label: plannedLabel, dashed: true,
-                        value: { $0.plannedWeight.map(fromKg) },
-                        formatted: { "\(sign)\(IOSFormat.weight($0)) \(prefs.unit.unitLabel)" }
+                        value: { $0.plannedWeight.map(fromKg) }, formatted: { "\(sign)\(weightText($0))" }
                     )
                     series(
                         loggedRuns, label: loggedLabel, dashed: false,
-                        value: { $0.actualWeight.map(fromKg) },
-                        formatted: { "\(sign)\(IOSFormat.weight($0)) \(prefs.unit.unitLabel)" }
+                        value: { $0.actualWeight.map(fromKg) }, formatted: { "\(sign)\(weightText($0))" }
                     )
                 }
                 .chartForegroundStyleScale([plannedLabel: .secondary, loggedLabel: CapyTheme.accent])
@@ -215,6 +245,7 @@ extension LiftProgressionView {
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: valueDomain(allValues))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Double.self) { x in weightReadout(at: x, sign: sign) }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
                 .statsChartMotion()
                 .frame(height: chartHeight)
@@ -222,6 +253,20 @@ extension LiftProgressionView {
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
             }
         }
+    }
+
+    /// The weight charts' readout (issue #865): planned and logged top set at the session.
+    private func weightReadout(at x: Double, sign: String) -> ChartReadoutContent<Double>? {
+        let fromKg = prefs.unit.fromKg
+        let format: (Double) -> String = { "\(sign)\(weightText($0))" }
+        return readout(at: x, [
+            ReadoutSeries(
+                label: plannedLabel, color: .secondary, value: { $0.plannedWeight.map(fromKg) }, format: format
+            ),
+            ReadoutSeries(
+                label: loggedLabel, color: CapyTheme.accent, value: { $0.actualWeight.map(fromKg) }, format: format
+            )
+        ])
     }
 
     /// The shaded 1RM-derived planned range behind the weight chart, one area series per run.
@@ -294,6 +339,18 @@ extension LiftProgressionView {
                         }
                     }
                 }
+                .chartReadout(Double.self) { x in
+                    readout(at: x, [
+                        ReadoutSeries(
+                            label: plannedLabel, color: .secondary,
+                            value: { $0.plannedReps.map(Double.init) }, format: { "\(Int($0))" }
+                        ),
+                        ReadoutSeries(
+                            label: loggedLabel, color: CapyTheme.accent,
+                            value: { $0.actualReps.map(Double.init) }, format: { "\(Int($0))" }
+                        )
+                    ])
+                }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
                 .statsChartMotion()
                 .frame(height: chartHeight)
@@ -342,6 +399,18 @@ extension LiftProgressionView {
                             }
                         }
                     }
+                }
+                .chartReadout(Double.self) { x in
+                    readout(at: x, [
+                        ReadoutSeries(
+                            label: plannedLabel, color: .secondary,
+                            value: \.plannedDuration, format: { IOSFormat.hold($0) }
+                        ),
+                        ReadoutSeries(
+                            label: loggedLabel, color: CapyTheme.accent,
+                            value: \.actualDuration, format: { IOSFormat.hold($0) }
+                        )
+                    ])
                 }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
                 .statsChartMotion()

@@ -49,6 +49,35 @@ nonisolated public enum RideTrend {
             self.rpe = rpe
             self.note = note
         }
+
+        /// The figures the efficiency verdict reads (issue #856).
+        public var figures: Figures {
+            Figures(
+                efficiency: summary.efficiency, workPower: summary.workPower, workHeartRate: summary.workHeartRate,
+                decouplingPercent: summary.decouplingPercent
+            )
+        }
+    }
+
+    /// Issue #856: the figures the efficiency verdict reads, as plain values: what a `Point` holds
+    /// in its summary, or what the export carries per ride (`cycling.result.work`,
+    /// `decouplingPercent`), so the MCP server judges by the same rule without a summary.
+    nonisolated public struct Figures: Equatable, Sendable {
+        /// Watts per beat over the work seconds.
+        public var efficiency: Double?
+        public var workPower: Double?
+        public var workHeartRate: Double?
+        public var decouplingPercent: Double?
+
+        public init(
+            efficiency: Double?, workPower: Double? = nil, workHeartRate: Double? = nil,
+            decouplingPercent: Double? = nil
+        ) {
+            self.efficiency = efficiency
+            self.workPower = workPower
+            self.workHeartRate = workHeartRate
+            self.decouplingPercent = decouplingPercent
+        }
     }
 
     /// The figures of the history; the first five are the charts, the rest the tiles.
@@ -117,8 +146,13 @@ nonisolated public enum RideTrend {
     /// of `efficiencyThresholdAveraged`; with two or three, the first against the last, from
     /// `efficiencyThresholdSingle`; else the same. nil with fewer than two.
     public static func efficiencyChange(_ points: [Point]) -> Change? {
-        guard let groups = efficiencyGroups(points),
-              let first = mean(groups.first, .efficiency), let last = mean(groups.last, .efficiency)
+        efficiencyChange(of: points.map(\.figures))
+    }
+
+    /// `efficiencyChange(_:)` over plain figures (issue #856), for rides read from the export.
+    public static func efficiencyChange(of rides: [Figures]) -> Change? {
+        guard let groups = efficiencyGroups(rides),
+              let first = mean(groups.first, \.efficiency), let last = mean(groups.last, \.efficiency)
         else { return nil }
         let threshold = groups.first.count > 1 ? efficiencyThresholdAveraged : efficiencyThresholdSingle
         let verdict: Verdict
@@ -132,18 +166,24 @@ nonisolated public enum RideTrend {
         return Change(first: first, last: last, verdict: verdict)
     }
 
+    /// The relative change `efficiencyChange` needs for a verdict among `rides`: 4 % when it
+    /// averages the first and the last two, else 6 %; nil with fewer than two rated rides.
+    public static func efficiencyThreshold(of rides: [Figures]) -> Double? {
+        efficiencyGroups(rides).map { $0.first.count > 1 ? efficiencyThresholdAveraged : efficiencyThresholdSingle }
+    }
+
     /// The rides `efficiencyChange` compares: the first and the last two of those with an
     /// efficiency (one each with fewer than `efficiencyAveragedRides`); nil with fewer than two.
-    static func efficiencyGroups(_ points: [Point]) -> (first: [Point], last: [Point])? {
-        let rated = points.filter { $0.summary.efficiency != nil }
+    static func efficiencyGroups(_ rides: [Figures]) -> (first: [Figures], last: [Figures])? {
+        let rated = rides.filter { $0.efficiency != nil }
         guard rated.count >= 2 else { return nil }
         let size = rated.count >= efficiencyAveragedRides ? 2 : 1
         return (Array(rated.prefix(size)), Array(rated.suffix(size)))
     }
 
-    /// The mean of `metric` over those of `points` that have it; nil when none has.
-    static func mean(_ points: [Point], _ metric: Metric) -> Double? {
-        let values = points.compactMap { metric.value($0) }
+    /// The mean of `value` over those of `rides` that have it; nil when none has.
+    static func mean(_ rides: [Figures], _ value: (Figures) -> Double?) -> Double? {
+        let values = rides.compactMap(value)
         guard !values.isEmpty else { return nil }
         return values.reduce(0, +) / Double(values.count)
     }
@@ -169,18 +209,29 @@ nonisolated public enum RideTrend {
     /// names are taken between the same rides: the means of the last two against the first two
     /// when averaged, else the last against the first (0 when those rides lack the figure).
     public static func headline(_ points: [Point]) -> Headline {
-        guard let groups = efficiencyGroups(points), let efficiency = efficiencyChange(points), efficiency.first > 0
+        headline(of: points.map(\.figures))
+    }
+
+    /// `headline(_:)` over plain figures (issue #856), for rides read from the export.
+    public static func headline(of rides: [Figures]) -> Headline {
+        guard let groups = efficiencyGroups(rides), let efficiency = efficiencyChange(of: rides), efficiency.first > 0
         else { return .tooFew }
-        func delta(_ metric: Metric) -> Int {
-            guard let first = mean(groups.first, metric), let last = mean(groups.last, metric) else { return 0 }
+        func delta(_ value: (Figures) -> Double?) -> Int {
+            guard let first = mean(groups.first, value), let last = mean(groups.last, value) else { return 0 }
             return Int((last - first).rounded())
         }
         switch efficiency.verdict {
         case .better:
-            let halved = change(points, .decoupling).map { $0.first > 0 && $0.last <= $0.first / 2 } ?? false
-            return .fitter(powerDelta: delta(.power), heartRateDelta: delta(.heartRate), decouplingHalved: halved)
+            let decoupling = rides.compactMap(\.decouplingPercent)
+            var halved = false
+            if decoupling.count >= 2, let first = decoupling.first, let last = decoupling.last {
+                halved = first > 0 && last <= first / 2
+            }
+            return .fitter(
+                powerDelta: delta(\.workPower), heartRateDelta: delta(\.workHeartRate), decouplingHalved: halved
+            )
         case .worse:
-            return .lessFit(powerDelta: delta(.power), heartRateDelta: delta(.heartRate))
+            return .lessFit(powerDelta: delta(\.workPower), heartRateDelta: delta(\.workHeartRate))
         case .same, .unrated:
             return .same
         }

@@ -30,6 +30,28 @@ extension ExerciseHistoryView {
         })
     }
 
+    /// "102.5 kg" — a weight in the readout.
+    func weightText(_ value: Double) -> String {
+        "\(IOSFormat.weight(value)) \(prefs.unit.unitLabel)"
+    }
+
+    /// The readout of a chart with a trend and its single days (issue #865).
+    static func dayReadout(
+        at date: Date, _ points: [ExerciseHistory.Point], trend: [[SmoothedTrend.Sample]],
+        value: (ExerciseHistory.Point) -> Double?, format: @escaping (Double) -> String
+    ) -> ChartReadoutContent<Date>? {
+        DayChartReadout.content(at: date, [
+            DayChartReadout.Series(
+                label: String(localized: "Trend"), color: CapyTheme.accent, kind: .trend(trend), format: format
+            ),
+            DayChartReadout.Series(
+                label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
+                kind: .dots(points.compactMap { point in value(point).map { (date: point.date, value: $0) } }),
+                format: format
+            )
+        ])
+    }
+
     /// The legend of a chart with only a trend and its single days.
     func dayLegend(hasTrend: Bool) -> some View {
         HStack(spacing: 12) {
@@ -96,6 +118,9 @@ extension ExerciseHistoryView {
                 .chartXAxis { StatsChartStyle.quietAxis }
                 .chartYScale(domain: StatsChartScale.valueDomain(allValues))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Date.self) { date in
+                    estimatedReadout(at: date, points, trend: trend, steps: steps)
+                }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     estimatedLegend(points, steps: steps, hasTrend: !trend.isEmpty)
                 }
@@ -105,6 +130,32 @@ extension ExerciseHistoryView {
                 estimatedNotes(points, steps: steps, running: running)
             }
         }
+    }
+
+    /// The estimated-1RM readout (issue #865): the running estimate, the day's estimate and the
+    /// tracked 1RM on the day nearest the finger.
+    private func estimatedReadout(
+        at date: Date, _ points: [ExerciseHistory.Point], trend: [[SmoothedTrend.Sample]],
+        steps: [ExerciseHistory.TrackedStep]
+    ) -> ChartReadoutContent<Date>? {
+        let fromKg = prefs.unit.fromKg
+        return DayChartReadout.content(at: date, [
+            DayChartReadout.Series(
+                label: estimateLabel, color: CapyTheme.accent, kind: .trend(trend), format: weightText
+            ),
+            DayChartReadout.Series(
+                label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
+                kind: .dots(points.compactMap { point in
+                    point.estimatedOneRM.map { (date: point.date, value: fromKg($0)) }
+                }),
+                format: weightText
+            ),
+            DayChartReadout.Series(
+                label: trackedLabel, color: StatsChartStyle.referenceColor,
+                kind: .steps(steps.map { (date: $0.date, value: fromKg($0.kilograms)) }),
+                format: weightText
+            )
+        ])
     }
 
     /// The legend of the estimated-1RM chart: only the series actually shown.
@@ -214,6 +265,12 @@ extension ExerciseHistoryView {
                     }
                 }
             }
+            .chartReadout(Date.self) { date in
+                Self.dayReadout(
+                    at: date, points, trend: trend, value: { $0.maxReps.map(Double.init) },
+                    format: { "\(Int($0.rounded()))" }
+                )
+            }
             .chartLegend(position: .bottom, alignment: .leading, spacing: 8) { dayLegend(hasTrend: !trend.isEmpty) }
             .statsChartMotion()
             .frame(height: chartHeight)
@@ -246,6 +303,11 @@ extension ExerciseHistoryView {
                         }
                     }
                 }
+            }
+            .chartReadout(Date.self) { date in
+                Self.dayReadout(
+                    at: date, points, trend: trend, value: \.longestHold, format: { IOSFormat.hold($0) }
+                )
             }
             .chartLegend(position: .bottom, alignment: .leading, spacing: 8) { dayLegend(hasTrend: !trend.isEmpty) }
             .statsChartMotion()
@@ -302,16 +364,14 @@ enum ExerciseHistoryMarks {
 /// its trend (`SmoothedTrend`, about five weeks) with a band for how far the days stray; behind
 /// it, each day as a quiet dot; a thin dashed step line of the best weight so far
 /// (`bestWeightToDate`) with a small accent dot where a day raised it (`ExerciseHistory.newBests`).
-/// Dragging across the chart selects the nearest day (`ExerciseHistory.nearest`) and shows
-/// "100 kg × 5 · 12 Jun 2026" above a rule. The selection is this view's own `@State`, so a scrub
-/// re-renders only this card. Every mark carries its own style (no style scale).
+/// Touching and holding the chart shows the shared readout (issue #865) at the nearest day: the
+/// trend, the day's top set ("100 kg × 5") and the best so far. Every mark carries its own style
+/// (no style scale).
 struct ExerciseHistoryLoggedMaxChart: View {
     let points: [ExerciseHistory.Point]
     let domain: ClosedRange<Date>
     let unit: UnitSystem
     let height: CGFloat
-
-    @State private var selectedDate: Date?
 
     private var trendLabel: String { String(localized: "Trend") }
     private var singleDaysLabel: String { String(localized: "Single days") }
@@ -319,7 +379,6 @@ struct ExerciseHistoryLoggedMaxChart: View {
 
     var body: some View {
         let fromKg = unit.fromKg
-        let selected = selectedDate.flatMap { ExerciseHistory.nearest(to: $0, in: points) }
         let trend = SmoothedTrend.segments(points.compactMap { point in
             point.topWeight.map { SmoothedTrend.Reading(date: point.date, value: fromKg($0)) }
         })
@@ -354,24 +413,14 @@ struct ExerciseHistoryLoggedMaxChart: View {
                         }
                     }
                 }
-                if let selected, let weight = selected.topWeight {
-                    RuleMark(x: .value("Date", selected.date, unit: .day))
-                        .foregroundStyle(Color.secondary.opacity(0.4))
-                        .annotation(
-                            position: .top, alignment: .center,
-                            overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
-                        ) {
-                            Text(verbatim: selectionText(weight: weight, reps: selected.topReps, date: selected.date))
-                                .font(.caption2)
-                                .foregroundStyle(Color.secondary)
-                        }
-                }
             }
             .chartXScale(domain: domain)
             .chartXAxis { StatsChartStyle.quietAxis }
             .chartYScale(domain: StatsChartScale.valueDomain(allValues))
             .chartYAxis { StatsChartStyle.quietAxis }
-            .chartXSelection(value: $selectedDate)
+            .chartReadout(Date.self) { date in
+                readout(at: date, trend: trend, hasBest: hasBest)
+            }
             .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     if !trend.isEmpty { StatsLegendKey(kind: .trend(band: true), label: trendLabel) }
@@ -387,10 +436,37 @@ struct ExerciseHistoryLoggedMaxChart: View {
         }
     }
 
-    /// "100 kg × 5 · 12 Jun 2026" — the selection rule's annotation (no "× reps" when unknown).
-    private func selectionText(weight: Double, reps: Int?, date: Date) -> String {
-        let weightText = "\(IOSFormat.weight(weight, unit: unit)) \(unit.unitLabel)"
-        let lift = reps.map { $0 > 0 ? "\(weightText) × \($0)" : weightText } ?? weightText
-        return "\(lift) · \(date.formatted(date: .abbreviated, time: .omitted))"
+    /// The readout at the day nearest the finger: the trend, the day's top set and the best so far.
+    private func readout(
+        at date: Date, trend: [[SmoothedTrend.Sample]], hasBest: Bool
+    ) -> ChartReadoutContent<Date>? {
+        let fromKg = unit.fromKg
+        let days = points.filter { $0.topWeight != nil }
+        guard let index = ChartReadout.nearestIndex(to: date, in: days.map(\.date)) else { return nil }
+        let day = days[index]
+        var rows: [ChartReadoutRow] = []
+        if let sample = ChartReadout.trendSample(at: day.date, in: trend) {
+            rows.append(ChartReadoutRow(trendLabel, weightText(sample.value), color: CapyTheme.accent, y: sample.value))
+        }
+        if let weight = day.topWeight.map(fromKg) {
+            rows.append(ChartReadoutRow(
+                ReadoutText.thisDay, liftText(weight: weight, reps: day.topReps),
+                color: StatsChartStyle.dayDot, y: weight
+            ))
+        }
+        if hasBest, let best = day.bestWeightToDate.map(fromKg) {
+            rows.append(ChartReadoutRow(bestLabel, weightText(best), color: StatsChartStyle.referenceColor, y: best))
+        }
+        return ChartReadoutContent(x: day.date, title: ReadoutText.day(day.date), rows: rows)
+    }
+
+    private func weightText(_ weight: Double) -> String {
+        "\(IOSFormat.weight(weight, unit: unit)) \(unit.unitLabel)"
+    }
+
+    /// "100 kg × 5" — the day's top set (no "× reps" when unknown).
+    private func liftText(weight: Double, reps: Int?) -> String {
+        let text = weightText(weight)
+        return reps.map { $0 > 0 ? "\(text) × \($0)" : text } ?? text
     }
 }

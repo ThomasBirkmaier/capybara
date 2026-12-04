@@ -182,6 +182,9 @@ extension InterchangeExport {
         /// The exercise's own smallest weight step in kg (issue #510); absent ⇒ the app's
         /// global step applies.
         public var weightStepKg: Double?
+        /// Issue #862: the systemic load per hard set as the app resolves it (own value, else a
+        /// variation's base's, else the kind default); absent for movement exercises.
+        public var systemicLoad: Double?
     }
 
     /// One versioned 1RM snapshot: its values apply from `effectiveDate` until a later snapshot.

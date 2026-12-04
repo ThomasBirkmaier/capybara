@@ -26,8 +26,10 @@ nonisolated public struct InterchangeWeeklySeries: Codable, Equatable, Sendable 
     /// (#758): a past day's estimated FTP and MAP keep 90 % of a ride's figure until it is a year
     /// old, then fade on until two years; its LTHR and maximum heart rate hold the rides of five
     /// years, each fading by a beat a year after the first; the running FTP estimate's carried
-    /// value lasts two years, fading the same way, and also stands in for a line too wide.
-    public static let currentRulesVersion = 9
+    /// value lasts two years, fading the same way, and also stands in for a line too wide. 10
+    /// (#862): the catalog's strain factors are the systemic load from the rubric, so the
+    /// `strain` of strength sessions changes.
+    public static let currentRulesVersion = 10
     /// A week whose planned hard sets fall below this share of its block's median counts as a
     /// deload.
     public static let deloadShare = 0.6

@@ -4,6 +4,10 @@ import Foundation
 /// arrive through planning with Claude. All targets are relative to the power profile.
 /// Ids are stable: Claude plans with them (`templateId` in
 /// `plan-v1.md`), so an id is never renamed or reused — retire a template by removing it.
+/// Issue #856: never change the number, order or duration of a built-in template's segments
+/// either. They are what makes rides of it comparable (`RideHistory`), so a change would start a
+/// new version and set every earlier ride apart; a different structure gets a new id.
+/// Notes and the cadence, heart-rate and power targets may change.
 nonisolated public enum RideLibrary {
 
     public static let templates: [RideTemplate] = [
@@ -29,16 +33,21 @@ nonisolated public enum RideLibrary {
         RelativePowerTarget(.threshold, lower, upper)
     }
 
-    private static func warmUp(minutes: Int = 10) -> Segment {
-        Segment("Warm-up", seconds: minutes * 60, power: ftp(50, 65))
+    /// Issue #856: the cadence Thomas rides warm-up, recoveries and cool-down at (about 80 rpm).
+    private static let easySpin = TargetCorridor.Range(75, 85)
+
+    private static func warmUp(minutes: Int = 10, cadence: TargetCorridor.Range? = nil) -> Segment {
+        Segment("Warm-up", seconds: minutes * 60, power: ftp(50, 65), cadence: cadence)
     }
 
-    private static func coolDown(minutes: Int = 10) -> Segment {
-        Segment("Cool-down", seconds: minutes * 60, power: ftp(45, 55))
+    private static func coolDown(minutes: Int = 10, cadence: TargetCorridor.Range? = nil) -> Segment {
+        Segment("Cool-down", seconds: minutes * 60, power: ftp(45, 55), cadence: cadence)
     }
 
-    private static func easy(_ seconds: Int, name: String = "Recovery") -> Segment {
-        Segment(name, seconds: seconds, power: ftp(45, 55))
+    private static func easy(
+        _ seconds: Int, name: String = "Recovery", cadence: TargetCorridor.Range? = nil
+    ) -> Segment {
+        Segment(name, seconds: seconds, power: ftp(45, 55), cadence: cadence)
     }
 
     /// `count` × work + rest, without the rest after the last one.
@@ -55,9 +64,9 @@ nonisolated public enum RideLibrary {
     static let endurance60 = RideTemplate(
         id: "endurance-60", name: "Endurance 60 min", category: .endurance,
         segments: [
-            warmUp(),
-            Segment("Endurance", seconds: 40 * 60, power: ftp(65, 72), cadence: TargetCorridor.Range(85, 95)),
-            coolDown()
+            warmUp(cadence: easySpin),
+            Segment("Endurance", seconds: 40 * 60, power: ftp(65, 72), cadence: TargetCorridor.Range(85, 90)),
+            coolDown(cadence: easySpin)
         ]
     )
 
@@ -76,13 +85,13 @@ nonisolated public enum RideLibrary {
 
     static let subThreshold2x20 = RideTemplate(
         id: "subthreshold-2x20", name: "Sub-threshold 2 × 20", category: .sweetSpot,
-        segments: [warmUp()]
+        segments: [warmUp(cadence: easySpin)]
             + repeats(2, work: {
                 [Segment(
                     "Sub-threshold \($0)", seconds: 20 * 60, power: ftp(88, 93), cadence: TargetCorridor.Range(85, 95)
                 )]
-            }, rest: easy(5 * 60))
-            + [coolDown()]
+            }, rest: easy(5 * 60, cadence: easySpin))
+            + [coolDown(cadence: easySpin)]
     )
 
     // MARK: - Threshold
@@ -110,19 +119,27 @@ nonisolated public enum RideLibrary {
     )
 
     /// 2 sets of 8 × (30 s on, 15 s off). Planned free: ERG can't follow changes this fast.
-    /// (ERG is the default; a template opts out per segment.)
+    /// (ERG is the default; a template opts out per segment.) Issue #856: the 30-second efforts
+    /// and the 15-second recoveries between them aim at 90–100 rpm, warm-up, the rest between the sets
+    /// and cool-down at about 80; the durations stay as they were, so earlier rides still compare.
     static let vo2max30x15 = RideTemplate(
         id: "vo2max-2x8-30-15", name: "VO2max 2 × 8 × 30/15", category: .vo2max,
-        segments: [warmUp()]
+        segments: [warmUp(cadence: easySpin)]
             + repeats(2, work: { set in
                 repeats(8, work: { _ in
                     [
-                        Segment("On \(set)", seconds: 30, mode: .free, power: RelativePowerTarget(.map, 100, 110)),
-                        Segment("Off \(set)", seconds: 15, mode: .free, power: ftp(45, 55))
+                        Segment(
+                            "On \(set)", seconds: 30, mode: .free, power: RelativePowerTarget(.map, 100, 110),
+                            cadence: TargetCorridor.Range(90, 100)
+                        ),
+                        Segment(
+                            "Off \(set)", seconds: 15, mode: .free, power: ftp(45, 55),
+                            cadence: TargetCorridor.Range(90, 100)
+                        )
                     ]
                 }, rest: nil)
-            }, rest: easy(3 * 60))
-            + [coolDown()]
+            }, rest: easy(3 * 60, cadence: easySpin))
+            + [coolDown(cadence: easySpin)]
     )
 
     // MARK: - Sprint

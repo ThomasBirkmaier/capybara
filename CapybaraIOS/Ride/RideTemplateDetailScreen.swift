@@ -11,7 +11,8 @@ struct RideTemplateDetailScreen: View {
     let template: RideTemplate
     var onPlan: (() -> Void)?
     var onStart: ((DailyScaling) -> Void)?
-    /// Issue #474: links "All rides of this unit" (a `RideRoute.history` push) when set.
+    /// Issue #474: links "All rides of this unit" (a `RideRoute.history` push) when set; issue
+    /// #856: the unit is this version of the template, its other versions are listed below.
     var historyKey: String?
 
     @Query private var profiles: [AthleteProfile]
@@ -71,6 +72,8 @@ struct RideTemplateDetailScreen: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    // Issue #856: the template ridden with other segment lengths before.
+                    RideOtherVersionsCard(key: historyKey)
                 }
 
                 if let note = template.note, !note.isEmpty {

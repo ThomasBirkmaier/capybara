@@ -643,14 +643,20 @@ struct TonnageDistributionTests {
         store.context.insert(set)
     }
 
-    @Test("planned hard sets: only rows at RPE ≥ 7 count, split by muscle shares, any load type")
-    func sr_fddc4da2_ak_bgv4_plannedHardSetsSplitByShares() throws {
+    @Test("planned hard sets: only rows at RPE ≥ 7 count, by the set credit per muscle, any load type")
+    func sr_fddc4da2_ak_bgv4_plannedHardSetsByCredit() throws {
         let store = try makeStore()
         let block = TrainingBlock(); block.profile = store.profile
         store.context.insert(block)
         let week = makeCycle(store, block: block, order: 0)
-        let bench = makeExercise("Bench", shares: [.chest: 0.6, .triceps: 0.4], store: store)
-        let pullUp = makeExercise("Pull-Up", shares: [.latsUpperBack: 1], store: store, loaded: .bodyweight)
+        // Chest is the largest share, triceps at 35 % is direct too, shoulders at 20 % count half.
+        let bench = makeExercise(
+            "Bench", shares: [.chest: 0.45, .triceps: 0.35, .shoulders: 0.2], store: store
+        )
+        // Lats direct, biceps half, forearms under 15 % nothing.
+        let pullUp = makeExercise(
+            "Pull-Up", shares: [.latsUpperBack: 0.7, .biceps: 0.2, .forearms: 0.1], store: store, loaded: .bodyweight
+        )
         let warmUp = makeExercise("Light Rows", shares: [.latsUpperBack: 1], store: store)
         let day = makeDay(store, cycle: week)
         plan(bench, sets: 3, reps: 5, rpe: 8, weight: 80, day: day, store: store)
@@ -663,10 +669,41 @@ struct TonnageDistributionTests {
         #expect(result.total == 7)
         #expect(result.strainTotal == 0)
         let byGroup = Dictionary(uniqueKeysWithValues: result.groups.map { ($0.group, $0.tonnage) })
-        #expect(byGroup[.latsUpperBack] == 4) // the pull-ups count, the RPE 6 rows don't
-        #expect(abs((byGroup[.chest] ?? 0) - 1.8) < 0.0001)
-        #expect(abs((byGroup[.triceps] ?? 0) - 1.2) < 0.0001)
+        #expect(byGroup == [.chest: 3, .triceps: 3, .shoulders: 1.5, .latsUpperBack: 4, .biceps: 2])
+        // Shares are parts of the groups' sum (13.5), so they still add up to 1.
+        #expect(abs(result.groups.map(\.share).reduce(0, +) - 1) < 0.0001)
+        #expect(abs((result.groups.first { $0.group == .latsUpperBack }?.share ?? 0) - 4 / 13.5) < 0.0001)
         #expect(!result.exercises.contains { $0.name == "Light Rows" })
+        // The drill-down attributes each group's sets to the exercises that feed it.
+        let shoulderIndex = try #require(result.groups.firstIndex { $0.group == .shoulders })
+        let feeding = MuscleGroupBreakdown.contributions(in: result, groupIndex: shoulderIndex)
+        #expect(feeding.map(\.name) == ["Bench"])
+        #expect(feeding.first?.tonnage == 1.5)
+    }
+
+    @Test("a built-in counts its catalog's direct muscles fully, an exercise without shares goes to No group")
+    func sr_fddc4da2_ak_bgv4_catalogDirectMusclesAndNoGroup() throws {
+        let store = try makeStore()
+        let block = TrainingBlock(); block.profile = store.profile
+        store.context.insert(block)
+        let week = makeCycle(store, block: block, order: 0)
+        let squat = makeExercise(
+            "Squat", shares: [.quads: 0.4, .glutes: 0.3, .lowerBackErectors: 0.15, .core: 0.15],
+            store: store, isMainLift: true
+        )
+        squat.catalogKey = "capy.exercise.squat"
+        let sled = makeExercise("Sled Push", shares: [:], store: store)
+        let day = makeDay(store, cycle: week)
+        plan(squat, sets: 2, reps: 5, rpe: 8, weight: 100, day: day, store: store)
+        plan(sled, sets: 3, reps: 10, rpe: 8, weight: 60, day: day, store: store)
+
+        let result = TonnageDistribution.distribution(
+            days: [day], allMetrics: [squat, sled], snapshots: [], measure: .hardSets
+        )
+        let byGroup = Dictionary(uniqueKeysWithValues: result.groups.map { ($0.group, $0.tonnage) })
+        // The catalog names quads and glutes direct, although glutes are not the largest share.
+        #expect(byGroup == [.quads: 2, .glutes: 2, .lowerBackErectors: 1, .core: 1, nil: 3])
+        #expect(result.groups.last?.group == nil)
     }
 
     @Test("hard sets are a weekly mean over the cycles in range")
@@ -721,8 +758,9 @@ struct TonnageDistributionTests {
         )
         #expect(result.total == 4) // 3 dip sets + 1 plank hold
         let byGroup = Dictionary(uniqueKeysWithValues: result.groups.map { ($0.group, $0.tonnage) })
-        #expect(byGroup[.chest] == 1.5)
-        #expect(byGroup[.triceps] == 1.5)
+        // Equal shares: both are direct muscles, so each dip set counts fully for both.
+        #expect(byGroup[.chest] == 3)
+        #expect(byGroup[.triceps] == 3)
         #expect(byGroup[.core] == 1)
     }
 

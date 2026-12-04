@@ -260,7 +260,47 @@ period ÷ `weeks`. The container for free rides and blocks in planning are missi
 
 The `strain` of a strength session is the sum over the sets: the exercise's factor × reps ×
 e^(10.4 × (table share − 1)), with the table share from reps and RPE (7 without RPE). The exercise's
-factor is not in the export, so the value can't be recomputed from it.
+factor is the exercise's `systemicLoad` in the export (since #862).
+
+### Systemic load and set credit
+
+Since #862 every lifting exercise has a **systemic load** per hard set between 0.05 and 1.0 (column
+`systemicLoad`): how much a hard set taxes the whole body beyond the muscles it trains. The catalog's
+values come from a rubric of four marks, each 0–3: moved muscle mass, absolute load, axial loading of
+the spine and stabilisation demand. Their sum S (0–12) maps to the value through a table:
+
+| S | 0–2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| value | 0.05 | 0.15 | 0.30 | 0.35 | 0.45 | 0.60 | 0.70 | 0.80 | 0.85 | 0.95 | 1.0 |
+
+Squat 1.0, deadlift 0.95, bench press 0.6, leg press 0.45, lateral raise 0.05. A variation without a
+value of its own takes its base's; otherwise the kind default applies (main lift 0.9, variation 0.85,
+accessory 0.2). Movement exercises have none.
+
+The **systemic load of a set** is `systemicLoad × w`, with `w` from the set's RPE: 0 below 7, 0.5 at 7,
+0.7 at 8, 0.85 at 9, 1.0 from 9.5, linear in between; a done set without a logged RPE counts with its
+planned one. It doesn't grow with the reps. Deadlift 3 × 3
+at RPE 10 is 3 × 0.95 = 2.85.
+
+The **set credit** says how much one hard set (RPE ≥ 7) counts for each muscle. The shares are read
+relative to their sum. A muscle the exercise trains **directly** counts 1, any other muscle with a share
+of at least 0.15 counts 0.5, smaller shares count nothing. Direct are the muscle with the largest share
+(all of them on a tie) and every muscle with a share of at least 0.35; for some catalog exercises the
+catalog names them instead: every squat (quads, glutes; not goblet and overhead squat), every deadlift
+(glutes, hamstrings, lower back), Romanian, stiff-leg and single-leg Romanian deadlift (hamstrings,
+glutes), trap-bar and hex-bar deadlift (quads, glutes), rack and block pulls and pin pulls above the
+knee (glutes, lower back, lats), the mid-thigh pin pull (glutes, lower back, traps). A muscle named
+there with a share below 0.15 is skipped; if none is left, the general rule applies. Bench press: chest 1, triceps 0.5, shoulders 0.5. Squat: quads 1,
+glutes 1, lower back 0.5, core 0.5.
+
+The export carries the inputs (`systemicLoad`, `muscleShares`). The MCP server's `weekly_series` sums
+both per training week (a cycle), done and planned, the way the statistics count hard sets: a done set
+without a logged RPE counts with its planned one (an extra set with the slot's first), done sets count
+only on completed days, and a swapped slot counts plan and sets for the exercise performed. These
+weekly sums are not in the export, so `tools/recalc` has nothing to recompute. The app counts hard
+sets per muscle by the same set credit wherever it shows them (Statistics, Progress, the block
+review): the per-muscle figures add up to more than the hard sets themselves, and a muscle's
+percentage is its part of their sum.
 
 ## Rides
 
@@ -287,6 +327,19 @@ Longer gaps (pauses) stay gaps.
   rate of the first half against the second, `(first − second) ÷ first × 100`. Work seconds are the
   session's intervals (segments whose power target reaches at least 90 % of the hardest one),
   without intervals the whole ride. Below 120 such seconds, no value.
+- **Work values** (since #856, `result.work`): over the same work seconds. The power target of a
+  segment is the one ridden: the middle of its power range after the day's form (for a ride
+  written in watts only `overallPercent`, rounded to 5 W; a template ride carries it in `segments`
+  already), the `formChanges` from their segment on (rounded to 5 W) and the brake steps in their
+  segment (`export-v1.md` › "Rides"). The work seconds are the recorded seconds of those segments,
+  laid back to back by `actualSeconds`. `power` is the mean power of the work seconds that have a
+  value (0 W counts), `heartRate` their mean heart rate, `cadence` their mean cadence above 0.
+  `wattsPerBeat` (efficiency) is the sum of the power ÷ the sum of the heart rate over the work
+  seconds with power above 0 and a heart rate; below 120 such seconds, no value. `heartRateRecovery`
+  is, per interval that ends at least 60 s before the recording does, the mean heart rate of its
+  last 5 s minus that of the seconds 55–60 after its end, averaged over the intervals.
+  `cadenceFades` is set when the mean cadence (above 0) of the first third of the work seconds is
+  at least 5 rpm above that of the last third, with at least 30 s per third.
 
 ### Table of imported activities
 
@@ -487,9 +540,12 @@ beat at 0.43 beats per watt; a threshold heart rate 2 beats too high raises it b
 days without a hard ride the floor falls to 95 % of the best easy ride, and then the line alone holds
 the estimate.
 
-### Verdicts on a session (app only, #748)
+### Verdicts on a session (#748)
 
-Not in the export, but from the same measurement: watts per heartbeat (efficiency) of the same
+Since #856 the export carries the efficiency (watts per heartbeat over the work seconds,
+`result.work.wattsPerBeat`, see "Work values"), and the MCP server's `ride_history` judges with the
+same rule over the rides it lists: only rides trained in Capybara of one version of the session,
+never imported rides, always over the work seconds. Watts per heartbeat of the same
 session scatter by about 2.4 % per ride at the same power (the change from ride to ride by 3.4 %,
 standard deviation). The app therefore calls a session "fitter" or "less fit" (the session's history,
 the block review) only if, among the rides with an efficiency, from four rides the mean of the last
@@ -497,6 +553,9 @@ two deviates by at least 4 % from the mean of the first two, with two or three r
 at least 6 % from the first. The bike traffic light needs at least 4 rides in the 42 days across at
 least 14 days; it is rising or falling if the fitted change reaches at least 2 % and at least 1.65
 times its standard error `0.025 × 42 ÷ √Σ(day − mean day)²`.
+Which rides are the same session (#856): rides of templates of one lineage with the same segment
+count, order and seconds, rides in watts with the same name and segment seconds (`plan-v1.md` ›
+"Comparing rides"); another version of a template is a session of its own.
 Assumes: efficiency scatters by about 2.4 % per ride, approximately normally distributed; the
 thresholds are set so that with unchanged form about one verdict in ten is wrong.
 If not: with more scatter the app judges wrongly more often, with less it overlooks small real

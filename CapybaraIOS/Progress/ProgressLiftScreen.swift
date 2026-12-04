@@ -117,6 +117,12 @@ struct ProgressLiftScreen: View {
                 .chartXAxis { StatsChartStyle.quietAxis }
                 .chartYScale(domain: StatsChartScale.valueDomain(values))
                 .chartYAxis { StatsChartStyle.quietAxis }
+                .chartReadout(Date.self) { date in
+                    ExerciseHistoryView.dayReadout(
+                        at: date, series.points, trend: trend, value: \.firstWorkingSetRPE,
+                        format: { IOSFormat.rpe($0) }
+                    )
+                }
                 .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("RPE of the first working set at \(weight)"))

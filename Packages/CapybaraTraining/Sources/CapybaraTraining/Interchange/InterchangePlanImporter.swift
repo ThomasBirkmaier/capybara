@@ -334,7 +334,8 @@ public enum InterchangePlanImporter {
     // MARK: - New exercises
 
     /// A custom exercise exactly as the exercise editor saves one: nil-when-default axes, base +
-    /// factor only for a variation, inherited strain (nil), normalized muscle shares.
+    /// factor only for a variation, the plan's systemic load for a lifting kind (issue #862; absent
+    /// = inherited, nil), normalized muscle shares.
     static func makeExercise(
         _ definition: InterchangePlan.NewExercise, resolver: Resolver, categories: [ExerciseCategory]
     ) -> Exercise {
@@ -351,7 +352,7 @@ public enum InterchangePlanImporter {
             )
             exercise.oneRMFactor = definition.oneRepMaxFactor
         }
-        exercise.strainFactor = nil
+        exercise.strainFactor = Strain.bearsStrain(definition.kind) ? definition.systemicLoad : nil
         exercise.muscleShares = (definition.muscleShares ?? [:]).reduce(into: [:]) { result, pair in
             if let group = MuscleGroup(rawValue: pair.key) { result[group] = pair.value }
         }

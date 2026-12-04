@@ -111,6 +111,9 @@ nonisolated public enum PowerCurve {
         public var allTime: Envelope
         public var canGoBack: Bool
         public var canGoForward: Bool
+        /// The lowest and highest watts any period of this scale shows, the same on every page
+        /// (issue #871); nil without a ride. See `axisWatts(_:scale:calendar:)`.
+        public var axisWatts: ClosedRange<Int>?
 
         /// The duration where the period comes closest to the best and where it is furthest off;
         /// nil when the period has no ride.
@@ -140,8 +143,26 @@ nonisolated public enum PowerCurve {
             previous: envelope(past, in: before), previousInterval: before,
             allTime: envelope(past),
             canGoBack: earliest.map { $0 < interval.start } ?? false,
-            canGoForward: interval.end <= now
+            canGoForward: interval.end <= now,
+            axisWatts: axisWatts(past, scale: scale, calendar: calendar)
         )
+    }
+
+    /// The watts the detail page's axis spans for every period of `scale` (issue #871): from the
+    /// lowest value of any period's curve to the highest of all time. One range for all periods,
+    /// so paging never moves the axis; any shown curve, the dashed one before included, fits.
+    /// nil without a ride with power.
+    public static func axisWatts(
+        _ rides: [RideCurve], scale: TrainingTime.Scale, calendar: Calendar = TrainingLoad.weekCalendar
+    ) -> ClosedRange<Int>? {
+        var periods: [Date: [RideCurve]] = [:]
+        for ride in rides where ride.watts.contains(where: { $0 != nil }) {
+            let start = TrainingTime.period(scale, containing: ride.date, calendar: calendar).start
+            periods[start, default: []].append(ride)
+        }
+        let lows = periods.values.compactMap { envelope($0).watts.compactMap { $0 }.min() }
+        guard let low = lows.min(), let high = envelope(rides).watts.compactMap({ $0 }).max() else { return nil }
+        return low...max(high, low)
     }
 
     /// The anchor `count` periods of `scale` away from `anchor` (today for nil); nil again once

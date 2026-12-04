@@ -7,6 +7,40 @@ extension InterchangePlanValidator.Run {
     nonisolated static let factorRange: ClosedRange<Double> = 0.3...1.5
     /// Muscle shares must sum to 1 within this tolerance.
     nonisolated static let shareSumTolerance = 0.01
+    /// Issue #862: an exercise's systemic load per hard set, the catalog rubric's range.
+    nonisolated static let systemicLoadRange: ClosedRange<Double> = 0.05...1.0
+
+    /// Issue #862: what is wrong with `shares` (unknown slug, a share ≤ 0, a sum other than 1),
+    /// shared by `newExercises` and `exerciseAdjustments`. Empty shares have no problem here.
+    nonisolated static func muscleShareProblems(_ shares: [String: Double]) -> [String] {
+        guard !shares.isEmpty else { return [] }
+        var problems: [String] = []
+        let unknown = shares.keys.filter { MuscleGroup(rawValue: $0) == nil }.sorted()
+        if !unknown.isEmpty {
+            let valid = MuscleGroup.allCases.map(\.rawValue).joined(separator: ", ")
+            problems.append("Unknown muscle group \(unknown.joined(separator: ", ")) — valid: \(valid).")
+        }
+        if shares.values.contains(where: { !$0.isFinite || $0 <= 0 }) {
+            problems.append("Every muscle share must be greater than 0.")
+        }
+        let sum = shares.values.reduce(0, +)
+        if abs(sum - 1) > shareSumTolerance {
+            problems.append("Muscle shares must add up to 1, found \(sum).")
+        }
+        return problems
+    }
+
+    /// Issue #862: what is wrong with a systemic load for an exercise of `kind`, or nil.
+    nonisolated static func systemicLoadProblem(_ load: Double, kind: ExerciseKind) -> String? {
+        guard Strain.bearsStrain(kind) else {
+            return "Only a lifting exercise (main lift, variation, accessory) has a \"systemicLoad\"."
+        }
+        guard load.isFinite, systemicLoadRange.contains(load) else {
+            return "\"systemicLoad\" must lie between \(systemicLoadRange.lowerBound) and "
+                + "\(systemicLoadRange.upperBound)."
+        }
+        return nil
+    }
 
     nonisolated mutating func checkNewExercises() {
         let declared = plan.newExercises ?? []
@@ -72,6 +106,10 @@ extension InterchangePlanValidator.Run {
             )
         }
         checkMuscleShares(exercise.muscleShares ?? [:], path: path)
+        if let load = exercise.systemicLoad, let problem = Self.systemicLoadProblem(load, kind: exercise.kind) {
+            error(.invalidSystemicLoad, path, problem)
+        }
+        checkResemblance(exercise, path: path)
         if let category = exercise.categoryName, !library.hasCategory(named: category) {
             warning(
                 .unknownCategory, path,
@@ -86,22 +124,35 @@ extension InterchangePlanValidator.Run {
         }
     }
 
-    nonisolated private mutating func checkMuscleShares(_ shares: [String: Double], path: String) {
-        guard !shares.isEmpty else { return }
-        let unknown = shares.keys.filter { MuscleGroup(rawValue: $0) == nil }.sorted()
-        if !unknown.isEmpty {
-            let valid = MuscleGroup.allCases.map(\.rawValue).joined(separator: ", ")
-            error(
-                .invalidMuscleShares, path,
-                "Unknown muscle group \(unknown.joined(separator: ", ")) — valid: \(valid)."
+    /// Issue #862: a new exercise that may already be in the library under another name, and a
+    /// new lifting exercise without muscle shares (it then counts for no muscle and can't be
+    /// compared). Warnings only: Claude decides whether it really is a new movement.
+    nonisolated private mutating func checkResemblance(_ exercise: InterchangePlan.NewExercise, path: String) {
+        let shares = exercise.muscleShares ?? [:]
+        if shares.isEmpty && Strain.bearsStrain(exercise.kind) {
+            warning(
+                .missingMuscleShares, path,
+                "No \"muscleShares\" — the exercise counts for no muscle group. Give its shares (summing to 1)."
             )
         }
-        if shares.values.contains(where: { !$0.isFinite || $0 <= 0 }) {
-            error(.invalidMuscleShares, path, "Every muscle share must be greater than 0.")
-        }
-        let sum = shares.values.reduce(0, +)
-        if abs(sum - 1) > Self.shareSumTolerance {
-            error(.invalidMuscleShares, path, "Muscle shares must add up to 1, found \(sum).")
+        // An exact name already has its error.
+        guard library.exercise(named: exercise.name) == nil else { return }
+        let lookAlikes = ExerciseSimilarity.lookAlikes(
+            name: exercise.name, kind: exercise.kind, muscleShares: shares, in: library.exercises,
+            baseLiftId: exercise.kind == .variation ? exercise.oneRepMaxBaseExerciseId : nil
+        )
+        guard !lookAlikes.isEmpty else { return }
+        let named = lookAlikes.map { "\"\($0.name)\" (\($0.id.uuidString))" }.joined(separator: ", ")
+        warning(
+            .similarExercise, path,
+            "Similar exercises are already in the library: \(named). If one is the same movement, "
+                + "reference it with \"exerciseId\" instead of creating a new exercise."
+        )
+    }
+
+    nonisolated private mutating func checkMuscleShares(_ shares: [String: Double], path: String) {
+        for problem in Self.muscleShareProblems(shares) {
+            error(.invalidMuscleShares, path, problem)
         }
     }
 

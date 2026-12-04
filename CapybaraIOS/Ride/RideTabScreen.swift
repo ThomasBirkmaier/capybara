@@ -169,7 +169,7 @@ struct RideTabScreen: View {
                 RideTemplateDetailScreen(
                     template: template,
                     onStart: { scaling in requestStart(template, scaling: scaling) },
-                    historyKey: RideHistory.key(templateId: template.id, name: template.name, segmentSeconds: [])
+                    historyKey: RideHistory.key(of: template, custom: profile?.customRideTemplates ?? [])
                 )
             } else {
                 ContentUnavailableView("Ride not found", systemImage: "bicycle")

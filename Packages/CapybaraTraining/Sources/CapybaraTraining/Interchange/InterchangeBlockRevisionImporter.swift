@@ -73,6 +73,10 @@ public enum InterchangeBlockRevisionImporter {
         let fresh = try recheck(
             validated, profile: profile, runningDayIDs: runningDayIDs, context: context, now: now, calendar: calendar
         )
+        // Issue #855: the weeks that go and the block's end are what the preview showed.
+        guard fresh.removedWeekIndices == validated.removedWeekIndices, fresh.lastDay == validated.lastDay else {
+            throw ImportError.noLongerValid([])
+        }
         guard let block = try context.fetch(FetchDescriptor<TrainingBlock>())
             .first(where: { $0.id == fresh.blockId && $0.profile?.id == profileID })
         else { throw ImportError.noLongerValid([]) }
@@ -88,11 +92,15 @@ public enum InterchangeBlockRevisionImporter {
             if let id = operation.dayId, days[id] == nil { throw ImportError.noLongerValid([]) }
         }
 
-        try writeLibrary(fresh, profile: profile, exercises: exercises, resolver: &resolver, context: context)
+        try writeLibrary(
+            fresh, previewed: validated.factorChanges, profile: profile, exercises: exercises,
+            resolver: &resolver, context: context
+        )
         let cycles = block.sortedCycles + appendWeeks(fresh, to: block, context: context)
         let removedEvents = try writeDays(
             fresh, cycles: cycles, days: days, resolver: resolver, context: context, calendar: calendar
         )
+        try removeWeeks(fresh, cycles: cycles, from: block, context: context)
 
         do {
             try context.saveChangesOrThrow()
@@ -124,13 +132,15 @@ public enum InterchangeBlockRevisionImporter {
         }
     }
 
-    /// Factor changes, new exercises and ride templates, before the days that use them.
-    private static func writeLibrary(
-        _ fresh: InterchangeValidatedBlockRevision, profile: AthleteProfile, exercises: [Exercise],
-        resolver: inout InterchangePlanImporter.Resolver, context: ModelContext
+    /// Exercise changes, new exercises and ride templates, before the days that use them. The
+    /// exercise changes are the ones the preview showed (`previewed`, old and new values), so a
+    /// value edited in the app since then fails the check instead of being overwritten (issue #862).
+    private static func writeLibrary( // swiftlint:disable:this function_parameter_count
+        _ fresh: InterchangeValidatedBlockRevision, previewed: [InterchangeFactorChange], profile: AthleteProfile,
+        exercises: [Exercise], resolver: inout InterchangePlanImporter.Resolver, context: ModelContext
     ) throws {
         do {
-            try InterchangeExerciseAdjustments.apply(fresh.factorChanges, to: resolver.existing)
+            try InterchangeExerciseAdjustments.apply(previewed, to: resolver.existing)
         } catch InterchangeExerciseAdjustments.AdjustmentError.changedSincePreview(let name) {
             throw ImportError.noLongerValid([.error(
                 .adjustmentNotVariation, path: name, "This exercise changed since the preview."
@@ -188,6 +198,33 @@ public enum InterchangeBlockRevisionImporter {
         }
         for cycle in cycles where touched.contains(cycle.id) { renumber(cycle, calendar: calendar) }
         return removedEvents
+    }
+
+    /// Issue #855: the weeks the revision removes, once their days are gone; the weeks after them
+    /// move up (`sortOrder` stays contiguous) and a "W<n>" name moves with its week. A week created
+    /// from another ("Create weeks") lowers that one's repeats, as "Delete week" does, so it isn't
+    /// offered as a week still to create.
+    private static func removeWeeks(
+        _ fresh: InterchangeValidatedBlockRevision, cycles: [TrainingCycle], from block: TrainingBlock,
+        context: ModelContext
+    ) throws {
+        guard fresh.shortensBlock else { return }
+        guard cycles.count == fresh.weekNames.count else { throw ImportError.noLongerValid([]) }
+        let names = fresh.finalWeekNames
+        for index in fresh.removedWeekIndices {
+            let cycle = cycles[index]
+            guard cycle.days.isEmpty else { throw ImportError.noLongerValid([]) }
+            if let sourceID = cycle.generatedFromCycleId,
+               let source = block.cycles.first(where: { $0.id == sourceID }), source.iterations > 1 {
+                source.iterations -= 1
+            }
+            block.cycles.removeAll { $0.id == cycle.id }
+            context.delete(cycle)
+        }
+        for (index, cycle) in cycles.enumerated() {
+            if let name = names[index] { cycle.name = name }
+        }
+        for (index, cycle) in block.sortedCycles.enumerated() { cycle.sortOrder = index }
     }
 
     // MARK: - Writing

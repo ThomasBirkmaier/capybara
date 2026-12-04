@@ -32,45 +32,100 @@ public struct ExchangeQueries {
 
     // MARK: - Exercises
 
-    /// The columns of `list_exercises`' table (issue #649).
+    /// The columns of `list_exercises`' table (issue #649; `muscles` and `systemicLoad` since issue
+    /// #862).
     static let exerciseColumns = [
-        "id", "name", "kind", "target", "load", "category", "baseExercise", "oneRepMaxFactor", "oneRepMaxKg",
-        "learnedFactor", "proposedFactor"
+        "id", "name", "kind", "target", "load", "category", "muscles", "systemicLoad", "baseExercise",
+        "oneRepMaxFactor", "oneRepMaxKg", "learnedFactor", "proposedFactor"
     ]
 
-    /// The library as a table (issue #649), filtered by a name fragment, a category and a kind.
-    /// Without any filter (and without `all`) only the main lifts and the exercises the last two
-    /// started blocks and the planned ones use, with the count of the rest.
+    /// Issue #862: an exercise counts for a muscle filter from this share of the group on (a hair
+    /// below, so 0.15 of shares that sum to 1 + rounding still counts).
+    static let muscleFilterMinimumShare = 0.15
+
+    /// The library as a table (issue #649), filtered by name words, a category, a kind and a muscle
+    /// group. Without any filter (and without `all`) only the main lifts and the exercises the last
+    /// two started blocks and the planned ones use, with the count of the rest. With a muscle group
+    /// the exercises that train it most come first.
     public func exercises(
-        matching query: String?, category: String? = nil, kind: String? = nil, all: Bool = false
+        matching query: String?, category: String? = nil, kind: String? = nil, muscle: String? = nil,
+        all: Bool = false
     ) -> JSONValue {
-        let wanted = query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let wanted = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let wantedCategory = category?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         let wantedKind = kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        let filtered = wanted.isEmpty && wantedCategory.isEmpty && wantedKind.isEmpty
+        let wantedMuscle = muscle?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let group = MuscleGroup(rawValue: wantedMuscle)
+        let filtered = wanted.isEmpty && wantedCategory.isEmpty && wantedKind.isEmpty && wantedMuscle.isEmpty
         let recent = filtered && !all ? recentExerciseIDs() : nil
+        let minimumShare = Self.muscleFilterMinimumShare - 1e-9
         let rows = data.exercises
-            .filter { wanted.isEmpty || $0.name.lowercased().contains(wanted) }
+            .filter { wanted.isEmpty || Self.nameMatches($0.name, query: wanted) }
             .filter { wantedCategory.isEmpty || $0.category?.lowercased() == wantedCategory }
             .filter { wantedKind.isEmpty || $0.kindRaw.lowercased() == wantedKind }
+            .filter { wantedMuscle.isEmpty || Self.share(of: wantedMuscle, in: $0) >= minimumShare }
             .filter { exercise in recent.map { $0.contains(exercise.id) || exercise.kind == .mainLift } ?? true }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .sorted { lhs, rhs in
+                let left = Self.share(of: wantedMuscle, in: lhs)
+                let right = Self.share(of: wantedMuscle, in: rhs)
+                if left != right { return left > right }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
         let omitted = data.exercises.count - rows.count
         let kinds = ExerciseKind.allCases.map(\.rawValue)
         let unknownKind = !wantedKind.isEmpty && !kinds.contains(wantedKind)
+        let muscles = MuscleGroup.allCases.map(\.rawValue).joined(separator: ", ")
+        let notes = [
+            unknownKind ? "No kind \"\(kind ?? "")\". Kinds: \(kinds.joined(separator: ", "))." : nil,
+            !wantedMuscle.isEmpty && group == nil ? "No muscle group \"\(muscle ?? "")\". Groups: \(muscles)." : nil
+        ].compactMap { $0 }
         return .compact([
-            "note": unknownKind
-                ? .string("No kind \"\(kind ?? "")\". Kinds: \(kinds.joined(separator: ", ")).") : .null,
+            "note": notes.isEmpty ? .null : .string(notes.joined(separator: " ")),
             "count": .integer(rows.count),
             "exercises": Self.table(columns: Self.exerciseColumns, rows: rows.map(exerciseRow)),
             "omitted": recent != nil && omitted > 0 ? .integer(omitted) : .null,
             "more": recent != nil && omitted > 0
                 ? """
                     Only the main lifts and the exercises of the recent and planned blocks. Search with \
-                    "query", "category" or "kind", or pass "all": true for the whole library.
+                    "query", "category", "kind" or "muscle", or pass "all": true for the whole library.
                     """
                 : .null
         ])
+    }
+
+    /// Issue #862: a name matches when it contains the query, or every word of the query starts a
+    /// word of the name, in any order ("raise lateral" finds "Lateral Raise").
+    static func nameMatches(_ name: String, query: String) -> Bool {
+        if name.localizedCaseInsensitiveContains(query) { return true }
+        let queryWords = ExerciseSimilarity.words(query)
+        guard !queryWords.isEmpty else { return false }
+        let nameWords = ExerciseSimilarity.words(name)
+        return queryWords.allSatisfy { word in nameWords.contains { $0.hasPrefix(word) } }
+    }
+
+    /// The exercise's share of `slug` among its known, positive groups — the split `muscleText`
+    /// shows (0 without shares or when `slug` is empty).
+    static func share(of slug: String, in exercise: ExchangeData.Exercise) -> Double {
+        guard let group = MuscleGroup(rawValue: slug) else { return 0 }
+        let shares = knownShares(exercise.muscleShares)
+        let total = shares.values.reduce(0, +)
+        guard total > 0, let share = shares[group] else { return 0 }
+        return share / total
+    }
+
+    /// The shares of the muscle groups this build knows, positive ones only.
+    static func knownShares(_ shares: [String: Double]) -> [MuscleGroup: Double] {
+        shares.reduce(into: [MuscleGroup: Double]()) { result, pair in
+            if let group = MuscleGroup(rawValue: pair.key), pair.value > 0 { result[group, default: 0] += pair.value }
+        }
+    }
+
+    /// Issue #862: the muscle shares as whole percents, heaviest first, e.g.
+    /// "quads 40, glutes 30, lower_back_erectors 15, core 15"; nil without shares.
+    static func muscleText(_ shares: [String: Double]) -> String? {
+        let rows = MuscleShareNormalizer.rows(from: knownShares(shares))
+        guard !rows.isEmpty else { return nil }
+        return rows.map { "\($0.group.rawValue) \($0.percent)" }.joined(separator: ", ")
     }
 
     /// The exercises (and their variations' base lifts) that the last two started blocks and every
@@ -98,6 +153,8 @@ public struct ExchangeQueries {
             .string(exercise.targetRaw),
             .string(exercise.loadRaw),
             .text(exercise.category),
+            .text(Self.muscleText(exercise.muscleShares)),
+            .decimal(exercise.systemicLoad),
             .text(data.exerciseName(exercise.baseExerciseId)),
             .decimal(exercise.oneRepMaxFactor),
             .decimal(data.oneRepMaxes[exercise.id]?.kg),
@@ -116,6 +173,8 @@ public struct ExchangeQueries {
             "target": .string(exercise.targetRaw),
             "load": .string(exercise.loadRaw),
             "category": .text(exercise.category),
+            "muscles": .text(Self.muscleText(exercise.muscleShares)),
+            "systemicLoad": .decimal(exercise.systemicLoad),
             "baseExercise": .text(data.exerciseName(exercise.baseExerciseId)),
             "oneRepMaxFactor": .decimal(exercise.oneRepMaxFactor),
             "oneRepMaxKg": .decimal(oneRepMax?.kg),

@@ -21,8 +21,33 @@ public struct ExchangeData {
         public var baseExerciseId: UUID?
         public var oneRepMaxFactor: Double?
         public var category: String?
+        /// Muscle-group slug → share (issue #862), from the context's `muscleShares`; empty when
+        /// unassigned.
+        public var muscleShares: [String: Double] = [:]
+        /// The stable catalog key of a built-in (`capy.exercise.…`); nil for the athlete's own.
+        public var catalogKey: String?
+        /// Issue #862: the systemic load per hard set as the app resolves it; nil for movement
+        /// exercises and in exports written before the column.
+        public var systemicLoad: Double?
 
         public var kind: ExerciseKind? { ExerciseKind(rawValue: kindRaw) }
+
+        /// Issue #862: what one hard set of this exercise counts per muscle (`MuscleSetCredit`).
+        public var setCredits: [MuscleGroup: Double] {
+            ExchangeData.setCredits(shares: muscleShares, catalogKey: catalogKey)
+        }
+    }
+
+    /// Issue #862: what one hard set counts per muscle for these shares (slug → share; unknown
+    /// slugs skipped) and a built-in's catalog key (its direct muscles), by `MuscleSetCredit`.
+    static func setCredits(shares: [String: Double], catalogKey: String?) -> [MuscleGroup: Double] {
+        let typed = shares.reduce(into: [MuscleGroup: Double]()) { result, pair in
+            guard let group = MuscleGroup(rawValue: pair.key) else { return }
+            result[group, default: 0] += pair.value
+        }
+        return MuscleSetCredit.credits(
+            shares: typed, override: ExerciseCatalog.directMuscleOverride(catalogKey: catalogKey)
+        )
     }
 
     /// One current 1RM, read from the context's `oneRepMaxes` table.
@@ -59,7 +84,11 @@ public struct ExchangeData {
         let known = Set(merged.map(\.id))
         merged += context.blocks.filter { !known.contains($0.id) }
         blocks = merged.sorted { ($0.startDate, $0.createdAt) < ($1.startDate, $1.createdAt) }
-        exercises = Self.readExercises(context.exercises, columns: context.columns.exercises)
+        // Keys are uuid strings; read them case-blind like every id in the file.
+        let shares = Dictionary(
+            context.muscleShares.map { ($0.key.uppercased(), $0.value) }, uniquingKeysWith: { first, _ in first }
+        )
+        exercises = Self.readExercises(context.exercises, columns: context.columns.exercises, muscleShares: shares)
         oneRepMaxes = Self.readOneRepMaxes(context.oneRepMaxes, columns: context.columns.oneRepMaxes)
         weeklySeries = Self.mergedSeries(context: context.weeklySeries, history: history?.weeklySeries)
         trainingLoad = Self.mergedLoad(context: context.trainingLoad, history: history?.trainingLoad)
@@ -143,14 +172,18 @@ public struct ExchangeData {
         (slot.log ?? []).map { Row(cells: $0, columns: loggedSetColumns) }
     }
 
-    private static func readExercises(_ rows: [[Cell]], columns: [String]) -> [Exercise] {
+    private static func readExercises(
+        _ rows: [[Cell]], columns: [String], muscleShares: [String: [String: Double]]
+    ) -> [Exercise] {
         rows.compactMap { cells in
             let row = Row(cells: cells, columns: columns)
             guard let id = row.uuid("id"), let name = row.string("name") else { return nil }
             return Exercise(
                 id: id, name: name, kindRaw: row.string("kind") ?? "", targetRaw: row.string("target") ?? "",
                 loadRaw: row.string("load") ?? "", baseExerciseId: row.uuid("baseExerciseId"),
-                oneRepMaxFactor: row.double("oneRepMaxFactor"), category: row.string("category")
+                oneRepMaxFactor: row.double("oneRepMaxFactor"), category: row.string("category"),
+                muscleShares: muscleShares[id.uuidString] ?? [:], catalogKey: row.string("catalogKey"),
+                systemicLoad: row.double("systemicLoad")
             )
         }
     }
