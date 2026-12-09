@@ -22,7 +22,7 @@ import Foundation
 /// `withMutation` machinery — reading the `@Transient` property is a tracked, harmless read, but
 /// there is no write to the model itself, so there is no read → mutate → invalidate → re-render
 /// loop.
-final class DecodeCache<Value> {
+nonisolated final class DecodeCache<Value> {
     var key: Data?
     var value: Value?
 

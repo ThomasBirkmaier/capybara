@@ -47,6 +47,8 @@ struct OneRepMaxCandidateSheet: View {
                     }
                     .capyListBackground()
                     .searchable(text: $searchText, prompt: Text("Search exercises"))
+                    // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+                    .scrollDismissesKeyboard(.immediately)
                 }
             }
             .navigationTitle("Track an exercise")

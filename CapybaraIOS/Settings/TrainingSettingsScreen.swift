@@ -1,10 +1,11 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 import CapybaraTraining
 
 /// Training-preferences sub-screen: the athlete's preferred weight unit, the smallest weight
 /// increment used by the swipe steppers in training mode (kept per-unit so switching units never
-/// leaves an off-list selection), the rest timer's sound, the calendar travel time and the color
+/// leaves an off-list selection), the rest timer's sound and the color
 /// of the printed week sheets (issue #751). A `.time` exercise starts from its own last hold
 /// (issue #523), so there is no hold setting. Each choice from a longer list is one compact row
 /// (label, current value, chevron) whose tap opens an `OptionPickerSheet` half sheet (issue
@@ -20,6 +21,12 @@ struct TrainingSettingsScreen: View {
     var prefs = WeightUnitPreference()
 
     @Query private var profiles: [AthleteProfile]
+    @Environment(\.modelContext) private var modelContext
+    /// Review L37: the own profile's name, "Athlete" until it is changed here.
+    @State private var editingName = false
+    @State private var nameError: String?
+    /// Review L36: notifications refused, so a locked phone can't sound the end of a rest.
+    @State private var notificationsRefused = false
 
     /// Labels derived from `IOSFormat.weight` so the decimal separator matches the rest of the
     /// app (locale-aware, not a hardcoded comma).
@@ -29,25 +36,6 @@ struct TrainingSettingsScreen: View {
 
     /// Issue #514: the soft tone at the end of a rest or hold; the vibration always stays.
     @AppStorage(RestTimerController.soundKey) private var restSound = true
-
-    /// `UserDefaults` key for the travel time added before and after a calendar entry (issue
-    /// #392; since #519 one value for both sides, kept under the former "before" key so a value
-    /// set earlier stays). Read by `CalendarExportToolbar` and `CalendarSync`; doesn't touch any
-    /// recorded metric.
-    static let travelTimeStorageKey = "calendarTravelTimeBeforeMinutes"
-    static let defaultTravelTimeMinutes: Double = 0
-
-    @AppStorage(Self.travelTimeStorageKey)
-    private var travelTimeMinutes = Self.defaultTravelTimeMinutes
-
-    /// Steps offered by the travel-time pickers, in minutes.
-    static let travelTimeValues: [Double] = [0, 5, 10, 15, 20, 30, 45, 60]
-
-    /// "None" at 0, else "<n> min" — mirrors `unitLabel`'s word-label shape.
-    private static func travelTimeLabel(_ minutes: Double) -> String {
-        let whole = Int(minutes)
-        return whole == 0 ? String(localized: "None") : String(localized: "\(whole) min")
-    }
 
     /// Word label for a unit option — shown in the compact row and mirrored by its sheet rows.
     private static func unitLabel(_ unit: UnitSystem) -> String {
@@ -77,13 +65,23 @@ struct TrainingSettingsScreen: View {
     private enum ActivePicker: Identifiable {
         case unit
         case weightStep
-        case travelTime
 
         var id: Self { self }
     }
 
     var body: some View {
         List {
+            if let profile = profiles.ownProfile {
+                Section {
+                    settingRow(title: "Name", value: profile.name) {
+                        editingName = true
+                    }
+                } footer: {
+                    Text(nameError ?? String(
+                        localized: "Shown in Progress beside coached athletes and in the Claude exchange."
+                    ))
+                }
+            }
             Section {
                 settingRow(title: "Unit", value: Self.unitLabel(prefs.unit)) {
                     activePicker = .unit
@@ -108,30 +106,23 @@ struct TrainingSettingsScreen: View {
             } header: {
                 Text("Rest timer")
             } footer: {
-                Text(
-                    """
-                    A rest starts after every logged set: your last rest for that exercise, \
-                    otherwise 3 minutes after a main lift and 90 seconds after everything else. \
-                    Its end, and the end of a hold, vibrates and plays a soft tone.
-                    """
-                )
-            }
-            Section {
-                settingRow(
-                    title: "Travel time",
-                    value: Self.travelTimeLabel(travelTimeMinutes)
-                ) {
-                    activePicker = .travelTime
+                VStack(alignment: .leading, spacing: CapyTheme.space8) {
+                    Text(
+                        """
+                        A rest starts after every logged set: your last rest for that exercise, \
+                        otherwise 3 minutes after a main lift and 90 seconds after everything else. \
+                        Its end, and the end of a hold, vibrates and plays a soft tone.
+                        """
+                    )
+                    if notificationsRefused {
+                        Text(
+                            """
+                            Notifications are off for Capybara, so the end of a rest can't sound \
+                            while the phone is locked. You can turn them on in the Settings app.
+                            """
+                        )
+                    }
                 }
-            } header: {
-                Text("Calendar")
-            } footer: {
-                Text(
-                    """
-                    Added before and after a session in your calendar, to cover getting there, \
-                    changing and setting up.
-                    """
-                )
             }
             // Issue #751: the own profile's sheet color; a coached athlete's is on their page.
             if let profile = profiles.ownProfile {
@@ -146,10 +137,31 @@ struct TrainingSettingsScreen: View {
             }
         }
         .capyListBackground()
+        .task {
+            notificationsRefused = await UNUserNotificationCenter.current().notificationSettings()
+                .authorizationStatus == .denied
+        }
         .navigationTitle("Training")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $activePicker) { picker in
             pickerSheet(for: picker)
+        }
+        .sheet(isPresented: $editingName) {
+            AthleteNameSheet(
+                title: String(localized: "Your name"), initialName: profiles.ownProfile?.name ?? ""
+            ) { name in
+                rename(to: name)
+            }
+        }
+    }
+
+    private func rename(to name: String) {
+        guard let profile = profiles.ownProfile else { return }
+        do {
+            try AthleteRoster.rename(profile, to: name, context: modelContext)
+            nameError = nil
+        } catch {
+            nameError = error.localizedDescription
         }
     }
 
@@ -175,7 +187,7 @@ struct TrainingSettingsScreen: View {
     }
 
     /// One generic `OptionPickerSheet` serves every setting: unit via `prefs.unit`, weight step
-    /// through `stepBinding`'s per-unit routing, travel time via `@AppStorage`.
+    /// through `stepBinding`'s per-unit routing.
     @ViewBuilder
     private func pickerSheet(for picker: ActivePicker) -> some View {
         switch picker {
@@ -194,13 +206,6 @@ struct TrainingSettingsScreen: View {
                 },
                 selection: prefs.stepInUnit,
                 onSelect: { stepBinding.wrappedValue = $0 }
-            )
-        case .travelTime:
-            OptionPickerSheet(
-                title: "Travel time",
-                options: Self.travelTimeValues.map { .init(value: $0, label: Self.travelTimeLabel($0)) },
-                selection: travelTimeMinutes,
-                onSelect: { travelTimeMinutes = $0 }
             )
         }
     }

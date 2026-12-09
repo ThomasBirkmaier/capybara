@@ -33,7 +33,7 @@ struct CycleHeaderRow: View {
         } label: {
             Image(systemName: "ellipsis.circle")
                 .foregroundStyle(.secondary)
-                .frame(width: 32, height: 32)
+                .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(String(localized: "Week options"))

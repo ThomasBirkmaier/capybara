@@ -56,6 +56,8 @@ extension InterchangePlanValidator.Run {
         if let duration = set.durationSeconds {
             if !duration.isFinite || duration <= 0 {
                 error(.durationMissing, path, "\"durationSeconds\" must be greater than 0.")
+            } else if duration > Plausible.maxHoldSeconds {
+                error(.valueTooLarge, path, "\"durationSeconds\" is at most \(Int(Plausible.maxHoldSeconds)).")
             }
         } else {
             error(.durationMissing, path, "A timed exercise needs \"durationSeconds\".")
@@ -66,6 +68,10 @@ extension InterchangePlanValidator.Run {
     nonisolated private mutating func checkPerformedWeight(_ weight: Double?, load: SetLoad, path: String) {
         if let weight, !weight.isFinite || weight < 0 {
             error(.weightNegative, path, "The weight must be 0 kg or more.")
+            return
+        }
+        if let weight, weight > Plausible.maxKilograms {
+            error(.valueTooLarge, path, "The weight is at most \(Int(Plausible.maxKilograms)) kg.")
             return
         }
         switch load {

@@ -52,6 +52,10 @@ which no longer backs it (issue #668).
 python3 -m unittest discover -s tools/recalc -t tools/recalc
 ```
 
+"Mac checks" also runs the tool on every change over the export the package's half-year
+simulation writes (`CAPYBARA_SIM_EXPORT`, made-up data), so a rule the app applies differently
+from the docs turns the check red.
+
 ## Layout
 
 | File | Contents |

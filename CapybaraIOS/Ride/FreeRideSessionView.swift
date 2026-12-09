@@ -118,7 +118,8 @@ struct FreeRideSessionView: View {
             Text("The ride time and its recording are thrown away.")
         }
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
+            // Issue #897: the screen stays on only while the ride runs.
+            keepScreenAwake()
             sensors.hold(dayID: day.id, clock: state, segments: [])
             sensors.steerNow()
         }
@@ -126,7 +127,10 @@ struct FreeRideSessionView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             sensors.release(dayID: day.id)
         }
-        .onChange(of: workoutStateRaw) { _, _ in sensors.updateClock(state) }
+        .onChange(of: workoutStateRaw) { _, _ in
+            sensors.updateClock(state)
+            keepScreenAwake()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 // Issue #480: catch the recording up and restart the corridors from the current
@@ -134,10 +138,19 @@ struct FreeRideSessionView: View {
                 sensors.didBecomeActive()
                 trackedTargets = []
                 feedTrackers(at: Date(), settings: settings)
+            } else if phase == .background {
+                // Issue #897: a ride that doesn't run lets its devices go after a while.
+                sensors.didEnterBackground()
             } else {
                 sensors.saveRecording()
             }
         }
+    }
+
+    /// Issue #897: the screen's automatic lock is off only while the ride's stopwatch runs.
+    private func keepScreenAwake() {
+        UIApplication.shared.isIdleTimerDisabled =
+            RideDeviceRest.keepsScreenAwake(isRunning: state?.isRunning == true)
     }
 
     private var endMenu: some View {
@@ -172,7 +185,7 @@ struct FreeRideSessionView: View {
                     .foregroundStyle(.secondary)
                 Text(IOSFormat.stopwatch(elapsed))
                     .font(.system(size: heroSize, weight: .bold, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText())
+                    .capyNumericText()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(isReady ? LocalizedStringKey("Start when you're ready") : "No fixed end")
@@ -265,10 +278,12 @@ struct FreeRideSessionView: View {
     private func smallStep(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
-                .frame(width: 28, height: 28)
+                .font(.system(size: 13, weight: .bold))
+                .frame(width: 32, height: 32)
                 .background(Circle().fill(CapyTheme.surfaceRaised))
-                .contentShape(Circle())
+                // Review L40: a slightly larger circle, and the full 44 pt to hit with a sweaty finger.
+                .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(CapyTheme.accent)
@@ -295,9 +310,9 @@ struct FreeRideSessionView: View {
                 Text(verbatim: mode == .erg
                     ? "\(settings.current.ergWatts) W" : "\(settings.current.resistancePercent) %")
                     .font(.capyNum.weight(.bold))
-                    .contentTransition(.numericText())
+                    .capyNumericText()
                 Text(controlHint(settings))
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -374,6 +389,10 @@ struct FreeRideSessionView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(Text(increase ? String(localized: "Increase") : String(localized: "Decrease")))
             .accessibilityAction { step(up: increase, long: false) }
+            // Review L40: the long press's bigger step, by name.
+            .accessibilityAction(named: increase ? Text("Big step up") : Text("Big step down")) {
+                step(up: increase, long: true)
+            }
             .sensoryFeedback(.selection, trigger: settings.current)
     }
 

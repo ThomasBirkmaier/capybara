@@ -374,7 +374,19 @@ extension TrainingYearSimulation {
             timeZone: SimulationCalendar.timeZone
         )
         sizes["context file"] = contextFile.count
+        try handOnToRecalc(context: contextFile, history: historyFile)
         return data
+    }
+
+    /// Code review L47: with `CAPYBARA_SIM_EXPORT` set (Mac checks sets it), the two files Claude
+    /// gets are left in that folder, each check overwriting the last, so `tools/recalc` can
+    /// recalculate the run's final export from the docs alone. Made-up data only.
+    private func handOnToRecalc(context: Data, history: Data) throws {
+        guard let path = ProcessInfo.processInfo.environment["CAPYBARA_SIM_EXPORT"], !path.isEmpty else { return }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try context.write(to: folder.appendingPathComponent("capybara-context.json"), options: .atomic)
+        try history.write(to: folder.appendingPathComponent("capybara-history.json"), options: .atomic)
     }
 }
 

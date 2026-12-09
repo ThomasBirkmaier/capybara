@@ -4,7 +4,8 @@ Holds the `Info.plist` of the `Capybara-iOS` target — **deliberately outside**
 synchronized `CapybaraIOS/` folder. If it lived there, Xcode's
 `PBXFileSystemSynchronizedRootGroup` would additionally pull it into *Copy Bundle Resources*
 (duplicate Info.plist → build warning). Do not move it, and do not put anything else
-here.
+here besides the target's entitlements (below), which stay out of the synchronized folder for the
+same reason.
 
 The app is fully local and networkless — the former sync keys
 (`NSBonjourServices`, `NSLocalNetworkUsageDescription`) have been removed.
@@ -21,3 +22,12 @@ to `public.json`), so a plan Claude wrote opens in Capybara ("Open in Capybara")
 Screen and in the Dynamic Island. The widget extension that draws it lives in
 `CapybaraLiveActivity/`, its own `Info.plist` in `CapybaraLiveActivity-Support/` for the same
 reason as this one.
+
+`ITSAppUsesNonExemptEncryption` is `false` (issue #883): the app uses CryptoKit only for SHA-256
+checksums, which export rules exempt, so App Store Connect doesn't ask about encryption for every
+uploaded build. Revisit it if the app ever encrypts data itself.
+
+`Capybara-iOS.entitlements` (issue #918) carries one key,
+`com.apple.developer.usernotifications.time-sensitive`: without it iOS ignores the rest timer's
+`.timeSensitive` interruption level, and a Focus such as Do Not Disturb swallows "Rest over".
+"Mac checks" fails when the built app lacks it.

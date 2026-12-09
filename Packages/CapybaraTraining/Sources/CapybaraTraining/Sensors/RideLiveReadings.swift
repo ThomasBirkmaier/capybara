@@ -62,10 +62,21 @@ nonisolated public struct RideLiveReadings: Equatable, Sendable {
         }
     }
 
+    /// The highest value a sensor may give for `metric`, the limits a file or plan is held to.
+    static func ceiling(_ metric: TargetCorridor.Metric) -> Double {
+        switch metric {
+        case .power: Double(Plausible.maxWatts)
+        case .heartRate: Double(Plausible.maxHeartRate)
+        case .cadence: Double(Plausible.maxCadence)
+        }
+    }
+
     public mutating func record(
         _ value: Double, metric: TargetCorridor.Metric, source: RideSensorSource, at time: TimeInterval
     ) {
-        guard value.isFinite, value >= 0 else { return }
+        // Code review B11: a value no rider or heart reaches (a glitch can send up to 32,767 W or
+        // 65,535 bpm) is dropped, so it never becomes a best effort, a record or a corridor reading.
+        guard value.isFinite, value >= 0, value <= Self.ceiling(metric) else { return }
         let key = Key(metric: metric, source: source)
         let reading = Reading(value: value, time: time)
         readings[key] = reading

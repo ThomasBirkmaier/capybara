@@ -661,7 +661,7 @@ struct SessionLogStoreTests {
         #expect(store.model.pending[set.id] == TrainingSessionModel.PendingSet(weight: 20, reps: 10, rpe: 8))
         #expect(TrainingSessionModel.isCompleted(set))
         store.model.setRPE(9.3, set: set, exercise: fixture.curlExercise, suggestion: nil)
-        store.model.stepReps(-2, set: set, exercise: fixture.curlExercise, suggestion: nil)
+        store.model.setReps(8, set: set, exercise: fixture.curlExercise, suggestion: nil)
         store.amend(set, exercise: fixture.curlExercise, day: fixture.day, in: ctx)
 
         #expect(set.completedAt == stamp)
@@ -1479,6 +1479,39 @@ struct SessionLogStoreTests {
         let outcome = store.toggleCompleted(lastSet, exercise: fixture.squatExercise, day: fixture.day, in: ctx)
 
         #expect(outcome.advanceToExerciseId == fixture.curlExercise.id)
+    }
+
+    @Test("Finishing the last open exercise moves on to none; finished ones keep showing in the day's order")
+    func sr_7fe2f10a_ak_pxff_lastExerciseMovesOnToNone() throws {
+        let fixture = try makeFixture()
+        let store = SessionLogStore()
+        let ctx = fixture.makeContext()
+        store.materializeSets(for: fixture.day, in: ctx)
+        for set in fixture.squatExercise.sortedLoggedSets + fixture.curlExercise.sortedLoggedSets.dropLast() {
+            set.weight = 20; set.reps = 5; set.rpe = 8; set.completedAt = Date()
+        }
+        ctx.context.saveChanges()
+        let lastSet = try #require(fixture.curlExercise.sortedLoggedSets.last)
+        store.model.pending[lastSet.id] = TrainingSessionModel.PendingSet(weight: 20, reps: 5, rpe: 8)
+        let outcome = store.toggleCompleted(lastSet, exercise: fixture.curlExercise, day: fixture.day, in: ctx)
+        #expect(outcome.advanceToExerciseId == nil)
+    }
+
+    @Test("Every exercise of a day shows in its order, finished and skipped ones included")
+    func sr_7fe2f10a_ak_vygw_finishedKeepShowing() throws {
+        let fixture = try makeFixture()
+        let store = SessionLogStore()
+        let ctx = fixture.makeContext()
+        store.materializeSets(for: fixture.day, in: ctx)
+        let order = fixture.day.sortedExercises.map(\.id)
+        for set in fixture.squatExercise.sortedLoggedSets {
+            set.weight = 100; set.reps = 5; set.rpe = 8; set.completedAt = Date()
+        }
+        fixture.curlExercise.status = .skipped
+        ctx.context.saveChanges()
+        // The card stack shows `sortedExercises` as it is (issue #898: nothing is hidden).
+        #expect(fixture.day.sortedExercises.map(\.id) == order)
+        #expect(Set(order) == [fixture.squatExercise.id, fixture.curlExercise.id])
     }
 
     @Test("Completing a set with open siblings in the same exercise does not advance")

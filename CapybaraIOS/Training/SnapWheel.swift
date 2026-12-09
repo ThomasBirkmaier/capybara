@@ -103,6 +103,8 @@ struct SnapWheel<Value: Hashable>: View {
         .onDisappear { isMoving = false }
         .accessibilityElement()
         .accessibilityLabel(Text(verbatim: accessibilityName))
+        // The UI checks find a wheel by it (tools/ui-checks, `SetWheelTests`).
+        .accessibilityIdentifier("wheel.\(accessibilityName)")
         .accessibilityValue(Text(verbatim: label(selection)))
         .accessibilityAdjustableAction { direction in
             guard let index = rows.firstIndex(of: selection) else { return }

@@ -209,18 +209,6 @@ struct TrainingSessionModelDefaultsTests {
 @MainActor
 struct TrainingSessionModelMutationTests {
 
-    @Test("stepWeight snaps an off-grid seeded weight onto the plate grid and marks the set touched")
-    func sr_ad78b3c0_ak_yjp7_stepWeightSnapsAndTouches() {
-        let exercise = Fixtures.exercise(sets: 1, weight: 10.75)
-        let set = Fixtures.addSet(to: exercise, index: 0)
-        let model = TrainingSessionModel()
-
-        model.stepWeight(1, set: set, exercise: exercise, suggestion: nil, stepKg: 2.5)
-
-        #expect(model.pending[set.id]?.weight == 12.5)
-        #expect(model.touched.contains(set.id))
-    }
-
     @Test("setWeight rounds to 2 decimals, clamps at 0 and marks the set touched")
     func sr_ad78b3c0_ak_yjp7_setWeightRoundsAndClamps() {
         let exercise = Fixtures.exercise(sets: 1)
@@ -247,29 +235,6 @@ struct TrainingSessionModelMutationTests {
 
         model.setReps(-2, set: set, exercise: exercise, suggestion: nil)
         #expect(model.pendingValues(for: set, exercise: exercise, suggestion: nil).reps == 0)
-    }
-
-    @Test("stepReps never drops below 0")
-    func sr_ad78b3c0_ak_yjp7_stepRepsClampsAtZero() {
-        let exercise = Fixtures.exercise(sets: 1, reps: 0)
-        let set = Fixtures.addSet(to: exercise, index: 0, reps: 0)
-        let model = TrainingSessionModel()
-
-        model.stepReps(-1, set: set, exercise: exercise, suggestion: nil)
-
-        #expect(model.pending[set.id]?.reps == 0)
-    }
-
-    @Test("stepReps increments normally and marks the set touched")
-    func sr_ad78b3c0_ak_yjp7_stepRepsIncrements() {
-        let exercise = Fixtures.exercise(sets: 1, reps: 5)
-        let set = Fixtures.addSet(to: exercise, index: 0)
-        let model = TrainingSessionModel()
-
-        model.stepReps(1, set: set, exercise: exercise, suggestion: nil)
-
-        #expect(model.pending[set.id]?.reps == 6)
-        #expect(model.touched.contains(set.id))
     }
 
     @Test("stepRPE moves in 0.5 steps")
@@ -345,7 +310,7 @@ struct TrainingSessionModelMutationTests {
         let exercise = Fixtures.exercise(sets: 1, weight: 50)
         let set = Fixtures.addSet(to: exercise, index: 0)
         let model = TrainingSessionModel()
-        model.stepWeight(1, set: set, exercise: exercise, suggestion: nil, stepKg: 2.5)
+        model.setWeight(52.5, set: set, exercise: exercise, suggestion: nil)
         #expect(model.pending[set.id] != nil)
         #expect(model.touched.contains(set.id))
 
@@ -744,7 +709,7 @@ struct TrainingSessionModelDeleteUndoTests {
         let model = TrainingSessionModel()
 
         // Pending + touched + a per-set target on set0 so the snapshot has something to carry.
-        model.stepWeight(1, set: set0, exercise: exercise, suggestion: nil, stepKg: 2.5)
+        model.setWeight(102.5, set: set0, exercise: exercise, suggestion: nil)
         model.targetWeights[set0.id] = 105
 
         model.recordDeleted(set0, exerciseID: exercise.id)

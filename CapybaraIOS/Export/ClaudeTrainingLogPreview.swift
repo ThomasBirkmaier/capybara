@@ -148,9 +148,9 @@ struct ClaudeTrainingLogPreview: View {
             }
         } header: {
             HStack(spacing: CapyTheme.space4) {
-                Text(verbatim: dayText(day.date))
+                Text(verbatim: dayText(day.date, besides: day.plannedDate))
                 if day.movesDate {
-                    Text("moved from \(dayText(day.plannedDate))")
+                    Text("moved from \(dayText(day.plannedDate, besides: day.date))")
                         .foregroundStyle(CapyTheme.accent)
                 }
             }
@@ -260,8 +260,15 @@ struct ClaudeTrainingLogPreview: View {
         return String(localized: "From \(set) · now \(weightText(record.currentValue))")
     }
 
-    private func dayText(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+    /// Issue #919: the year shows when it isn't this year's or differs from `other` (the planned
+    /// or the trained date), so a wrong year on a sheet stands out.
+    private func dayText(_ date: Date, besides other: Date) -> String {
+        let calendar = Calendar.current
+        let year = calendar.component(.year, from: date)
+        let showsYear = year != calendar.component(.year, from: Date())
+            || year != calendar.component(.year, from: other)
+        let format = Date.FormatStyle.dateTime.weekday(.wide).day().month(.abbreviated)
+        return date.formatted(showsYear ? format.year() : format)
     }
 
     private func weightText(_ kilograms: Double) -> String {

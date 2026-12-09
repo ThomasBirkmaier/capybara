@@ -61,7 +61,7 @@ nonisolated public enum WeekPlan {
     public static func weeks(
         of candidates: [Candidate], today: Date = Date(), count: Int = 2, calendar: Calendar = .current
     ) -> [Week] {
-        let calendar = mondayCalendar(calendar)
+        let calendar = calendar.mondayFirst
         let firstStart = weekStart(of: today, calendar: calendar)
         let todayStart = calendar.startOfDay(for: today)
         return (0..<max(count, 0)).map { weekOffset in
@@ -83,7 +83,7 @@ nonisolated public enum WeekPlan {
         for candidate: Candidate, today: Date = Date(), calendar: Calendar = .current
     ) -> [Date] {
         guard candidate.isMovable else { return [] }
-        let calendar = mondayCalendar(calendar)
+        let calendar = calendar.mondayFirst
         let start = weekStart(of: candidate.date, calendar: calendar)
         let todayStart = calendar.startOfDay(for: today)
         let current = calendar.startOfDay(for: candidate.date)
@@ -121,14 +121,8 @@ nonisolated public enum WeekPlan {
     }
 
     public static func weekStart(of date: Date, calendar: Calendar = .current) -> Date {
-        let calendar = mondayCalendar(calendar)
+        let calendar = calendar.mondayFirst
         return calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
-    }
-
-    private static func mondayCalendar(_ calendar: Calendar) -> Calendar {
-        var calendar = calendar
-        calendar.firstWeekday = 2
-        return calendar
     }
 }
 

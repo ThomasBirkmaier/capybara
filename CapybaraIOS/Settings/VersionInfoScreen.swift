@@ -3,9 +3,10 @@ import SwiftUI
 import UIKit
 
 /// Read-only "About" sub-screen: build/version metadata generated at build time into
-/// `BuildInfo` (see the "Generate BuildInfo.swift" run-script build phase). Tapping a row
-/// copies its value to the clipboard — handy when reporting an issue; "Copy all" copies
-/// all four values as one labeled, multi-line string.
+/// `BuildInfo` (the "Generate BuildInfo.swift" build phase runs `scripts/build-info/generate.sh`).
+/// Tapping a row copies its value to the clipboard — handy when reporting an issue; "Copy all" copies
+/// all four values as one labeled, multi-line string. Below them, the one row that leaves the app:
+/// "Privacy policy" opens the product page's privacy policy in the browser (issue #883).
 struct VersionInfoScreen: View {
     private enum Field {
         case version, branch, commit, buildDate, all
@@ -24,6 +25,26 @@ struct VersionInfoScreen: View {
                 row(.all, label: "Copy all", copies: allValuesPayload)
             } footer: {
                 Text("Identifies the exact build — useful when reporting an issue.")
+            }
+            // Issue #883: App Review asks for the privacy policy inside the app. Opens the
+            // browser only on a tap and sends nothing with it.
+            if let privacyPolicy = AppLinks.privacyPolicy {
+                Section {
+                    Link(destination: privacyPolicy) {
+                        HStack {
+                            Text("Privacy policy")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .capyListRow()
+                } footer: {
+                    Text("Opens the product page in your browser. Capybara itself has no account and no server.")
+                }
             }
         }
         .capyListBackground()

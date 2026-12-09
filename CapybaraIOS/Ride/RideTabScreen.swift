@@ -34,7 +34,8 @@ struct RideTabScreen: View {
     /// screen and the app is in the foreground.
     @State private var holdsLinks = false
     @State private var isVisible = false
-    /// DEBUG `-openImportedRide` fires once per launch, not on every return to the tab.
+    /// DEBUG `-openImportedRide` and `-openAllRides` fire once per launch, not on every return
+    /// to the tab.
     @State private var didOpenImportedRide = false
 
     private struct PendingStart: Identifiable {
@@ -77,6 +78,8 @@ struct RideTabScreen: View {
             .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
+        // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+        .scrollDismissesKeyboard(.immediately)
         .background(alignment: .top) { CapyTheme.backgroundWash.ignoresSafeArea() }
         // Issue #484: a ride left running (also across a relaunch) has a way back from here too.
         .safeAreaInset(edge: .bottom) {
@@ -133,10 +136,16 @@ struct RideTabScreen: View {
     }
 
     /// DEBUG `-openImportedRide` (with `-seedDemoData`): the newest imported ride's page, once.
+    /// DEBUG `-openAllRides`: "All rides", once (the UI checks' search, issue #879).
     private func openImportedRideIfRequested() {
         #if DEBUG
-        guard !didOpenImportedRide, CommandLine.arguments.contains("-openImportedRide"),
-              router.ridePath.isEmpty,
+        guard !didOpenImportedRide, router.ridePath.isEmpty else { return }
+        if CommandLine.arguments.contains("-openAllRides") {
+            didOpenImportedRide = true
+            router.ridePath.append(.allRides)
+            return
+        }
+        guard CommandLine.arguments.contains("-openImportedRide"),
               let newest = activities.filter(\.sport.isCycling).max(by: { $0.startDate < $1.startDate })
         else { return }
         didOpenImportedRide = true
@@ -188,27 +197,36 @@ struct RideTabScreen: View {
     // MARK: - Devices
 
     private var deviceRow: some View {
-        CapyAdaptiveStack(spacing: CapyTheme.space8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: CapyTheme.space8) {
-                    let roles = PairedSensors.Role.allCases.filter { sensors.paired[$0] != nil }
-                    if roles.isEmpty {
-                        Text("No devices paired")
-                            .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: CapyTheme.space4) {
+            CapyAdaptiveStack(spacing: CapyTheme.space8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: CapyTheme.space8) {
+                        let roles = PairedSensors.Role.allCases.filter { sensors.paired[$0] != nil }
+                        if roles.isEmpty {
+                            Text("No devices paired")
+                                .font(.capyCaption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(roles, id: \.self) { role in
+                            deviceChip(role)
+                        }
                     }
-                    ForEach(roles, id: \.self) { role in
-                        deviceChip(role)
+                }
+                NavigationLink(value: RideRoute.devices) {
+                    HStack(spacing: 2) {
+                        Text("Devices")
+                        Image(systemName: "chevron.right")
                     }
+                    .font(.capyCaption.weight(.semibold))
+                    .foregroundStyle(CapyTheme.accent)
                 }
             }
-            NavigationLink(value: RideRoute.devices) {
-                HStack(spacing: 2) {
-                    Text("Devices")
-                    Image(systemName: "chevron.right")
-                }
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(CapyTheme.accent)
+            // Review L1, #896: Bluetooth off or not allowed, or a device that needs pairing again.
+            if let problem = sensors.deviceProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
             }
         }
         .padding(.top, CapyTheme.space8)
@@ -220,6 +238,7 @@ struct RideTabScreen: View {
             let status = switch sensors.links[role] {
             case .connected: String(localized: "connected")
             case .connecting: String(localized: "connecting")
+            case .notFound: String(localized: "not found")
             case nil: String(localized: "paired")
             }
             Text(verbatim: "\(role.title) · \(status)")

@@ -103,6 +103,29 @@ struct RideSensorTests {
         #expect(readings.current(.power, at: 4)?.source == .trainer)
     }
 
+    @Test("A value no rider or heart reaches is dropped, so the last real one stays")
+    func sr_c564f00b_ak_rkv9_implausibleDropped() {
+        var fusion = RideSensorFusion()
+        let pedals = UUID()
+        let strap = UUID()
+        fusion.ingest(.power(.init(watts: 280)), from: pedals, role: .powerMeter, at: 0)
+        fusion.ingest(.power(.init(watts: 32_767)), from: pedals, role: .powerMeter, at: 0.5)
+        #expect(fusion.current(.power, at: 1)?.value == 280)
+        fusion.ingest(.power(.init(watts: 3_000)), from: pedals, role: .powerMeter, at: 1)
+        #expect(fusion.current(.power, at: 1.5)?.value == 3_000)
+
+        fusion.ingest(.heartRate(.init(beatsPerMinute: 150)), from: strap, role: .heartRate, at: 0)
+        fusion.ingest(.heartRate(.init(beatsPerMinute: 65_535)), from: strap, role: .heartRate, at: 0.5)
+        #expect(fusion.current(.heartRate, at: 1)?.value == 150)
+
+        var bike = IndoorBikeData()
+        bike.cadence = 400
+        bike.watts = 5_000
+        fusion.ingest(.bike(bike), from: UUID(), role: .trainer, at: 2)
+        #expect(fusion.current(.cadence, at: 2.5) == nil)
+        #expect(fusion.current(.power, at: 2.5)?.source == .pedals)
+    }
+
     // MARK: - Recording
 
     private static func value(_ value: Double, _ source: RideSensorSource = .pedals) -> RideLiveReadings.Value {

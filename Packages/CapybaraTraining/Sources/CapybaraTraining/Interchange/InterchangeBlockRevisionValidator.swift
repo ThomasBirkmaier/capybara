@@ -37,6 +37,15 @@ nonisolated public enum InterchangeBlockRevisionValidator {
         _ plan: InterchangeBlockRevision, state: InterchangeWeekPlanState, library: InterchangePlanLibrary,
         runningDayIDs: Set<UUID> = [], now: Date, calendar: Calendar = .current
     ) -> InterchangeBlockRevisionValidation {
+        let days = plan.days.map { ($0.exercises ?? []).map(\.sets.count) }
+        let segments = plan.days.compactMap { $0.cycling?.segments.count }
+            + (plan.rideTemplates ?? []).map(\.segments.count)
+        if let issue = InterchangePlanLimits.oversized(
+            days, newExercises: plan.newExercises?.count ?? 0, rideTemplates: plan.rideTemplates?.count ?? 0,
+            adjustments: plan.exerciseAdjustments?.count ?? 0, segments: segments
+        ) {
+            return .invalid(errors: [issue], warnings: [])
+        }
         var check = Check(
             plan: plan, state: state, library: library, runningDayIDs: runningDayIDs, now: now, calendar: calendar
         )

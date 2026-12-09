@@ -62,7 +62,7 @@ struct RideWeekScaleCard: View {
                 .font(.capyLabel)
                 .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
                 .padding(.horizontal, CapyTheme.space12)
-                .frame(minHeight: 32)
+                .frame(minHeight: 36)
                 .background(Capsule().fill(isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surfaceRaised))
         }
         .buttonStyle(.plain)
@@ -216,6 +216,8 @@ struct RidePickerSheet: View {
                 .padding(.bottom, CapyTheme.sectionGap)
             }
             .background(CapyTheme.background)
+            // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+            .scrollDismissesKeyboard(.immediately)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -264,7 +266,7 @@ struct RidePickerSheet: View {
                                     .font(.capyLabel)
                                     .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
                                     .padding(.horizontal, CapyTheme.space12)
-                                    .frame(minHeight: 36)
+                                    .frame(minHeight: 40)
                                     .background(Capsule().fill(
                                         isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surface
                                     ))

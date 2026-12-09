@@ -47,11 +47,12 @@ nonisolated public enum SessionMove {
 @MainActor
 extension TrainingDay {
     /// Whether the plan screen may move this session (issue #788): planned, never started, nothing
-    /// logged, in an open block.
+    /// logged, in an open block. Issue #919: the empty rows a look into the session lays out don't
+    /// count as logged.
     public var canMoveInPlan: Bool {
         guard status == .planned, startedAt == nil, let block = cycle?.block,
               BlockLifecycle.isOpen(block.lifecycleCandidate) else { return false }
-        return !exercises.contains { !$0.loggedSets.isEmpty }
+        return !exercises.contains { $0.loggedSets.contains(where: \.holdsRecordedValue) }
     }
 
     /// The range the plan screen offers for this session (`SessionMove.range`).

@@ -101,7 +101,7 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
     /// the same unit (`RideHistory`).
     public var segmentSeconds: [Int] { segments.map(\.seconds) }
 
-    public var totalSeconds: Int { segments.reduce(0) { $0 + max(0, $1.seconds) } }
+    public var totalSeconds: Int { segments.reduce(0) { $0.saturatingAdd(max(0, $1.seconds)) } }
 
     /// The reference value the hard work is written against ("FTP", "MAP") — the "Bezug" in
     /// the list: the reference with the most seconds among the work segments (anything but easy

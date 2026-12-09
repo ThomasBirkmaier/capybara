@@ -192,8 +192,7 @@ struct WeekCalendarSheet: View {
             }
             let times = CalendarSessionSync.Times(
                 strengthStartMinute: strengthStart == CalendarSync.allDay ? nil : strengthStart,
-                rideStartMinute: rideStart == CalendarSync.allDay ? nil : rideStart,
-                travelMinutes: CalendarSync.travelMinutes
+                rideStartMinute: rideStart == CalendarSync.allDay ? nil : rideStart
             )
             try sync.add(pending, to: target, times: times)
             lastCalendarID = target.calendarIdentifier

@@ -46,6 +46,63 @@ struct ExerciseLibraryTests {
         return exercise
     }
 
+    // MARK: - Issue #898: the library is flat; what groups still do is limit training
+
+    @Test("With a group tree set, exercises in every subgroup of it count, however deep")
+    func sr_003776d7_ak_zr3q_nestedSubgroupsCount() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let profile = makeProfile("Lifter", context: context)
+        let root = makeCategory("Lifts", profile: profile, context: context)
+        let middle = makeCategory("Squat", profile: profile, parent: root, context: context)
+        let leaf = makeCategory("Front", profile: profile, parent: middle, context: context)
+        let outside = makeCategory("Mobility", profile: profile, context: context)
+        profile.trainingRootCategoryId = root.id
+        let deep = makeExercise("Front Squat", profile: profile, category: leaf, context: context)
+        let shallow = makeExercise("Back Squat", profile: profile, category: middle, context: context)
+        let other = makeExercise("Hip Opener", profile: profile, category: outside, context: context)
+        try context.save()
+
+        let result = ExerciseLibrary.exercises(
+            for: profile, allMetrics: [deep, shallow, other], allClusters: [root, middle, leaf, outside]
+        )
+        #expect(Set(result.map(\.id)) == [deep.id, shallow.id])
+    }
+
+    @Test("Without a group tree every exercise of the profile counts, also one without a group")
+    func sr_003776d7_ak_jj1b_everyExerciseWithoutTree() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let profile = makeProfile("Lifter", context: context)
+        let group = makeCategory("Lifts", profile: profile, context: context)
+        let grouped = makeExercise("Squat", profile: profile, category: group, context: context)
+        let loose = makeExercise("Own Exercise", profile: profile, context: context)
+        try context.save()
+
+        let result = ExerciseLibrary.exercises(for: profile, allMetrics: [grouped, loose], allClusters: [group])
+        #expect(Set(result.map(\.id)) == [grouped.id, loose.id])
+    }
+
+    @Test("A group tree whose subgroups loop back into it is listed once and the listing finishes")
+    func sr_003776d7_ak_qwf0_loopInsideTree() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let profile = makeProfile("Lifter", context: context)
+        let root = makeCategory("Lifts", profile: profile, context: context)
+        let first = makeCategory("A", profile: profile, parent: root, context: context)
+        let second = makeCategory("B", profile: profile, parent: first, context: context)
+        // A corrupt chain: the tree's root points back into its own subgroup.
+        root.parent = second
+        profile.trainingRootCategoryId = root.id
+        let exercise = makeExercise("Squat", profile: profile, category: second, context: context)
+        try context.save()
+
+        let result = ExerciseLibrary.exercises(
+            for: profile, allMetrics: [exercise], allClusters: [root, first, second]
+        )
+        #expect(result.map(\.id) == [exercise.id])
+    }
+
     @Test("A parent-chain cycle that never reaches the root terminates and excludes the exercise")
     func sr_003776d7_ak_b20v_cyclicParentChainTerminates() throws {
         let container = try TestSchema.makeContainer()

@@ -10,6 +10,11 @@ enum SensorEvent {
     case discovered(SensorHub.Discovered)
     case connected(UUID)
     case disconnected(UUID)
+    /// Issue #896: a paired device the phone doesn't know didn't turn up in the scan's time.
+    case notFound(UUID)
+    /// Issue #896: a wanted device the phone has no record of (a new iPhone, reset network
+    /// settings). Only such a device may be recognised under a new identifier (code review N-B).
+    case unknownToPhone(UUID)
     case reading(UUID, SensorReading)
     /// The trainer's answer to a control point command (issue #450).
     case controlResponse(UUID, TrainerControlResponse)
@@ -17,6 +22,8 @@ enum SensorEvent {
     case machineStatus(UUID, FitnessMachineStatus)
     /// The trainer's supported power range (review R-6).
     case powerRange(UUID, ClosedRange<Int>)
+    /// The trainer's resistance level range (Fable review B5).
+    case resistanceRange(UUID, ResistanceLevelRange)
 }
 
 /// The device layer behind the hub: CoreBluetooth on a phone, a simulated set of devices in the
@@ -72,6 +79,9 @@ protocol SensorBackend: AnyObject {
         /// Waiting for the device to appear (also after a drop — CoreBluetooth retries on its own).
         case connecting
         case connected
+        /// Issue #896: the phone doesn't know the device and a scan didn't find it; it needs
+        /// pairing again (a new iPhone, reset network settings).
+        case notFound
     }
 
     struct Discovered: Identifiable, Equatable {
@@ -80,6 +90,8 @@ protocol SensorBackend: AnyObject {
         /// The roles the device advertises a service for.
         var roles: Set<PairedSensors.Role>
         var rssi: Int
+        /// False when the device gave no name and `name` is a stand-in.
+        var isNamed = true
     }
 
     /// Recorded seconds between two saves of the recording file (review R-8: 10 instead of 30,
@@ -93,6 +105,11 @@ protocol SensorBackend: AnyObject {
     /// A tick slower than this is logged.
     static let slowTick: TimeInterval = 0.05
     static let log = Logger(subsystem: "com.thomasbirkmaier.capybara-ios", category: "ride")
+    /// Review L4: a search in Settings › Devices ends on its own after this long.
+    static let scanTimeout: Duration = .seconds(60)
+    /// Review L8: how long the devices stay connected after the last holder let go, so a screen
+    /// handing them to the next (Ride tab → ride) doesn't drop them in between.
+    static let releaseGrace: Duration = .milliseconds(800)
 
     private(set) var availability: Availability = .unknown
     private(set) var paired: PairedSensors
@@ -102,9 +119,13 @@ protocol SensorBackend: AnyObject {
     private(set) var isScanning = false
     /// Whether the trainer holds the ERG target, and why not — for the ride screen's hint.
     private(set) var trainerStatus: TrainerController.Status = .off
+    /// The trainer refused a resistance level: Free mode rides on flat road (Fable review B5).
+    private(set) var trainerRefusesResistance = false
 
     // Read on the ride screen's 1 Hz tick, so updates don't need to invalidate views.
     @ObservationIgnored private var fusion = RideSensorFusion()
+    /// Paired devices the backend reported the phone doesn't know (code review N-B).
+    @ObservationIgnored private var unknownToPhone: Set<UUID> = []
     @ObservationIgnored private var recorder: RideRecorder?
     /// The ride's stopwatch, kept in step by the ride screen so a notification that arrives with
     /// the screen locked can still be placed on the ride's time.
@@ -145,6 +166,12 @@ protocol SensorBackend: AnyObject {
     @ObservationIgnored private var activatedAt: TimeInterval?
     /// Notifications handled since `activatedAt`.
     @ObservationIgnored private var notificationsSinceActivation = 0
+    /// Review L4: tells a search's timeout whether it is still the search it was started for.
+    @ObservationIgnored private var scanRun = 0
+    /// Issue #897: when a ride idling in the background lets its devices go.
+    @ObservationIgnored private var rest = RideDeviceRest()
+    /// Issue #897: the devices went while a ride screen still holds them; the front brings them back.
+    @ObservationIgnored private var isResting = false
 
     init(
         defaults: UserDefaults = .standard,
@@ -221,7 +248,11 @@ protocol SensorBackend: AnyObject {
             recorder = RideRecorder(dayID: dayID, resuming: resumed)
             savedCount = resumed.count
         }
-        if !takesOver { connectIfFirst() }
+        if isResting {
+            wake()
+        } else if !takesOver {
+            connectIfFirst()
+        }
     }
 
     /// The last ride screen going away saves the recording and hands the trainer back; the
@@ -246,7 +277,7 @@ protocol SensorBackend: AnyObject {
     /// `releaseLinks()`.
     func holdLinks() {
         linkHolds += 1
-        connectIfFirst()
+        if isResting { wake() } else { connectIfFirst() }
     }
 
     func releaseLinks() {
@@ -268,17 +299,14 @@ protocol SensorBackend: AnyObject {
         ensureBackend().connect(paired.devices.values.map(\.id))
     }
 
-    /// Lets the devices go once nobody holds them.
+    /// Lets the devices go once nobody holds them. Review L8: always after a short grace, which
+    /// also gives a trainer reset the moment it needs to arrive; a new holder in between keeps them.
     private func disconnect(afterTrainerReset handedBack: Bool) {
+        isResting = false
         links = [:]
         fusion = RideSensorFusion()
-        guard handedBack else {
-            backend?.disconnectAll()
-            return
-        }
-        // Give the reset a moment to reach the trainer before the connection goes.
         Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: Self.releaseGrace)
             guard let self, self.holds == 0 else { return }
             self.backend?.disconnectAll()
         }
@@ -296,7 +324,46 @@ protocol SensorBackend: AnyObject {
         activatedAt = now
         notificationsSinceActivation = 0
         Self.log.notice("Ride screen active again")
+        rest.becameActive()
+        if isResting { wake() }
         recordTick()
+    }
+
+    /// Issue #897: the ride screen went to the background. A ride that doesn't run lets its
+    /// devices go after `RideDeviceRest.grace`; the check also runs once that time is up, for
+    /// devices that stay silent and so bring no tick.
+    func didEnterBackground() {
+        rest.enteredBackground(at: now)
+        saveRecording()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(RideDeviceRest.grace + 1))
+            self?.recordTick()
+        }
+    }
+
+    /// Issue #897: the devices go while the ride screen stays; the recording is in its file and
+    /// the trainer handed back first.
+    private func restDevices() {
+        isResting = true
+        Self.log.notice("Ride idle in the background; letting the devices go")
+        saveRecording()
+        let handedBack = releaseTrainer()
+        links = links.mapValues { _ in .connecting }
+        fusion = RideSensorFusion()
+        Task { [weak self] in
+            if handedBack { try? await Task.sleep(for: Self.releaseGrace) }
+            guard let self, self.isResting else { return }
+            self.backend?.disconnectAll()
+        }
+    }
+
+    /// Issue #897: back in the front (or a new holder): the resting devices connect again.
+    private func wake() {
+        isResting = false
+        guard holds > 0, !paired.isEmpty else { return }
+        Self.log.notice("Connecting the ride's devices again")
+        for role in paired.devices.keys { links[role] = .connecting }
+        ensureBackend().connect(paired.devices.values.map(\.id))
     }
 
     /// The ride screen's once-a-second tick: records like any tick and, after a return to the
@@ -324,6 +391,10 @@ protocol SensorBackend: AnyObject {
             }
         }
         followPickedUpRide()
+        if !isResting, rideHolds > 0, pickUp == nil,
+           rest.devicesRest(isRunning: clock?.isRunning == true, at: now) {
+            restDevices()
+        }
         guard var recorder, var clock, clock.dayId == recorder.dayID else { return }
         let wall = Date()
         if let corrected = correctClockJump(clock, at: wall) { clock = corrected }
@@ -348,17 +419,16 @@ protocol SensorBackend: AnyObject {
         if recorder.samples.count - savedCount >= Self.saveEvery { saveRecording() }
     }
 
-    /// Writes the running recording to its file (no-op without values), and moves the ride's
+    /// Writes the running recording to its file (skipped without values), and moves the ride's
     /// crash anchor along: with the screen locked only the hub sees the ride running, and an app
-    /// kill must not restart the stopwatch behind what the file holds.
+    /// kill must not restart the stopwatch behind what the file holds. The anchor moves also
+    /// without values, for a ride without devices (Fable review B4).
     func saveRecording() {
-        guard let recorder, recorder.samples.hasValues else { return }
+        guard let recorder else { return }
         savedCount = recorder.samples.count
-        recordings.save(recorder.samples, dayID: recorder.dayID)
+        if recorder.samples.hasValues { recordings.save(recorder.samples, dayID: recorder.dayID) }
         // The same heartbeat the ride screen writes every 10 s.
-        if let clock, clock.dayId == recorder.dayID, clock.isRunning {
-            flow.markSeenRunning(dayID: recorder.dayID, now: Date())
-        }
+        flow.markSeenRunning(dayID: recorder.dayID, clock: clock, now: Date())
     }
 
     /// The recording of `dayID`'s ride so far — the running one, else what its file holds.
@@ -439,6 +509,9 @@ protocol SensorBackend: AnyObject {
 
     private func publishTrainerStatus() {
         if trainerStatus != trainer.status { trainerStatus = trainer.status }
+        if trainerRefusesResistance != trainer.refusesResistance {
+            trainerRefusesResistance = trainer.refusesResistance
+        }
     }
 
     /// A fresh start: whatever an earlier attempt recorded is dropped.
@@ -459,35 +532,6 @@ protocol SensorBackend: AnyObject {
         }
     }
 
-    // MARK: - Settings
-
-    func startScan() {
-        discovered = []
-        isScanning = true
-        ensureBackend().startScan()
-    }
-
-    func stopScan() {
-        guard isScanning else { return }
-        isScanning = false
-        backend?.stopScan()
-    }
-
-    func pair(_ device: Discovered, as role: PairedSensors.Role) {
-        paired.pair(PairedSensors.Device(id: device.id, name: device.name), as: role)
-        save()
-    }
-
-    func forget(_ role: PairedSensors.Role) {
-        paired.forget(role)
-        links[role] = nil
-        save()
-    }
-
-    private func save() {
-        defaults.set(paired.encoded(), forKey: PairedSensors.storageKey)
-    }
-
     // MARK: - Events
 
     private func handle(_ event: SensorEvent) {
@@ -498,33 +542,19 @@ protocol SensorBackend: AnyObject {
             if availability != .ready, availability != .unknown { stopScan() }
         case .discovered(let device):
             upsertDiscovered(device)
+            recognize(device)
         case .connected(let id):
             if let role = paired.role(of: id), holds > 0 { links[role] = .connected }
         case .disconnected(let id):
             deviceDisconnected(id)
+        case .notFound(let id):
+            deviceNotFound(id)
+        case .unknownToPhone(let id):
+            unknownToPhone.insert(id)
         case let .reading(id, reading):
             handleReading(reading, from: id)
-        case .controlResponse, .machineStatus, .powerRange:
+        case .controlResponse, .machineStatus, .powerRange, .resistanceRange:
             handleTrainerEvent(event)
-        }
-    }
-
-    /// The trainer's answers, status changes and power range (issue #450, review R-5/R-6).
-    private func handleTrainerEvent(_ event: SensorEvent) {
-        switch event {
-        case let .controlResponse(id, response):
-            guard paired.role(of: id) == .trainer, rideHolds > 0 else { return }
-            trainer.received(response, at: now)
-            writeTrainerCommand(to: id)
-        case let .machineStatus(id, change):
-            guard paired.role(of: id) == .trainer, rideHolds > 0 else { return }
-            trainer.machineStatus(change)
-            writeTrainerCommand(to: id)
-        case let .powerRange(id, range):
-            guard paired.role(of: id) == .trainer else { return }
-            trainer.setPowerRange(range)
-        default:
-            break
         }
     }
 
@@ -544,6 +574,12 @@ protocol SensorBackend: AnyObject {
         recordTick()
     }
 
+    /// Issue #896: the ride says to pair the device again.
+    private func deviceNotFound(_ id: UUID) {
+        guard let role = paired.role(of: id), holds > 0, links[role] != .connected else { return }
+        links[role] = .notFound
+    }
+
     /// A dropped device stops counting at once; a dropped trainer forgets its commands.
     private func deviceDisconnected(_ id: UUID) {
         guard let role = paired.role(of: id) else { return }
@@ -561,6 +597,104 @@ protocol SensorBackend: AnyObject {
         } else {
             discovered.append(device)
         }
+    }
+}
+
+// MARK: - The trainer's events
+
+extension SensorHub {
+    /// The trainer's answers, status changes and power and resistance ranges (issue #450, review
+    /// R-5/R-6, Fable review B5).
+    private func handleTrainerEvent(_ event: SensorEvent) {
+        switch event {
+        case let .controlResponse(id, response):
+            guard paired.role(of: id) == .trainer, rideHolds > 0 else { return }
+            trainer.received(response, at: now)
+            writeTrainerCommand(to: id)
+        case let .machineStatus(id, change):
+            guard paired.role(of: id) == .trainer, rideHolds > 0 else { return }
+            trainer.machineStatus(change)
+            writeTrainerCommand(to: id)
+        case let .powerRange(id, range):
+            guard paired.role(of: id) == .trainer else { return }
+            trainer.setPowerRange(range)
+        case let .resistanceRange(id, range):
+            guard paired.role(of: id) == .trainer else { return }
+            trainer.setResistanceRange(range)
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - Settings: searching, pairing and forgetting devices
+
+extension SensorHub {
+    func startScan() {
+        discovered = []
+        isScanning = true
+        ensureBackend().startScan()
+        // Review L4: the search doesn't run on for ever.
+        scanRun &+= 1
+        let run = scanRun
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.scanTimeout)
+            guard let self, self.scanRun == run else { return }
+            self.stopScan()
+        }
+    }
+
+    func stopScan() {
+        guard isScanning else { return }
+        isScanning = false
+        backend?.stopScan()
+    }
+
+    func pair(_ device: Discovered, as role: PairedSensors.Role) {
+        paired.pair(PairedSensors.Device(id: device.id, name: device.name), as: role)
+        save()
+        connectChanged()
+    }
+
+    func forget(_ role: PairedSensors.Role) {
+        paired.forget(role)
+        links[role] = nil
+        save()
+        connectChanged()
+    }
+
+    /// Review L3: pairing or forgetting takes effect at once while the devices are held, not only
+    /// at the next connect; the backend lets a device that is no longer wanted go.
+    private func connectChanged() {
+        guard holds > 0 else { return }
+        links = links.filter { paired[$0.key] != nil }
+        for role in paired.devices.keys where links[role] == nil || links[role] == .notFound {
+            links[role] = .connecting
+        }
+        ensureBackend().connect(paired.devices.values.map(\.id))
+    }
+
+    /// Issue #896: a paired device the phone knows under another identifier now (a new iPhone,
+    /// reset network settings) is recognised by its name and service, and paired under the new one.
+    /// Code review N-B: only a paired device the phone has no record of; one that is merely
+    /// switched off keeps its pairing, even when another device of the same name turns up.
+    private func recognize(_ device: Discovered) {
+        guard holds > 0 else { return }
+        let notConnected = Set(links.filter { link in
+            link.value != .connected && paired.devices[link.key].map { unknownToPhone.contains($0.id) } == true
+        }.map(\.key))
+        guard let role = paired.recognized(
+            id: device.id, name: device.isNamed ? device.name : nil, offering: device.roles, notConnected: notConnected
+        ) else { return }
+        Self.log.notice("Paired device found under a new identifier; pairing moved to it")
+        paired.pair(PairedSensors.Device(id: device.id, name: device.name), as: role)
+        save()
+        links[role] = .connecting
+        connectChanged()
+    }
+
+    private func save() {
+        defaults.set(paired.encoded(), forKey: PairedSensors.storageKey)
     }
 }
 

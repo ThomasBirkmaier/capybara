@@ -21,7 +21,6 @@ import Foundation
         public var failures: [ActivityImportFailure]
         /// Activities found on the Edge, and how many of them the app already had.
         public var found: [GarminEdgeFile]
-        public var foundCount: Int { found.count }
         public var knownCount: Int
         /// What the next search starts from.
         public var memory: GarminEdgeSearchMemory

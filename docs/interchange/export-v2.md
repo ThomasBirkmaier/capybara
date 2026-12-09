@@ -147,8 +147,9 @@ start. History file: all blocks, sorted by start. The structure is the same in b
   `status`, `note` (missing if empty), `startedAt`, `logTimeBase`, `durationSeconds`,
   `timeToFirstSetSeconds`, `averageSetGapSeconds`, `setGapSampleCount`, `tonnageKg` (missing at 0),
   `exercises[]` (missing if empty), `cycling`, `checksum` (since #518: 16 hex digits over the day's
-  date, status, note, exercises with plan and log, and ride; a week plan returns it unchanged, see
-  `plan-v1.md` › "Week plan").
+  date, status, note, exercises with plan and log, and ride; since #919 a logged set without a
+  recorded value (no `t`, no weight, no duration: a row the app laid out when the session was opened)
+  doesn't count; a week plan returns it unchanged, see `plan-v1.md` › "Week plan").
 - **Exercise on the day:** `exerciseId` (missing if the exercise was deleted; then `name` is
   given), `loggedExerciseId` (only for a substitute), `status`, `note` (missing if empty), `plan`
   (rows), `log` (rows, missing without logged sets). Order = order on the day.

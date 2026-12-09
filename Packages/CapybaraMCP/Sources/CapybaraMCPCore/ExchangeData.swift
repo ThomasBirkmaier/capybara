@@ -126,7 +126,7 @@ public struct ExchangeData {
     // MARK: - Rows
 
     /// One table row with named access.
-    public struct Row {
+    nonisolated public struct Row {
         public let cells: [Cell]
         public let columns: [String]
 

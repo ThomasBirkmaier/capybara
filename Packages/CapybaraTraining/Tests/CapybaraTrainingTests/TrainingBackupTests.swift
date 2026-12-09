@@ -94,6 +94,63 @@ struct TrainingBackupTests {
         }
     }
 
+    @Test("A number that isn't finite comes back from a backup file as 0 or nothing (code review E6)")
+    func sr_7d21a6be_ak_xpcb_nonFiniteNumbersReplaced() throws {
+        let source = try TestSchema.makeContainer()
+        TrainingBackupFixture.populate(source.mainContext)
+        var backup = try TrainingBackupBuilder.build(context: source.mainContext, appVersion: "test")
+        try #require(!backup.loggedSets.isEmpty && !backup.plannedExercises.isEmpty && !backup.exercises.isEmpty)
+        backup.loggedSets[0].weight = .nan
+        backup.loggedSets[0].rpe = .infinity
+        backup.plannedExercises[0].targetRPE = -.infinity
+        backup.exercises[0].oneRMFactor = .nan
+
+        let read = try TrainingBackup.decode(try backup.fileData())
+        #expect(read.loggedSets[0].weight == 0)
+        #expect(read.loggedSets[0].rpe == nil)
+        #expect(read.plannedExercises[0].targetRPE == 0)
+        #expect(read.exercises[0].oneRMFactor == nil)
+        #expect(read.loggedSets.dropFirst().map(\.weight) == backup.loggedSets.dropFirst().map(\.weight))
+        #expect(read.exercises.dropFirst().map(\.oneRMFactor) == backup.exercises.dropFirst().map(\.oneRMFactor))
+
+        let target = try TestSchema.makeContainer()
+        try TrainingBackupRestorer.restore(read, into: target.mainContext)
+        let sets = try target.mainContext.fetch(FetchDescriptor<LoggedSet>())
+        #expect(sets.allSatisfy { $0.weight.isFinite && ($0.rpe?.isFinite ?? true) })
+    }
+
+    @Test("Categories that are each other's parent are refused, the store stays as it was (#891)")
+    func sr_7d21a6be_ak_xwm7_categoryLoopIsRefused() throws {
+        let source = try TestSchema.makeContainer()
+        TrainingBackupFixture.populate(source.mainContext)
+        let backup = try TrainingBackupBuilder.build(context: source.mainContext, appVersion: "test")
+        try #require(backup.categories.count >= 2)
+
+        var looped = backup
+        looped.categories[0].parentId = backup.categories[1].id
+        looped.categories[1].parentId = backup.categories[0].id
+        #expect(throws: TrainingBackupRestorer.RestoreError.brokenLink("category parent")) {
+            try TrainingBackupRestorer.validate(looped)
+        }
+        var own = backup
+        own.categories[0].parentId = backup.categories[0].id
+        #expect(throws: TrainingBackupRestorer.RestoreError.brokenLink("category parent")) {
+            try TrainingBackupRestorer.validate(own)
+        }
+
+        let target = try TestSchema.makeContainer()
+        let keep = AthleteProfile()
+        keep.name = "Keep me"
+        target.mainContext.insert(keep)
+        target.mainContext.saveChanges()
+        #expect(throws: TrainingBackupRestorer.RestoreError.brokenLink("category parent")) {
+            try TrainingBackupRestorer.restore(looped, into: target.mainContext)
+        }
+        let profiles = try target.mainContext.fetch(FetchDescriptor<AthleteProfile>())
+        #expect(profiles.map(\.name) == ["Keep me"])
+        try TrainingBackupRestorer.validate(backup)
+    }
+
     @Test("Coached athletes come back coached, the own profile comes back own (issue #579)")
     func sr_89a26c07_ak_ynxb_coachedAthletesRoundTrip() throws {
         let source = try TestSchema.makeContainer()
@@ -200,6 +257,71 @@ struct TrainingBackupTests {
         }
         #expect(interrupted)
         #expect(pauses == 2)
+    }
+
+    /// Issue #895 (review L20): a change not yet saved can land between two of the steps, so a
+    /// planned exercise points at an exercise the backup didn't read. That backup wouldn't restore.
+    @Test("A backup whose links don't fit together isn't written but built again; then the error shows")
+    func sr_33cd5582_ak_fzz1_checkedBeforeWriting() async throws {
+        let source = try TestSchema.makeContainer()
+        TrainingBackupFixture.populate(source.mainContext)
+        source.mainContext.autosaveEnabled = false
+        // Fixture: 1 profile, 2 categories, 2 exercises; after the 4th pause the exercises are read.
+        var pauses = 0
+        var reason: (any Error)?
+        do {
+            _ = try await TrainingBackupBuilder.buildInSteps(
+                context: source.mainContext, appVersion: "test", step: 1,
+                afterPause: {
+                    pauses += 1
+                    guard pauses == 4 else { return }
+                    let exercise = Exercise()
+                    exercise.name = "Added while reading"
+                    source.mainContext.insert(exercise)
+                    let slot = PlannedExercise()
+                    source.mainContext.insert(slot)
+                    slot.exercise = exercise
+                }
+            )
+        } catch let error as TrainingBackupBuilder.Inconsistent {
+            reason = error.reason
+        }
+        #expect(reason as? TrainingBackupRestorer.RestoreError == .brokenLink("planned exercise"))
+
+        // Built again a few times in a row; once that runs out it waits, and shows the error.
+        var retries = TrainingBackupBuildRetries()
+        let tries = (0..<TrainingBackupBuildRetries.limit).map { _ in retries.next(inconsistent: true) }
+        #expect(tries == Array(repeating: .retry, count: TrainingBackupBuildRetries.limit))
+        let afterLimit = retries.next(inconsistent: true)
+        #expect(afterLimit == .report)
+        let afterReport = retries.next(inconsistent: true)
+        #expect(afterReport == .retry)
+        // Saves interrupting every try only leave the change pending.
+        var interrupted = TrainingBackupBuildRetries()
+        for _ in 0..<TrainingBackupBuildRetries.limit { _ = interrupted.next(inconsistent: false) }
+        let afterSaves = interrupted.next(inconsistent: false)
+        #expect(afterSaves == .wait)
+        // A backup that was written starts the count again.
+        retries.succeeded()
+        let again = (0..<TrainingBackupBuildRetries.limit).map { _ in retries.next(inconsistent: true) }
+        #expect(!again.contains(.report))
+    }
+
+    @Test("A backup from a newer app is refused with a note to update first; one without the mark opens")
+    func sr_89a26c07_ak_c62s_newerAppRefused() throws {
+        let source = try TestSchema.makeContainer()
+        TrainingBackupFixture.populate(source.mainContext)
+        var backup = try TrainingBackupBuilder.build(context: source.mainContext, appVersion: "test")
+        #expect(backup.schemaVersion == TrainingBackup.currentSchemaVersion)
+        #expect(try TrainingBackup.decode(backup.fileData()) == backup)
+
+        backup.schemaVersion = TrainingBackup.currentSchemaVersion + 1
+        #expect(throws: TrainingBackup.CodingError.newerApp) {
+            try TrainingBackup.decode(backup.fileData())
+        }
+        // Backups from app 2.6 and before carry no mark.
+        backup.schemaVersion = nil
+        #expect(try TrainingBackup.decode(backup.fileData()).schemaVersion == nil)
     }
 
     @Test("Other files and newer formats are refused when reading")
@@ -518,6 +640,29 @@ struct TrainingBackupPolicyTests {
         let deleted = TrainingBackupPolicy.filesToDelete(names, now: date(24, 21), calendar: calendar)
         #expect(!deleted.contains(name(23, 20)))
         #expect(deleted.count == 10)
+    }
+}
+
+extension TrainingBackupPolicyTests {
+    /// Issue #895 (review L19): after most data was lost by mistake, two weeks of small backups
+    /// would otherwise push out every backup that still held it.
+    @Test("The largest backup stays however old it is")
+    func sr_33cd5582_ak_x52b_largestStays() {
+        let name = { (day: Int, hour: Int) in TrainingBackupPolicy.fileName(for: date(day, hour)) }
+        let large = name(1, 9)
+        let names = [large, name(2, 9)] + (8...24).map { name($0, 9) }
+        var sizes = Dictionary(uniqueKeysWithValues: names.map { ($0, 2_000) })
+        sizes[large] = 90_000
+
+        // By date alone it would go.
+        #expect(TrainingBackupPolicy.filesToDelete(names, now: date(24, 21), calendar: calendar).contains(large))
+        let deleted = TrainingBackupPolicy.filesToDelete(names, sizes: sizes, now: date(24, 21), calendar: calendar)
+        #expect(Set(deleted) == [name(2, 9), name(8, 9), name(9, 9), name(10, 9)])
+
+        // Of equal sizes the newest counts, so nothing old stays for it.
+        let even = Dictionary(uniqueKeysWithValues: names.map { ($0, 2_000) })
+        let evenDeleted = TrainingBackupPolicy.filesToDelete(names, sizes: even, now: date(24, 21), calendar: calendar)
+        #expect(Set(evenDeleted) == [large, name(2, 9), name(8, 9), name(9, 9), name(10, 9)])
     }
 }
 

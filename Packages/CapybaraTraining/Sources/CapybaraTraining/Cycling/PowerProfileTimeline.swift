@@ -313,7 +313,7 @@ nonisolated public struct PowerProfileTimeline: Sendable {
             best = max(best ?? held, held)
         }
         guard let best else { return nil }
-        let highest = Int(best.rounded())
+        let highest = Int(clampingRounded: best)
         guard highest >= TrainingLoad.minimumMaxHeartRate else { return nil }
         return highest
     }
@@ -332,7 +332,7 @@ nonisolated public struct PowerProfileTimeline: Sendable {
             best = max(best ?? held, held)
         }
         guard count >= Self.minimumRides, let best else { return nil }
-        return Int(best.rounded())
+        return Int(clampingRounded: best)
     }
 
     /// What share of a ride's figure an estimate still holds `ageDays` after it: all of it for
@@ -365,7 +365,7 @@ nonisolated public struct PowerProfileTimeline: Sendable {
             .compactMap { $0[keyPath: figure] }
             .filter { $0 > 0 }
         guard figures.count >= Self.minimumRides, let best = figures.max() else { return nil }
-        return Int((Double(best) * share).rounded())
+        return Int(clampingRounded: Double(best) * share)
     }
 
     // MARK: - LTHR from hard rides
@@ -404,7 +404,7 @@ nonisolated public struct PowerProfileTimeline: Sendable {
                 - Self.thresholdHeartRateFade(ageDays: date.timeIntervalSince(ride) / 86_400)
             if held >= best?.heartRate ?? 0 { best = (held, ride) }
         }
-        return best.map { HardRideHeartRate(heartRate: Int($0.heartRate.rounded()), date: $0.date) }
+        return best.map { HardRideHeartRate(heartRate: Int(clampingRounded: $0.heartRate), date: $0.date) }
     }
 
     /// Issue #756: how many beats a hard ride's LTHR has lost `ageDays` after it: none for

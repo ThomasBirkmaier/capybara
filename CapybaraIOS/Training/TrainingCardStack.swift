@@ -39,9 +39,8 @@ struct TrainingCardStackActions {
 /// view only builds card content and forwards user intent via closures.
 struct TrainingCardStack<Header: View>: View {
     let day: TrainingDay
-    /// The exercises to show, already resolved through `CompletedExerciseVisibility` by
-    /// `TrainingSessionScreen` (issue #391) — a live session hides fully-logged exercises here
-    /// unless revealed; a read-only session always resolves to the full list.
+    /// The exercises to show: every exercise of the day in its order, finished and skipped ones
+    /// included (the #391 toggle that hid finished ones is gone, issue #898).
     let exercises: [PlannedExercise]
     let model: TrainingSessionModel
     let isReadOnly: Bool

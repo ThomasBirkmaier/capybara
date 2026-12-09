@@ -109,8 +109,7 @@ import CapybaraTraining
     /// Ends the current write after `InterchangeExportRun.timeLimit` (issue #497).
     @ObservationIgnored private var writeTimeout: Task<Void, Never>?
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
-    /// `nonisolated(unsafe)` only so `deinit` can unregister it; written once, in `init`.
-    @ObservationIgnored nonisolated(unsafe) private var saveObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var saveObserver: MainQueueObserver?
 
     /// `nil` means the app's shared container; resolved in the body because a default argument is
     /// evaluated outside the main actor.
@@ -124,15 +123,7 @@ import CapybaraTraining
         lastExportAt = UserDefaults.standard.object(forKey: Self.lastExportKey) as? Date
         guard isEnabled else { return }
         refreshFolderState()
-        saveObserver = NotificationCenter.default.addObserver(
-            forName: ModelContext.didSave, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleExport() }
-        }
-    }
-
-    deinit {
-        if let saveObserver { NotificationCenter.default.removeObserver(saveObserver) }
+        saveObserver = MainQueueObserver(ModelContext.didSave) { [weak self] in self?.scheduleExport() }
     }
 
     /// A folder write is in flight (off the main actor); a further export waits for it.
@@ -181,31 +172,20 @@ import CapybaraTraining
     /// Resolves the stored bookmark, re-saving it when the system reports it stale. `nil` (and
     /// `.unavailable`) when it no longer resolves.
     func resolveFolder() -> URL? {
-        guard let bookmark = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
+        switch FolderBookmark.resolve(key: Self.bookmarkKey) {
+        case .notConfigured:
             folderState = .notConfigured
             folderURL = nil
             return nil
-        }
-        var isStale = false
-        guard let url = try? URL(
-            resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale
-        ) else {
+        case .unavailable:
             folderState = .unavailable
             folderURL = nil
             return nil
+        case .folder(let url):
+            folderState = .configured(name: url.lastPathComponent)
+            folderURL = url
+            return url
         }
-        if isStale {
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            if let fresh = try? url.bookmarkData(
-                options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil
-            ) {
-                UserDefaults.standard.set(fresh, forKey: Self.bookmarkKey)
-            }
-        }
-        folderState = .configured(name: url.lastPathComponent)
-        folderURL = url
-        return url
     }
 
     private func refreshFolderState() {
@@ -537,7 +517,7 @@ import CapybaraTraining
         // Issue #592: the imported activities' summaries (the builder leaves coached athletes out).
         let activities = try context.fetch(FetchDescriptor<ExternalActivity>())
         let metadata = InterchangeExportBuilder.Metadata(
-            exportedAt: Date(), appVersion: BuildInfo.version, unitPreference: unitPreference
+            exportedAt: Date(), appVersion: BuildInfo.fullVersion, unitPreference: unitPreference
         )
         func build(_ profile: AthleteProfile) -> InterchangeExport {
             InterchangeExportBuilder.build(

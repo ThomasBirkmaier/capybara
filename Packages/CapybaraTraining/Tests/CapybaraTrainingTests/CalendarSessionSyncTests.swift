@@ -20,7 +20,7 @@ struct CalendarSessionSyncTests {
         Date(timeIntervalSince1970: 1_795_388_400 + TimeInterval(day * 86_400 + hour * 3_600 + minute * 60))
     }
 
-    private let times = CalendarSessionSync.Times(strengthStartMinute: 18 * 60, rideStartMinute: nil, travelMinutes: 15)
+    private let times = CalendarSessionSync.Times(strengthStartMinute: 18 * 60, rideStartMinute: nil)
 
     private func strength(_ status: TrainingDayStatus = .planned, day: Int = 1) -> CalendarSessionSync.Session {
         CalendarSessionSync.Session(
@@ -28,12 +28,12 @@ struct CalendarSessionSyncTests {
         )
     }
 
-    @Test("A planned strength session lands at the chosen time with travel time around the hour")
+    @Test("A planned strength session lands at the chosen time for an hour")
     func sr_41049d55_ak_vjrp_newTimedEvent() {
         let event = CalendarSessionSync.newEvent(for: strength(), times: times, calendar: Self.calendar)
         #expect(event.title == "Strength · Hypertrophy")
-        #expect(event.start == Self.date(1, hour: 17, minute: 45))
-        #expect(event.end == Self.date(1, hour: 19, minute: 15))
+        #expect(event.start == Self.date(1, hour: 18))
+        #expect(event.end == Self.date(1, hour: 19))
         #expect(!event.isAllDay)
         #expect(event.notes == "Planned in Capybara.\n\nNote: Short")
     }
@@ -50,7 +50,7 @@ struct CalendarSessionSyncTests {
         #expect(event.start == Self.date(2))
         #expect(event.end == Self.date(3))
 
-        let timed = CalendarSessionSync.Times(strengthStartMinute: nil, rideStartMinute: 6 * 60, travelMinutes: 0)
+        let timed = CalendarSessionSync.Times(strengthStartMinute: nil, rideStartMinute: 6 * 60)
         let morning = CalendarSessionSync.newEvent(for: ride, times: timed, calendar: Self.calendar)
         #expect(morning.start == Self.date(2, hour: 6))
         #expect(morning.end == Self.date(2, hour: 6, minute: 53))
@@ -59,32 +59,32 @@ struct CalendarSessionSyncTests {
     @Test("Moving the day moves the entry by whole days and keeps its time; unchanged is nil")
     func sr_d6426004_ak_fwhq_moveKeepsTime() throws {
         let event = CalendarSessionSync.newEvent(for: strength(), times: times, calendar: Self.calendar)
-        #expect(CalendarSessionSync.updated(event, for: strength(), travelMinutes: 15, calendar: Self.calendar) == nil)
+        #expect(CalendarSessionSync.updated(event, for: strength(), calendar: Self.calendar) == nil)
 
         var edited = event
         edited.start = Self.date(1, hour: 7)
         edited.end = Self.date(1, hour: 8)
         let moved = try #require(CalendarSessionSync.updated(
-            edited, for: strength(day: 3), travelMinutes: 15, calendar: Self.calendar
+            edited, for: strength(day: 3), calendar: Self.calendar
         ))
         #expect(moved.start == Self.date(3, hour: 7))
         #expect(moved.end == Self.date(3, hour: 8))
     }
 
-    @Test("Finished, the entry covers the real time plus travel and lists what was done")
+    @Test("Finished, the entry runs from Start to the last set and lists what was done")
     func sr_d6426004_ak_qgc9_finished() throws {
         let event = CalendarSessionSync.newEvent(for: strength(), times: times, calendar: Self.calendar)
         var done = strength(.completed)
-        done.startedAt = Self.date(1, hour: 19, minute: 2)
-        done.latestCompletedAt = Self.date(1, hour: 20, minute: 10)
+        done.startedAt = Self.date(1, hour: 19, minute: 2).addingTimeInterval(37)
+        done.latestCompletedAt = Self.date(1, hour: 20, minute: 10).addingTimeInterval(12)
         done.durationSeconds = 4_080
         done.doneNotes = "Squat\nSet 1: 100 kg × 5"
         let updated = try #require(CalendarSessionSync.updated(
-            event, for: done, travelMinutes: 15, calendar: Self.calendar
+            event, for: done, calendar: Self.calendar
         ))
         #expect(updated.title == "✓ Strength · Hypertrophy")
-        #expect(updated.start == Self.date(1, hour: 18, minute: 45))
-        #expect(updated.end == Self.date(1, hour: 20, minute: 25))
+        #expect(updated.start == Self.date(1, hour: 19, minute: 2).addingTimeInterval(37))
+        #expect(updated.end == Self.date(1, hour: 20, minute: 10).addingTimeInterval(12))
         #expect(updated.notes == "Squat\nSet 1: 100 kg × 5\n\nNote: Short")
 
         var ride = CalendarSessionSync.Session(date: Self.date(2), status: .completed, isCycling: true)
@@ -94,10 +94,11 @@ struct CalendarSessionSyncTests {
             title: "Ride", notes: "", start: Self.date(2), end: Self.date(3), isAllDay: true
         )
         let rode = try #require(CalendarSessionSync.updated(
-            allDay, for: ride, travelMinutes: 0, calendar: Self.calendar
+            allDay, for: ride, calendar: Self.calendar
         ))
         #expect(!rode.isAllDay)
         #expect(rode.start == Self.date(2, hour: 6, minute: 30))
+        #expect(rode.end == Self.date(2, hour: 7, minute: 30))
         #expect(rode.title == "✓ Ride")
     }
 
@@ -105,12 +106,33 @@ struct CalendarSessionSyncTests {
     func sr_d6426004_ak_fwhq_skipped() throws {
         let event = CalendarSessionSync.newEvent(for: strength(), times: times, calendar: Self.calendar)
         let updated = try #require(CalendarSessionSync.updated(
-            event, for: strength(.skipped), travelMinutes: 15, calendar: Self.calendar
+            event, for: strength(.skipped), calendar: Self.calendar
         ))
         #expect(updated.title == "Skipped: Strength · Hypertrophy")
         #expect(updated.start == event.start)
         #expect(updated.end == event.end)
         #expect(updated.notes.hasPrefix("Skipped in Capybara."))
+    }
+
+    @Test("Finished, the planned hour gives way to the time from Start to the last set")
+    func sr_d6426004_ak_qgc9_finishedReplacesPlannedLength() throws {
+        let planned = CalendarSessionSync.newEvent(for: strength(), times: times, calendar: Self.calendar)
+        var done = strength(.completed)
+        done.startedAt = Self.date(1, hour: 18, minute: 7).addingTimeInterval(41)
+        done.latestCompletedAt = Self.date(1, hour: 19, minute: 31).addingTimeInterval(5)
+        // The stopwatch's own duration (pauses left out) differs; the entry still spans the session.
+        done.durationSeconds = 4_200
+        let updated = try #require(CalendarSessionSync.updated(
+            planned, for: done, calendar: Self.calendar
+        ))
+        #expect(updated.start == done.startedAt)
+        #expect(updated.end == done.latestCompletedAt)
+        #expect(!updated.isAllDay)
+
+        // "Add to Calendar" after the session writes the same window.
+        let added = CalendarSessionSync.newEvent(for: done, times: times, calendar: Self.calendar)
+        #expect(added.start == done.startedAt)
+        #expect(added.end == done.latestCompletedAt)
     }
 }
 

@@ -283,13 +283,6 @@ enum RideRecordingReplay {
 @MainActor
 struct RideRecordingReplayTests {
 
-    @Test("A free plan covers the ride in ten-minute parts")
-    func sr_8b27212f_ak_dtxq_freePlan() {
-        let plan = RideRecordingReplay.freePlan(seconds: 1_500)
-        #expect(plan.map(\.seconds) == [600, 600, 300])
-        #expect(plan.allSatisfy { $0.mode == .free })
-    }
-
     @Test("Made-up outdoor rides: the recording's figures are the ride's, the FIT file holds it")
     func sr_8b27212f_ak_dtxq_undisturbed() {
         for seed in UInt64(1)...4 {

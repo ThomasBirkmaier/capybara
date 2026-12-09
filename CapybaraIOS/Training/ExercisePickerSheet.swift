@@ -86,6 +86,8 @@ struct ExercisePickerSheet: View {
             }
             .capyListBackground()
             .searchable(text: $searchText, prompt: Text("Search or create an exercise"))
+            // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

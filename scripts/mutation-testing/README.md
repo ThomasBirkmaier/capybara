@@ -38,6 +38,10 @@ python3 scripts/mutation-testing/mutate.py run --repo ~/Developer/Capybara-Works
     --reuse ~/Developer/capybara-mutation-results/results.json --only survived,not_covered
 ```
 
+`--focus data-loss` (with `scan` or `run`) narrows the mutants to the paths where a bug can lose
+logged training: backup and restore, the session and stopwatch, and the importers that write into
+the store (`FOCUS_SETS` in the script). About 1,000 possible mutants in 32 files.
+
 `python3 scripts/mutation-testing/mutate.py scan --repo .` lists possible mutants without
 building anything and works without a Swift toolchain.
 

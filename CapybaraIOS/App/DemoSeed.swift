@@ -331,8 +331,8 @@ enum DemoSeed {
                 sets: 3, reps: 0, rpe: 7, manualWeight: nil,
                 target: .time, load: .bodyweight, durationSeconds: 45
             )),
-            // sets == 0 → seeded as a log-only extra "added at the gym" (editable target).
-            (raise, ExercisePlan(sets: 0, reps: 0, rpe: 0, manualWeight: nil))
+            // Planned like the other accessories, so Today and the App Store screens show its sets.
+            (raise, ExercisePlan(sets: 3, reps: 15, rpe: 8, manualWeight: 8))
         ]
     }
 

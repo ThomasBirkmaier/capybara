@@ -61,14 +61,17 @@ struct ActivityFiguresCard: View {
             tiles.append(Tile(title: String(localized: "Distance"), value: RideSummaryText.kilometers(meters)))
         }
         if let moving = summary.movingSeconds {
-            tiles.append(Tile(title: String(localized: "Moving"), value: RideFormat.clock(Int(moving.rounded()))))
+            tiles.append(Tile(
+                title: String(localized: "Moving"), value: RideFormat.clock(Int(clampingRounded: moving))
+            ))
         } else if summary.elapsedSeconds > 0 {
             tiles.append(Tile(
-                title: String(localized: "Elapsed"), value: RideFormat.clock(Int(summary.elapsedSeconds.rounded()))
+                title: String(localized: "Elapsed"),
+                value: RideFormat.clock(Int(clampingRounded: summary.elapsedSeconds))
             ))
         }
         if let ascent = summary.ascentMeters {
-            tiles.append(Tile(title: String(localized: "Climbing"), value: "\(Int(ascent.rounded())) m"))
+            tiles.append(Tile(title: String(localized: "Climbing"), value: "\(Int(clampingRounded: ascent)) m"))
         }
         if let speed = summary.averageSpeed {
             tiles.append(Tile(
@@ -104,8 +107,8 @@ struct ActivityFiguresCard: View {
         var parts: [String] = []
         // A ride in Capybara has no pauses: its elapsed time is its moving time (issue #628).
         if let moving = summary.movingSeconds, summary.elapsedSeconds > 0,
-           Int(summary.elapsedSeconds.rounded()) != Int(moving.rounded()) {
-            parts.append(String(localized: "Elapsed \(RideFormat.clock(Int(summary.elapsedSeconds.rounded())))"))
+           Int(clampingRounded: summary.elapsedSeconds) != Int(clampingRounded: moving) {
+            parts.append(String(localized: "Elapsed \(RideFormat.clock(Int(clampingRounded: summary.elapsedSeconds)))"))
         }
         if summary.normalizedPower != nil, let power = summary.averagePower {
             parts.append(String(localized: "Avg \(RideSummaryText.watts(power))"))
@@ -265,7 +268,7 @@ struct ActivitySameRouteCard: View {
                 .font(.capyCaption)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 96, alignment: .leading)
-            Text(verbatim: ride.movingSeconds.map { RideFormat.clock(Int($0.rounded())) } ?? "—")
+            Text(verbatim: ride.movingSeconds.map { RideFormat.clock(Int(clampingRounded: $0)) } ?? "—")
                 .font(.capyNum)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(verbatim: ride.averagePower.map { RideSummaryText.watts($0) } ?? String(localized: "no power"))

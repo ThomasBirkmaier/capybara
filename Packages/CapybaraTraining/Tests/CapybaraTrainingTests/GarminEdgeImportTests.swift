@@ -141,6 +141,35 @@ struct GarminEdgeImportTests {
         #expect(offsets.count >= boundaries.count * 2 - 1)
     }
 
+    @Test("A frame without end is dropped past 64 KB, and a late part at the last offset wraps its acknowledgement")
+    func sr_f4dbfb_ak_x3k4_boundedInput() async throws {
+        // A stream that never ends its frame is dropped; the next real frame still comes through.
+        var assembler = GFDIFrameAssembler()
+        let message = GFDIMessage(type: GFDIMessageType.systemEvent, payload: Data([8, 0]))
+        let endless = Data(repeating: 0x01, count: GFDIFrameAssembler.maxFrameBytes + 5_000)
+        #expect(assembler.feed(Data([0]) + endless).isEmpty)
+        #expect(assembler.feed(GarminCOBS.encode(message.encoded)) == [message])
+
+        // A part after the transfer ended, claiming the very last offset: acknowledged, wrapped.
+        let edge = FakeGarminEdge()
+        let file = Self.ride(Self.base)
+        edge.files = [3: file]
+        let session = Self.session(edge)
+        try await session.open()
+        let loaded = try #require(try await session.read(slot: 3, limit: nil))
+        #expect(loaded.data == file)
+        var late = GarminWriter()
+        late.u8(0); late.u16(0); late.u32(UInt32.max - 9)
+        late.bytes(Data(repeating: 7, count: 20))
+        edge.send(GFDIMessage(type: GFDIMessageType.fileTransferData, payload: late.data))
+        try await Task.sleep(for: .milliseconds(50))
+        let last = try #require(edge.sentMessages.last { $0.type == GFDIMessageType.response })
+        var reader = GarminReader(last.payload)
+        #expect(reader.u16() == GFDIMessageType.fileTransferData)
+        _ = reader.u8(); _ = reader.u8()
+        #expect(reader.u32() == 10)
+    }
+
     // MARK: SR-9c80d6 Take the Edge's file channel over from Garmin Connect
 
     @Test("With the file channel free, the app opens its own channel on the connection")

@@ -220,6 +220,9 @@ nonisolated private struct Reader {
     }
 
     private mutating func handle(_ message: FitMessageView, timestamp compressed: UInt32?) {
+        // Issue #892: a definition without fields makes a one-byte message of every header byte,
+        // so a crafted file could turn each byte into a point. It holds nothing to read anyway.
+        guard message.definition.size > 0 else { return }
         var timestamp = compressed
         if let own = message.value(253) {
             timestamp = UInt32(clamping: own)
@@ -231,15 +234,34 @@ nonisolated private struct Reader {
         case 12:
             if sport == nil { sport = (sport: message.int(0), subSport: message.int(1)) }
         case 18:
-            sessions.append(FitMessageSummary(message))
+            addSession(message)
         case 19:
-            if let start = message.value(2).flatMap(FitActivityDecoder.date) { lapStarts.append(start) }
+            addLap(message)
         case 20:
-            guard let timestamp, let time = FitActivityDecoder.date(Int64(timestamp)) else { return }
-            points.append(Self.point(message, time: time))
+            addPoint(message, timestamp: timestamp)
         default:
             break
         }
+    }
+
+    // Issue #892: at most `FileLimits.activityLaps` sessions and laps and
+    // `FileLimits.activityPoints` points, whatever the file holds.
+
+    private mutating func addSession(_ message: FitMessageView) {
+        guard sessions.count < FileLimits.activityLaps else { return }
+        sessions.append(FitMessageSummary(message))
+    }
+
+    private mutating func addLap(_ message: FitMessageView) {
+        guard lapStarts.count < FileLimits.activityLaps,
+              let start = message.value(2).flatMap(FitActivityDecoder.date) else { return }
+        lapStarts.append(start)
+    }
+
+    private mutating func addPoint(_ message: FitMessageView, timestamp: UInt32?) {
+        guard points.count < FileLimits.activityPoints,
+              let timestamp, let time = FitActivityDecoder.date(Int64(timestamp)) else { return }
+        points.append(Self.point(message, time: time))
     }
 
     private static func point(_ message: FitMessageView, time: Date) -> ActivityPoint {

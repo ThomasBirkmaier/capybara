@@ -51,7 +51,7 @@ extension RideHistory {
     /// The key of the workout named `name` that took `seconds`; nil without a name or a duration.
     nonisolated public static func workoutKey(name: String, seconds: Double) -> String? {
         let normalized = normalizedWorkoutName(name)
-        let whole = Int(seconds.rounded())
+        let whole = Int(clampingRounded: seconds)
         guard !normalized.isEmpty, whole > 0 else { return nil }
         return "\(workoutPrefix)\(normalized)|\(whole)"
     }

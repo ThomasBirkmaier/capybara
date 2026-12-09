@@ -190,12 +190,12 @@ struct TrainingTimeTests {
 
     @Test("without power and with an LTHR, easy ends at 84 % and hard starts at 100 % of it")
     func sr_d169a2f1_ak_jwjm_heartRateIntensityBands() {
-        // #849, LTHR 163: 84 % = 136.92 bpm, 100 % = 163 bpm. Hard starts at the LTHR, not at the
-        // start of heart-rate zone 5 (106 % = 172.78 bpm).
-        let profile = PowerProfile(maxHeartRate: 183, thresholdHeartRate: 163)
+        // #849, LTHR 165: 84 % = 138.6 bpm, 100 % = 165 bpm. Hard starts at the LTHR, not at the
+        // start of heart-rate zone 5 (106 % = 174.9 bpm).
+        let profile = PowerProfile(maxHeartRate: 185, thresholdHeartRate: 165)
         let heart = TrainingZones.heartRateIntensityZones(profile: profile)
         let split = TrainingTime.intensity(
-            seconds: 60, power: [], heartRate: [120, 136, 137, 162, 163, 170],
+            seconds: 60, power: [], heartRate: [120, 138, 139, 164, 165, 170],
             powerZones: [], heartRateZones: heart
         )
         #expect(split == [20, 20, 20, 0])

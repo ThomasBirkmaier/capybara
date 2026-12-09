@@ -1,4 +1,4 @@
-import ActivityKit
+@preconcurrency import ActivityKit
 import AudioToolbox
 import CapybaraTraining
 import Foundation
@@ -27,6 +27,8 @@ final class RestTimerController {
     /// The remembered rest durations per exercise; also in the backup (issue #637).
     static let durationsKey = "restTimer.durations.v1"
     private static let notificationID = "restTimer.end"
+    /// Issue #918: a hold's end notification, followed by the hold's id.
+    private static let holdNotificationPrefix = "hold.end."
     /// A soft system tone; respects the ring/silent switch.
     private static let endSoundID: SystemSoundID = 1013
     private static let log = Logger(subsystem: "com.thomasbirkmaier.capybara-ios", category: "rest")
@@ -42,11 +44,16 @@ final class RestTimerController {
 
     private(set) var timer: RestTimer?
     private(set) var next: NextUp?
+    /// Review L36: notifications haven't been allowed or refused yet. The rest panel then says
+    /// what they are for and asks on a tap, instead of the system asking unannounced.
+    private(set) var notificationsUndecided = false
 
     @ObservationIgnored private var signalTask: Task<Void, Never>?
     /// Live review K-7: Live Activity calls run one after another, so with quick ±15 s taps the
     /// last change is the one that sticks.
     @ObservationIgnored private var activityTask: Task<Void, Never>?
+    /// Issue #918: the latest end notification being planned, which `settled` waits for.
+    @ObservationIgnored private var notificationTask: Task<Void, Never>?
     /// Live review K-7: how long "Rest over" stays on the Lock Screen before it goes.
     private static let restOverLinger: TimeInterval = 3 * 60
     /// Live review K-6: shows the end notification while the app is in front but not active.
@@ -132,6 +139,15 @@ final class RestTimerController {
         retireFinishedActivity()
     }
 
+    /// Issue #918: done once the latest change's end notification is planned and its Live Activity
+    /// calls ran. A Lock Screen button (`RestActivity.swift`) returns only then: iOS may suspend
+    /// the app as soon as the button's intent returns, which would leave the old notification
+    /// removed and the new one not yet added, or the Live Activity on the old end.
+    func settled() async {
+        await notificationTask?.value
+        await activityTask?.value
+    }
+
     /// The set that started the rest was reopened (Undo, "Reopen set") or deleted, or the set
     /// the rest leads to was deleted: the rest is void, and so is its Live Activity until the
     /// next logged set starts a new one.
@@ -185,6 +201,39 @@ final class RestTimerController {
         if soundEnabled {
             AudioServicesPlaySystemSound(Self.endSoundID)
         }
+        // Review L41: VoiceOver says it too, also with the sound off.
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Rest over"))
+    }
+
+    // MARK: - Hold end (issue #918)
+
+    /// Issue #918: a hold's end while the app isn't in front (the athlete locked the phone during
+    /// the hold). The in-app signal (`playEndSignal`) covers the app in front, and the presenter
+    /// keeps this notification quiet there, as it does the rest's. One request per hold, so a hold
+    /// that replaced another never loses its own to the old one's clean-up.
+    func scheduleHoldEnd(id: UUID, countdown: HoldCountdown, exerciseName: String, now: Date = Date()) async {
+        let identifier = Self.holdNotificationPrefix + id.uuidString
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        guard let delay = countdown.notificationDelay(at: now) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Hold over")
+        content.body = exerciseName
+        content.sound = soundEnabled ? .default : nil
+        content.interruptionLevel = .timeSensitive
+        let request = UNNotificationRequest(
+            identifier: identifier, content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+        )
+        try? await center.add(request)
+    }
+
+    /// The hold `id` was stopped, confirmed or left before its end: its notification goes.
+    func cancelHoldEnd(id: UUID) {
+        let identifier = Self.holdNotificationPrefix + id.uuidString
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 
     // MARK: - Plumbing
@@ -231,9 +280,9 @@ final class RestTimerController {
         center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
     }
 
-    /// The fallback while the app isn't in front. Permission is asked the first time a rest runs.
-    /// The trigger is worked out only after the (possibly slow) permission prompt, and a newer
-    /// change in the meantime drops this request.
+    /// The fallback while the app isn't in front. Permission is asked from the rest panel
+    /// (`allowNotifications`, review L36); until it is given, the request is only refused by iOS.
+    /// A newer change in the meantime drops this request.
     private func scheduleNotification() {
         removeNotification()
         guard let timer, !timer.isFinished(at: Date()) else { return }
@@ -245,14 +294,13 @@ final class RestTimerController {
             content.body = String(localized: "Next: \(next.exerciseName) · \(next.nextSet)")
         }
         content.sound = soundEnabled ? .default : nil
-        // Live review K-6: a Focus shouldn't swallow the end of a rest. Without the Time
-        // Sensitive entitlement iOS treats this like `.active`, so it never does harm.
+        // Live review K-6: a Focus shouldn't swallow the end of a rest. iOS honours this only
+        // with the Time Sensitive entitlement (`CapybaraIOS-Support/Capybara-iOS.entitlements`,
+        // issue #918); "Mac checks" fails when the built app lacks it.
         content.interruptionLevel = .timeSensitive
-        Task {
+        notificationTask = Task {
             let center = UNUserNotificationCenter.current()
-            if await center.notificationSettings().authorizationStatus == .notDetermined {
-                _ = try? await center.requestAuthorization(options: [.alert, .sound])
-            }
+            notificationsUndecided = await center.notificationSettings().authorizationStatus == .notDetermined
             let interval = endsAt.timeIntervalSinceNow
             guard generation == scheduledGeneration, interval > 1 else { return }
             let request = UNNotificationRequest(
@@ -260,6 +308,17 @@ final class RestTimerController {
                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
             )
             try? await center.add(request)
+        }
+    }
+
+    /// Review L36: asks for notifications from the rest panel's line, then plans the running
+    /// rest's end with the answer.
+    func allowNotifications() {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            notificationsUndecided = await center.notificationSettings().authorizationStatus == .notDetermined
+            scheduleNotification()
         }
     }
 
@@ -326,19 +385,27 @@ final class RestTimerController {
 /// own in-app signal (vibration and tone, `playEndSignal`) covers an active and an inactive app;
 /// while it is inactive (Control Center, a call banner) the notification adds its banner, without
 /// a second sound.
+///
+/// Both callbacks run on the main actor. UIKit calls them through completion handlers and, for a
+/// tapped notification, goes on to update the app's snapshot and scene state on the thread the
+/// handler is called on. A nonisolated `async` method finishes on a background thread, so tapping
+/// a notification while the app was in the background stopped the app ("Call must be made on main
+/// thread"). Isolating the methods makes the handler come back on the main thread.
 private final class RestNotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
-    nonisolated func userNotificationCenter(
+    @MainActor
+    func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         // Issue #840: a reminder that the install runs out has no in-app signal, so it always shows.
         if InstallExpiryReminders.identifiers.contains(notification.request.identifier) {
             return [.banner, .list, .sound]
         }
-        let isActive = await MainActor.run { UIApplication.shared.applicationState == .active }
-        return isActive ? [] : [.banner, .list]
+        return UIApplication.shared.applicationState == .active ? [] : [.banner, .list]
     }
 
-    nonisolated func userNotificationCenter(
+    /// Tapping a notification only brings the app to the front; nothing to route.
+    @MainActor
+    func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {}
 }

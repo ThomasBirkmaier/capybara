@@ -85,6 +85,7 @@ struct PlanBlockRowLabel: View {
 struct AllEarlierBlocksScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
+    @Environment(CalendarSync.self) private var calendarSync
     @Query private var blocks: [TrainingBlock]
     @Query private var profiles: [AthleteProfile]
 
@@ -156,13 +157,9 @@ struct AllEarlierBlocksScreen: View {
         }
     }
 
-    /// Like the Plan tab's delete: cascade, 1RM history kept, a pushed screen of the block popped.
+    /// Like the Plan tab's delete (`AppRouter.delete`).
     private func delete(_ block: TrainingBlock) {
-        if router.planningPath.contains(.block(block.id)) || router.planningPath.contains(.earlierBlock(block.id)) {
-            router.planningPath.removeAll()
-        }
-        modelContext.delete(block)
-        modelContext.saveChanges()
+        router.delete(block, context: modelContext, calendarSync: calendarSync)
         blockToDelete = nil
     }
 }

@@ -105,7 +105,7 @@ public enum RideBlockPlanner {
         var added = 0
         // "New iteration" may have copied the rides already (on its own dates): each ride the
         // target week already plans counts once against the source's copies of it.
-        var alreadyPlanned = target.sortedDays.filter(\.isCycling).map(planKey)
+        var alreadyPlanned = target.sortedDays.filter(\.isCycling).map { planKey($0) }
         for ride in source.sortedDays where ride.isCycling {
             if let index = alreadyPlanned.firstIndex(of: planKey(ride)) {
                 alreadyPlanned.remove(at: index)

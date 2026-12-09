@@ -181,6 +181,8 @@ struct ProgressExerciseListScreen: View {
         }
         .capyListBackground()
         .searchable(text: $search, prompt: Text("Search exercises"))
+        // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Exercise history")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

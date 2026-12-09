@@ -73,7 +73,7 @@ struct MuscleWeekToolsTests {
         var day = try #require(context.blocks.first?.cycles.first?.days.first)
         var slots = try #require(day.exercises)
         // Squat: the first set logged without RPE (planned 7.5), the second at RPE 6 (planned 9),
-        // an extra third set without RPE (counts with the first planned set, 7.5).
+        // an extra third set without RPE (counts with the last planned set, 9, as the app does).
         slots[0].log = [
             [.int(0), .int(5), .int(140), .null, .null, .int(412), .int(0)],
             [.int(1), .int(7), .int(140), .int(6), .null, .int(670), .int(0)],
@@ -91,8 +91,8 @@ struct MuscleWeekToolsTests {
         #expect(Self.credits(first["hardSets"]) == [
             "quads": 3, "glutes": 2.5, "lower_back_erectors": 1.5, "core": 1
         ])
-        // 1.0 × 0.6 × 2 (RPE 7.5) + 1.0 × 0.7 (RPE 8).
-        #expect(abs((first["systemicLoad"]?.doubleValue ?? 0) - 1.9) < 1e-9)
+        // 1.0 × 0.6 (RPE 7.5) + 1.0 × 0.85 (RPE 9) + 1.0 × 0.7 (RPE 8).
+        #expect(abs((first["systemicLoad"]?.doubleValue ?? 0) - 2.15) < 1e-9)
         // The swapped slot's plan counts for Paused Squat too, as in the app's statistics.
         let planned = Self.credits(first["plannedHardSets"])
         #expect(planned["lats_upper_back"] == nil)

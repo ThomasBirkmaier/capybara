@@ -224,7 +224,7 @@ struct WeekSheetExerciseRow: View {
 }
 
 /// Diagonal hatching for a set column a row doesn't have.
-private struct HatchShape: Shape {
+nonisolated private struct HatchShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let step: CGFloat = 4

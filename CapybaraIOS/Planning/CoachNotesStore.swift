@@ -202,9 +202,10 @@ import CapybaraTraining
     }
 
     private nonisolated static func readFile(_ file: URL, scope: URL, athleteID: UUID?) -> ReadOutcome {
-        guard let data = try? ClaudeExchangeFiles.readPlan(file, scope: scope) else { return .unreachable }
+        guard let data = try? ClaudeExchangeFiles.readPlan(file, scope: scope, limit: FileLimits.coachNotesBytes)
+        else { return .unreachable }
         do {
-            let notes = try CoachNotes.decode(data)
+            let notes = try CoachNotes.decode(data).boundedForDisplay()
             // A notebook left in a folder a new athlete of the same name took over isn't theirs.
             if let owner = notes.athleteId, let athleteID, owner != athleteID { return .missing }
             return .notes(notes, data)
@@ -229,7 +230,7 @@ import CapybaraTraining
         var notebooks: [String: CoachNotes] = [:]
         for name in names where name.hasSuffix(".json") {
             guard let data = try? Data(contentsOf: directory.appending(path: name)),
-                  let notes = try? CoachNotes.decode(data) else { continue }
+                  let notes = try? CoachNotes.decode(data).boundedForDisplay() else { continue }
             notebooks[String(name.dropLast(".json".count))] = notes
         }
         return notebooks

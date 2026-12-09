@@ -22,12 +22,12 @@ struct PhysiologyLimitsTests {
         Date(timeIntervalSince1970: 1_704_067_200 + Double(day) * 86_400 + hour * 3_600)
     }
 
-    /// Two weeks of hard rides (250 W for 20 minutes at 172 bpm, 300 W for 5 minutes, 185 bpm at
+    /// Two weeks of hard rides (250 W for 20 minutes at 174 bpm, 300 W for 5 minutes, 185 bpm at
     /// most), then weekly easy rides (`easyRides`) or nothing at all.
     private func athlete(easyRides: Bool) -> PowerProfileTimeline {
         var evidence = stride(from: 0, through: 14, by: 2).map {
             PowerProfileTimeline.Evidence(
-                date: date($0), twentyMinutePower: 250, twentyMinuteHeartRate: 172, maxHeartRate: 185,
+                date: date($0), twentyMinutePower: 250, twentyMinuteHeartRate: 174, maxHeartRate: 185,
                 fiveMinutePower: 300
             )
         }
@@ -41,7 +41,7 @@ struct PhysiologyLimitsTests {
         }
         return PowerProfileTimeline(
             history: PowerProfileHistory(), rideStarts: [], evidence: evidence,
-            current: PowerProfile(thresholdWatts: 240, maxHeartRate: 185, thresholdHeartRate: 165),
+            current: PowerProfile(thresholdWatts: 240, maxHeartRate: 185, thresholdHeartRate: 168),
             currentSince: date(9_000, hour: 0), calendar: calendar
         )
     }
@@ -81,7 +81,7 @@ struct PhysiologyLimitsTests {
     @Test("The LTHR and the maximum heart rate sink by about a beat a year", arguments: [false, true])
     func sr_a79c4d45_ak_f6kv_heartRateSinksSlowly(easyRides: Bool) throws {
         let timeline = athlete(easyRides: easyRides)
-        for (value, start) in [(PowerProfile.Value.thresholdHeartRate, 163), (.maxHeartRate, 185)] {
+        for (value, start) in [(PowerProfile.Value.thresholdHeartRate, 165), (.maxHeartRate, 185)] {
             // Until the hard rides leave after five years.
             let days = series(timeline, value, days: 14...1_830)
             #expect(days.count == 1_817, "\(value) never borrowed")
@@ -100,20 +100,20 @@ struct PhysiologyLimitsTests {
 
     @Test("The running FTP estimate carried over a gap falls no faster than a day's estimate")
     func sr_a79c4d45_ak_tkb6_carriedEstimateFallsSlowly() throws {
-        // Six rides on the line 60 + 0.5 × W up to day 45, then a two-year gap; from day 102 fewer
+        // Six rides on the line 62 + 0.5 × W up to day 45, then a two-year gap; from day 102 fewer
         // than five lie in the window, so the estimate of day 45 is carried.
         let rides = (0..<6).map { index in
             let day = Double(10 + index * 7)
             let offset: Double = index.isMultiple(of: 2) ? 4 : -4
             return ThresholdEstimate.Ride(date: date(Int(day)), segments: [
-                SteadySegment(start: 0, seconds: 600, watts: 120, heartRate: 120 + offset),
-                SteadySegment(start: 900, seconds: 600, watts: 190, heartRate: 155 + offset)
+                SteadySegment(start: 0, seconds: 600, watts: 120, heartRate: 122 + offset),
+                SteadySegment(start: 900, seconds: 600, watts: 190, heartRate: 157 + offset)
             ])
         }
         var previous: Int?
         for day in 102...(44 + ThresholdEstimate.maximumCarryDays) {
             let current = try #require(
-                ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 163, at: date(day, hour: 20))
+                ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 165, at: date(day, hour: 20))
             )
             #expect(current.carriedFrom != nil)
             if let previous {
@@ -122,12 +122,12 @@ struct PhysiologyLimitsTests {
             previous = current.watts
         }
         let start = try #require(
-            ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 163, at: date(102))
+            ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 165, at: date(102))
         )
         let yearOn = try #require(
-            ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 163, at: date(45 + 365))
+            ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 165, at: date(45 + 365))
         )
         #expect(Double(yearOn.watts) >= 0.9 * Double(start.watts) - 1)
-        #expect(ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 163, at: date(776)) == nil)
+        #expect(ThresholdEstimate.current(rides: rides, floorWatts: nil, thresholdHeartRate: 165, at: date(776)) == nil)
     }
 }

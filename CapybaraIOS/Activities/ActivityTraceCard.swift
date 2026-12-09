@@ -377,8 +377,11 @@ private struct TraceChart: View, Equatable {
     let cursor: TraceCursor
     let selection: RideSelection
 
+    /// SwiftUI compares views on the main thread. Should it ever compare off it, the charts count
+    /// as different and are drawn again, rather than the assumption stopping the app (review L14).
     nonisolated static func == (lhs: TraceChart, rhs: TraceChart) -> Bool {
-        MainActor.assumeIsolated {
+        guard Thread.isMainThread else { return false }
+        return MainActor.assumeIsolated {
             lhs.drawing == rhs.drawing && lhs.progress == rhs.progress && lhs.cursor === rhs.cursor
                 && lhs.selection === rhs.selection
         }

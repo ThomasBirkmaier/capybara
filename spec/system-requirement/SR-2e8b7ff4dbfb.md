@@ -11,6 +11,8 @@ acceptance-criteria:
     text: Given the Edge's device information, configuration and current-time request and any other request, when each arrives, then the app acknowledges it, answering with its own device information, the configuration and the current time and time zone where asked.
   - key: pkww
     text: Given a file download, when its parts arrive, then each part is acknowledged with the next offset, and a repeated or out-of-order part is not appended twice.
+  - key: x3k4
+    text: Given a device that sends a frame without end, a file part at the last possible offset or parts past any real file size, when they arrive, then the frame is dropped beyond 64 KB, the offset wraps instead of stopping the app, and the file grows no further.
 packages:
   - { id: c10e880e-6124-4784-8f28-7dfbd06511ec, version: n2:0e289f89d2fa21e4, title: Imported activities }
 verification-method: test

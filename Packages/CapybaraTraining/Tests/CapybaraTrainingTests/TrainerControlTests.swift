@@ -375,6 +375,64 @@ struct TrainerControlTests {
         #expect(controller.next(at: 10) == .requestControl)
     }
 
+    @Test("Controller: a trainer that grants control but refuses its target waits like a refusal (B6)")
+    func sr_4975afc9_ak_s2rz_refusedAfterGrant() {
+        let refused = TrainerControlResponse(requestOpCode: 0x05, result: .controlNotPermitted)
+        var controller = TrainerController()
+        controller.update(target: 200, pedals: nil, at: 0)
+        #expect(Self.grantAndStart(&controller, at: 0) == .targetPower(200))
+        controller.received(refused, at: 0)
+        // The first refusal may be a silent loss of control (R-5): asked again at once.
+        #expect(controller.status != .refused)
+        #expect(Self.grantAndStart(&controller, at: 0) == .targetPower(200))
+        controller.received(refused, at: 0)
+        // Refused again right after the grant: the wait and the hint of a refused request.
+        #expect(controller.status == .refused)
+        #expect(!controller.isErg)
+        #expect(controller.next(at: 5) == nil)
+        #expect(Self.grantAndStart(&controller, at: TrainerController.retryAfter) == .targetPower(200))
+        #expect(controller.status == .refused)
+        controller.received(refused, at: 10)
+        #expect(controller.next(at: 15) == nil)
+        // Once the trainer takes the target, ERG is back and the hint goes.
+        #expect(Self.grantAndStart(&controller, at: 20) == .targetPower(200))
+        controller.received(Self.success(.targetPower(200)), at: 20)
+        #expect(controller.status == .erg)
+        #expect(controller.isErg)
+    }
+
+    @Test("Controller: a silent trainer is asked less often and says so; an answer clears it (B6)")
+    func sr_4975afc9_ak_s2rz_silentTrainer() {
+        var controller = TrainerController()
+        controller.update(target: 200, pedals: nil, at: 0)
+        var written: [TimeInterval] = []
+        for second in 0...60 {
+            let now = TimeInterval(second)
+            if controller.next(at: now) != nil { written.append(now) }
+            if second == 8 { #expect(controller.status == .requesting) }
+            if second == 9 {
+                #expect(controller.status == .noAnswer)
+                #expect(!controller.isErg)
+            }
+        }
+        // Three tries 3 s apart, then one every 3 + 10 s.
+        #expect(written == [0, 3, 6, 19, 32, 45, 58])
+        #expect(controller.status == .noAnswer)
+        controller.received(Self.success(.requestControl), at: 60)
+        #expect(controller.status == .off)
+        #expect(Self.run(&controller, at: 60) == [.startOrResume, .targetPower(200)])
+        #expect(controller.status == .erg)
+    }
+
+    /// Grants control and answers the start; returns the command written after them.
+    private static func grantAndStart(_ controller: inout TrainerController, at now: TimeInterval) -> TrainerCommand? {
+        guard controller.next(at: now) == .requestControl else { return nil }
+        controller.received(success(.requestControl), at: now)
+        guard controller.next(at: now) == .startOrResume else { return nil }
+        controller.received(success(.startOrResume), at: now)
+        return controller.next(at: now)
+    }
+
     @Test("Controller: ERG after a free stretch waits for the trainer to settle before correcting")
     func sr_e412b197_ak_ggwk_controllerRestartsPowerMatch() {
         var controller = TrainerController()

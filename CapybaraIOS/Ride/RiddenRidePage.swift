@@ -276,7 +276,7 @@ struct RiddenRidePage: View {
                             Text(verbatim: "\(value)")
                                 .font(.capyLabel)
                                 .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
-                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .frame(maxWidth: .infinity, minHeight: 40)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                                         .fill(isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surfaceRaised)

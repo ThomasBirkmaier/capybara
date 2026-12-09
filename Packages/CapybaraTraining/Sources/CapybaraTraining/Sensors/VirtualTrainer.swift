@@ -122,8 +122,8 @@ nonisolated public struct VirtualTrainer: Equatable, Sendable {
             guard model.powerRange.contains(watts) else { return .invalidParameter }
             commandedWatts = watts
             mode = .erg
-        case .targetResistance(let percent):
-            mode = .resistance(percent)
+        case .targetResistance(let level):
+            mode = .resistance(level)
         case .flatRoad:
             mode = .flatRoad
         }

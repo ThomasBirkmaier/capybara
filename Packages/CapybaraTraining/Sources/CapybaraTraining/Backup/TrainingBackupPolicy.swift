@@ -13,6 +13,9 @@ nonisolated public enum TrainingBackupPolicy {
         case background
         /// "Back up now" on the Backup screen.
         case manual
+        /// Code review N-A: the app came to the front with changes that waited longer than
+        /// `BackupPendingChanges.overdueAfter`; it tries once before it tells the athlete.
+        case catchUp
     }
 
     /// While a session runs, backgrounding (locking the phone between sets) backs up at most this
@@ -31,6 +34,8 @@ nonisolated public enum TrainingBackupPolicy {
         switch trigger {
         case .manual, .sessionEnded:
             return true
+        case .catchUp:
+            return hasChanges
         case .background:
             guard hasChanges else { return false }
             guard sessionRunning, let lastBackupAt else { return true }
@@ -53,14 +58,27 @@ nonisolated public enum TrainingBackupPolicy {
         return formatter.date(from: String(stamp))
     }
 
-    /// The backup files among `names` that may go: everything except the `keepNewest` newest and
-    /// the newest of each of the last `keepDays` days (days in `calendar`'s time zone). Files that
-    /// aren't backups are never named. The app deletes only those of them it wrote itself.
-    public static func filesToDelete(_ names: [String], now: Date, calendar: Calendar = .current) -> [String] {
+    /// The backup files among `names` that may go: everything except the `keepNewest` newest, the
+    /// newest of each of the last `keepDays` days (days in `calendar`'s time zone) and the largest
+    /// among those whose size `sizes` knows (in bytes, by name). Files that aren't backups are
+    /// never named. The app deletes only those of them it wrote itself.
+    ///
+    /// Issue #895 (review L19): the largest backup stays however old it is. Data normally only
+    /// grows, so that is the newest anyway; but when most of it was lost by mistake, two weeks of
+    /// small backups would otherwise push out every one that still held it.
+    public static func filesToDelete(
+        _ names: [String], sizes: [String: Int] = [:], now: Date, calendar: Calendar = .current
+    ) -> [String] {
         let dated = names
             .compactMap { name in date(fromFileName: name).map { (name, $0) } }
             .sorted { $0.1 > $1.1 }
         var keep = Set(dated.prefix(keepNewest).map(\.0))
+        // Newest first, so of equal sizes the newest counts.
+        var largest: (name: String, size: Int)?
+        for (name, _) in dated {
+            if let size = sizes[name], size > largest?.size ?? -1 { largest = (name, size) }
+        }
+        if let largest { keep.insert(largest.name) }
         let today = calendar.startOfDay(for: now)
         guard let earliest = calendar.date(byAdding: .day, value: -(keepDays - 1), to: today) else { return [] }
         var seenDays = Set<Date>()

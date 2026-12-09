@@ -28,4 +28,19 @@ nonisolated public struct HoldCountdown: Equatable, Sendable {
     public func isFinished(at now: Date) -> Bool {
         now.timeIntervalSince(startedAt) >= target
     }
+
+    /// Issue #918: while a hold counts down, the screen's automatic lock stays off, so the end
+    /// signal plays in the app (a locked phone suspends it). Once it finished, the lock is back.
+    public func keepsScreenAwake(at now: Date) -> Bool {
+        !isFinished(at: now)
+    }
+
+    /// Issue #918: how long from `now` the hold's end notification fires, the signal while the app
+    /// isn't in front (the athlete locked the phone themselves). Nil when the end is less than a
+    /// second away or past: the in-app signal covers it, and a late notification would buzz for
+    /// nothing.
+    public func notificationDelay(at now: Date) -> TimeInterval? {
+        let left = remaining(at: now)
+        return left > 1 ? left : nil
+    }
 }

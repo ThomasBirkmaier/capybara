@@ -418,4 +418,30 @@ struct SessionCoordinatorLaunchTests {
         #expect(bench.slots.ride?.lastSeenRunning == Self.after(10))
         #expect(bench.slots.ride?.skips == [120])
     }
+
+    @Test("A ride without devices beats on its save too, only while it runs")
+    func sr_8b27212f_ak_ttxj_heartbeatWithoutValues() throws {
+        let container = try TestSchema.makeContainer()
+        let bench = try Bench(context: container.mainContext)
+        defer { bench.close() }
+        let ride = bench.ride()
+        let running = bench.run(ride)
+        bench.slots.rideRaw = ActiveRideState(dayId: ride.id, lastSeenRunning: Self.after(300)).encoded()
+
+        // Another day's stopwatch or a paused one leaves the anchor where it is.
+        bench.recording.markSeenRunning(dayID: UUID(), clock: running, now: Self.after(310))
+        let paused = running.paused(at: Self.after(305))
+        bench.recording.markSeenRunning(dayID: ride.id, clock: paused, now: Self.after(310))
+        bench.recording.markSeenRunning(dayID: ride.id, clock: nil, now: Self.after(310))
+        #expect(bench.slots.ride?.lastSeenRunning == Self.after(300))
+
+        // The save on the way into the background, with nothing recorded: the anchor moves.
+        bench.recording.markSeenRunning(dayID: ride.id, clock: running, now: Self.after(310))
+        #expect(bench.slots.ride?.lastSeenRunning == Self.after(310))
+
+        // A kill while locked heals the ride to that save, not to the screen's last beat.
+        let picked = try #require(bench.recording.pickUpAtLaunch(dayID: ride.id, now: Self.after(2_700)))
+        #expect(picked.clock.isRunning == false)
+        #expect(bench.elapsed(at: 2_700) == 310)
+    }
 }

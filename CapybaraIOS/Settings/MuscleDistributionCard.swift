@@ -20,6 +20,7 @@ struct MuscleLoad: Identifiable {
 struct MuscleDistributionCard: View {
     let exerciseName: String
     @Binding var loads: [MuscleLoad]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var sum: Int { loads.reduce(0) { $0 + $1.percent } }
     private var isComplete: Bool { sum == 100 }
@@ -59,8 +60,8 @@ struct MuscleDistributionCard: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                .contentTransition(.numericText(value: Double(sum)))
-                .animation(.snappy, value: sum)
+                .capyNumericText(value: Double(sum))
+                .capyAnimation(.snappy, value: sum)
             }
         }
     }
@@ -126,13 +127,13 @@ struct MuscleDistributionCard: View {
         let used = Set(loads.map(\.group))
         guard let next = MuscleGroup.allCases.first(where: { !used.contains($0) }) else { return }
         let remaining = max(5, min(100, 100 - sum))
-        withAnimation(.snappy) {
+        withAnimation(reduceMotion ? nil : .snappy) {
             loads.append(MuscleLoad(group: next, percent: remaining))
         }
     }
 
     private func remove(_ row: MuscleLoad) {
-        withAnimation(.snappy) {
+        withAnimation(reduceMotion ? nil : .snappy) {
             loads.removeAll { $0.id == row.id }
         }
     }
@@ -147,6 +148,7 @@ struct MuscleDistributionCard: View {
 private struct MuscleLoadRow: View {
     @Binding var row: MuscleLoad
     let available: [MuscleGroup]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let maxPercent: Int
     let onRemove: () -> Void
 
@@ -187,16 +189,37 @@ private struct MuscleLoadRow: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(tint)
-                    .contentTransition(.numericText(value: Double(row.percent)))
-                    .animation(.snappy, value: row.percent)
+                    .capyNumericText(value: Double(row.percent))
+                    .capyAnimation(.snappy, value: row.percent)
             }
             MuscleShareSlider(tint: tint, fraction: Double(row.percent) / 100)
-                .onGeometryChange(for: CGRect.self) {
-                    $0.frame(in: .named(row.id))
+                .onGeometryChange(for: CGRect.self) { [space = row.id] proxy in
+                    proxy.frame(in: .named(space))
                 } action: { barFrame = $0 }
+                // Review L38: the share is set by dragging; VoiceOver and Switch Control adjust it
+                // in the same 5 % steps, and remove the row by name.
+                .accessibilityElement()
+                .accessibilityLabel(Text(row.group.displayName))
+                .accessibilityValue(Text(verbatim: "\(row.percent) %"))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: step(by: 5)
+                    case .decrement: step(by: -5)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityAction(named: Text("Remove"), onRemove)
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())
+    }
+
+    /// One 5 % step for VoiceOver, within the same bounds as the drag.
+    private func step(by delta: Int) {
+        let target = min(maxPercent, max(5, row.percent + delta))
+        guard target != row.percent else { return }
+        row.percent = target
+        stepFeedback += 1
     }
 
     private var groupMenu: some View {
@@ -244,10 +267,10 @@ private struct MuscleLoadRow: View {
                 defer { mode = nil }
                 guard mode == .swipe else { return }
                 if value.translation.width < -swipeThreshold {
-                    withAnimation(.easeOut(duration: 0.2)) { offsetX = -rowWidth }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { offsetX = -rowWidth }
                     onRemove()
                 } else {
-                    withAnimation(.spring(duration: 0.3)) { offsetX = 0 }
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { offsetX = 0 }
                 }
             }
     }
@@ -300,7 +323,7 @@ private struct MuscleShareSlider: View {
                     .offset(x: thumbX)
             }
             .frame(maxHeight: .infinity, alignment: .center)
-            .animation(.snappy, value: fraction)
+            .capyAnimation(.snappy, value: fraction)
         }
         .frame(height: 26)
     }

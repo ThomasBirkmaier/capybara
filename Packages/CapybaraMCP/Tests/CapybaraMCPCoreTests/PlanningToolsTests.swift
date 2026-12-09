@@ -46,7 +46,15 @@ struct PlanningToolsTests {
         let next = try tools.call("week_details", arguments: ["week": "2"])
         #expect(next["weekId"]?.stringValue == ExchangeFixture.autumnWeek2ID)
         #expect(next["deload"]?.boolValue == true)
-        #expect(next["sheetCode"]?.stringValue == "0B7E-B10C00-W2")
+        // Issue #919: the code ends in the check over the week and its strength days.
+        let ids = ["0B7E1C5A-2D4F-4E8A-9C3B-6A1D2E3F4A01", ExchangeFixture.autumnBlockID,
+                   ExchangeFixture.autumnWeek2ID, ExchangeFixture.plannedDayID].compactMap(UUID.init(uuidString:))
+        try #require(ids.count == 4)
+        let expectedCode = InterchangeSheetCode(
+            profileID: ids[0], blockID: ids[1], weekNumber: 2, weekID: ids[2], strengthDayIDs: [ids[3]]
+        )
+        #expect(next["sheetCode"]?.stringValue == expectedCode.text)
+        #expect(expectedCode.text.hasPrefix("0B7E-B10C00-W2-"))
         guard case .array(let days)? = next["days"], let day = days.first else {
             Issue.record("no days")
             return

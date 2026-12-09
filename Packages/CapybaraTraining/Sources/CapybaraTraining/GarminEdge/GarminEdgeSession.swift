@@ -240,15 +240,21 @@ nonisolated public enum GarminEdgeError: Error, Equatable, Sendable, LocalizedEr
             // A late part of a transfer that already ended: acknowledged as received.
             var next = GarminWriter()
             next.u8(0)
-            next.u32(offset + UInt32(part.count))
+            // Review L10: wrapping, so a part claiming the very last offset can't stop the app.
+            next.u32(offset &+ UInt32(clamping: part.count))
             acknowledge(GFDIMessageType.fileTransferData, extra: next.data)
             return
         }
-        if offset == UInt32(current.data.count) { current.data.append(part) }
+        // Review L10: no file on an Edge comes near the activity file limit; a device that keeps
+        // sending isn't given more memory.
+        if offset == UInt32(clamping: current.data.count),
+           current.data.count + part.count <= FileLimits.activityFileBytes {
+            current.data.append(part)
+        }
         download = current
         var next = GarminWriter()
         next.u8(0)
-        next.u32(UInt32(current.data.count))
+        next.u32(UInt32(clamping: current.data.count))
         acknowledge(GFDIMessageType.fileTransferData, extra: next.data)
         if current.limit == nil, current.slot != 0 { onFileProgress?(current.data.count, current.size) }
     }
@@ -268,7 +274,8 @@ nonisolated public enum GarminEdgeError: Error, Equatable, Sendable, LocalizedEr
         send(GFDIMessage(type: GFDIMessageType.response, payload: payload.data))
     }
 
-    /// What the app tells the Edge about itself, as Gadgetbridge does.
+    /// What the app tells the Edge about itself: the protocol version, placeholder product and
+    /// unit numbers and a software version the Edge accepts from a phone app.
     static var ownDeviceInformation: Data {
         var writer = GarminWriter()
         writer.u16(150) // protocol version

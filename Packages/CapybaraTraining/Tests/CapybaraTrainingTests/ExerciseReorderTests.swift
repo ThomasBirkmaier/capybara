@@ -54,85 +54,23 @@ struct ExerciseReorderTests {
         #expect(ExerciseReorder.moved(order: wide, id: a, by: 2) == [b, c, a, d])
     }
 
-    // MARK: - movedAmongVisible (issue #391)
+    // MARK: - several steps (issue #898: every exercise shows, none is hidden any more)
 
-    private let d = UUID()
-    private let e = UUID()
-    /// [a, b, c, d, e] with b and d hidden — the visible run is [a, c, e].
-    private var fullOrder: [UUID] { [a, b, c, d, e] }
-    private var visibleOrder: [UUID] { [a, c, e] }
-
-    @Test("down past a visible neighbor lands right after it, hidden ids keep their positions")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleStepsDownPastNeighbor() {
-        // a → past c (its visible neighbor): lands at [b, c, a, d, e] — b stays before c, d
-        // stays right after (both hidden ids keep their relative order).
-        let result = ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: a, by: 1
-        )
-        #expect(result == [b, c, a, d, e])
-    }
-
-    @Test("up past a visible neighbor lands right before it, hidden ids keep their positions")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleStepsUpPastNeighbor() {
-        // c → past a (its visible neighbor): lands at [c, a, b, d, e].
-        let result = ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: c, by: -1
-        )
-        #expect(result == [c, a, b, d, e])
-    }
-
-    @Test("clamps at the start of the VISIBLE run, even with hidden ids ahead in the full order")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleClampsAtVisibleStart() {
-        #expect(ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: a, by: -1
-        ) == nil)
-    }
-
-    @Test("clamps at the end of the VISIBLE run, even with hidden ids trailing in the full order")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleClampsAtVisibleEnd() {
-        #expect(ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: e, by: 1
-        ) == nil)
-    }
-
-    @Test("delta 0 is a no-op")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleDeltaZeroReturnsNil() {
-        #expect(ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: a, by: 0
-        ) == nil)
-    }
-
-    @Test("an id absent from the visible list (hidden) returns nil")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleIdAbsentFromVisibleReturnsNil() {
-        #expect(ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: b, by: 1
-        ) == nil)
-    }
-
-    @Test("equivalent to moved when nothing is hidden — same result, same nils")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleEquivalentToMovedWhenNothingHidden() {
-        let cases: [(id: UUID, delta: Int)] = [
-            (b, 1), (b, -1), (a, -1), (c, 1), (b, 0), (UUID(), 1)
-        ]
-        for testCase in cases {
-            #expect(
-                ExerciseReorder.movedAmongVisible(
-                    order: order, visible: order, id: testCase.id, by: testCase.delta
-                ) == ExerciseReorder.moved(order: order, id: testCase.id, by: testCase.delta)
-            )
+    @Test("Moved two steps in a row, an exercise ends two places on and every exercise stays once")
+    func sr_3b77659c_ak_ymcq_severalSteps() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let exercises = (0..<4).map { makeExercise(context, sortOrder: $0) }
+        var ids = exercises.map(\.id)
+        let moving = ids[0]
+        for _ in 0..<2 {
+            let next = try #require(ExerciseReorder.moved(order: ids, id: moving, by: 1))
+            ExerciseReorder.apply(order: next, to: exercises)
+            ids = exercises.sorted { $0.sortOrder < $1.sortOrder }.map(\.id)
         }
-    }
-
-    @Test("the result is a permutation of the full order — every hidden id retained")
-    func sr_3b77659c_ak_ymcq_movedAmongVisibleResultIsPermutationOfFullOrder() {
-        let result = ExerciseReorder.movedAmongVisible(
-            order: fullOrder, visible: visibleOrder, id: a, by: 1
-        )
-        #expect(result != nil)
-        #expect(Set(result ?? []) == Set(fullOrder))
-        #expect(result?.count == fullOrder.count)
-        #expect(result?.contains(b) == true)
-        #expect(result?.contains(d) == true)
+        #expect(ids == [exercises[1].id, exercises[2].id, moving, exercises[3].id])
+        #expect(Set(ids).count == 4)
+        #expect(exercises.map(\.sortOrder).sorted() == [0, 1, 2, 3])
     }
 
     // MARK: - apply

@@ -461,8 +461,10 @@ erste die Übung angelegt hat (`save_plan` verweigert das deshalb). Erst Zusamme
 
 Lege ich dir den Scan oder ein Foto eines ausgefüllten Wochenblatts hin, liest du die Sätze ab und
 schreibst sie mit `"kind": "log"` (`format_doc` › `log`). Oben rechts steht der Code
-`Capybara 7F3C-B10C0A-W2`: Athlet (Anfang der `profile.id`), Block (Anfang der Block-`id`) und
-Woche (Nummer im Block). `week_details` mit `block` = dem Blockteil des Codes (`B10C0A`) und
+`Capybara 7F3C-B10C0A-W2-A7`: Athlet (Anfang der `profile.id`), Block (Anfang der Block-`id`),
+Woche (Nummer im Block) und eine Prüfziffer über Woche und Krafttage (fehlt auf älteren Blättern).
+Lehnt die Prüfung den Code ab, weil sich der Block seit dem Druck geändert hat, ordnest du die Tage
+nach den Daten auf dem Blatt zu und lässt `sheetCode` weg. `week_details` mit `block` = dem Blockteil des Codes (`B10C0A`) und
 `week` = der Nummer liefert `blockId`, `weekId` und je `sheetDay` („Day n“) die `dayId`; den Code
 gibst du als `sheetCode` mit. Unlesbarer Code: frag mich. Je Satz kg, Wdh., RPE wie geschrieben;
 was du nicht sicher lesen kannst, nennst du im Satz unter `uncertain` (z. B. `["weight"]`) statt zu

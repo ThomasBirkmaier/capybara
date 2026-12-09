@@ -126,6 +126,20 @@ struct RideTraceView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Power and heart rate over the ride"))
+        .accessibilityChartDescriptor(LineChartAudioDescriptor(
+            title: String(localized: "Power and heart rate over the ride"),
+            yTitle: String(localized: "Watts and beats per minute"),
+            series: [
+                .init(
+                    name: String(localized: "Power"),
+                    points: LineChartAudioDescriptor.points(summary.powerTrace, step: 10)
+                ),
+                .init(
+                    name: String(localized: "Heart rate"),
+                    points: LineChartAudioDescriptor.points(summary.heartRateTrace, step: 10)
+                )
+            ]
+        ))
         .onAppear {
             guard animates, !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.4)) { progress = 1 }

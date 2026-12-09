@@ -11,6 +11,7 @@ import CapybaraTraining
 struct PlanningScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
+    @Environment(CalendarSync.self) private var calendarSync
     @Query private var blocks: [TrainingBlock]
     @Query private var profiles: [AthleteProfile]
     @Environment(\.scenePhase) private var scenePhase
@@ -287,15 +288,9 @@ struct PlanningScreen: View {
 
     // MARK: - Actions
 
-    /// Deletes a block with its cycles, days and logged sets (cascade). The athlete's 1RM
-    /// snapshots are untouched (`StrengthSnapshot` has no block relation). A stopwatch pointing at
-    /// one of the block's days self-heals via `StaleWorkoutSession` (#254).
+    /// Deletes a block with its cycles, days and logged sets (`AppRouter.delete`).
     private func delete(_ block: TrainingBlock) {
-        if router.planningPath.contains(.block(block.id)) || router.planningPath.contains(.earlierBlock(block.id)) {
-            router.planningPath.removeAll()
-        }
-        modelContext.delete(block)
-        modelContext.saveChanges()
+        router.delete(block, context: modelContext, calendarSync: calendarSync)
         blockToDelete = nil
     }
 }

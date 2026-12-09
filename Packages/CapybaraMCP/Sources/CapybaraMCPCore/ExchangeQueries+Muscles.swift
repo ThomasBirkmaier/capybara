@@ -4,7 +4,7 @@ import Foundation
 /// Issue #862: hard sets per muscle and the systemic load per week, done and planned, as
 /// `calculation-rules.md` › "Systemic load and set credit" defines them and the app's statistics
 /// count hard sets: a week is a cycle; a hard set has an RPE of at least 7 (a done set without a
-/// logged RPE counts with its planned one, an extra set with the slot's first); done sets count
+/// logged RPE counts with its planned one, an extra set with the slot's last); done sets count
 /// only on completed days; a swapped slot counts plan and sets for the exercise performed.
 extension ExchangeQueries {
 
@@ -18,9 +18,6 @@ extension ExchangeQueries {
         var systemicLoad = 0.0
         var plannedSystemicLoad = 0.0
     }
-
-    /// The lowest RPE of a hard set, as the app's statistics count it (`TonnageDistribution`).
-    static let hardSetMinimumRPE = 7.0
 
     /// The columns of `weekly_series`' muscle table.
     static let muscleWeekColumns = [
@@ -62,9 +59,10 @@ extension ExchangeQueries {
         }
         guard completed else { return }
         for set in data.loggedSets(slot) where ExchangeData.isPerformed(set) {
-            // An extra set beyond the plan falls back to the slot's first planned set.
+            // An extra set beyond the plan falls back to the slot's last planned set, as the app's
+            // statistics count it (`TonnageDistribution.actualHardSets`, issue #919).
             let plannedRpe = set.int("setIndex").flatMap {
-                plannedRpes.indices.contains($0) ? plannedRpes[$0] : plannedRpes.first.flatMap { $0 }
+                plannedRpes.indices.contains($0) ? plannedRpes[$0] : plannedRpes.last.flatMap { $0 }
             }
             tally(exercise, rpe: Self.rpe(set) ?? plannedRpe, into: &week.hardSets, load: &week.systemicLoad)
         }
@@ -74,7 +72,7 @@ extension ExchangeQueries {
         _ exercise: ExchangeData.Exercise, rpe: Double?,
         into credits: inout [MuscleGroup: Double], load: inout Double
     ) {
-        guard let rpe, rpe >= Self.hardSetMinimumRPE else { return }
+        guard let rpe, rpe >= TonnageDistribution.hardSetMinimumRPE else { return }
         for (muscle, credit) in exercise.setCredits {
             credits[muscle, default: 0] += credit
         }

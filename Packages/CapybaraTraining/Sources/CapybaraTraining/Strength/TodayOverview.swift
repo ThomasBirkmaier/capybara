@@ -160,8 +160,7 @@ nonisolated public enum TodayOverview {
     // MARK: - Internals
 
     private static func week(of ordered: [Candidate], today todayStart: Date, calendar: Calendar) -> [WeekDay] {
-        var mondayCalendar = calendar
-        mondayCalendar.firstWeekday = 2
+        let mondayCalendar = calendar.mondayFirst
         let weekStart = mondayCalendar.dateInterval(of: .weekOfYear, for: todayStart)?.start ?? todayStart
         return (0..<7).map { offset in
             let date = mondayCalendar.date(byAdding: .day, value: offset, to: weekStart) ?? weekStart

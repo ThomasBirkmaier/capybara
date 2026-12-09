@@ -54,13 +54,13 @@ nonisolated public struct RideSegment: Codable, Equatable, Sendable {
     public var ergTarget: Int? {
         if let ergWatts { return ergWatts }
         guard let power else { return nil }
-        return Int(power.midpoint.rounded())
+        return Int(clampingRounded: power.midpoint)
     }
 }
 
 extension Array where Element == RideSegment {
     /// Total planned length in seconds.
-    nonisolated public var totalSeconds: Int { reduce(0) { $0 + Swift.max(0, $1.seconds) } }
+    nonisolated public var totalSeconds: Int { reduce(0) { $0.saturatingAdd(Swift.max(0, $1.seconds)) } }
 
     /// Start offset of each segment from the ride's start, in seconds.
     nonisolated public var startOffsets: [Int] {
@@ -68,7 +68,7 @@ extension Array where Element == RideSegment {
         var running = 0
         for segment in self {
             offsets.append(running)
-            running += Swift.max(0, segment.seconds)
+            running = running.saturatingAdd(Swift.max(0, segment.seconds))
         }
         return offsets
     }

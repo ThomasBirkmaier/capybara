@@ -75,7 +75,7 @@ extension InterchangeExport {
             proposedWatts: standing.proposal?.proposed,
             segments: segments.isEmpty ? nil : segments,
             carriedFrom: current.carriedFrom,
-            thresholdHeartRateSource: standing.thresholdHeartRateSource.map(Self.name),
+            thresholdHeartRateSource: standing.thresholdHeartRateSource.map { Self.name($0) },
             thresholdHeartRateRide: standing.thresholdHeartRateSource.flatMap { source -> Date? in
                 if case .learned(let date) = source { return date }
                 return nil

@@ -47,7 +47,7 @@ struct CapyFilterChip: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, fillsWidth ? CapyTheme.space8 : CapyTheme.space12)
-                .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? CapyTheme.minTarget : 32)
+                .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? CapyTheme.minTarget : 36)
                 .background(Capsule().fill(isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surface))
                 .contentShape(Capsule())
         }

@@ -50,7 +50,10 @@ nonisolated public enum TCXActivityParser {
         var content = delegate.content
         if !delegate.lapTimes.isEmpty { content.movingSeconds = delegate.lapTimes.reduce(0, +) }
         if !delegate.lapDistances.isEmpty { content.distanceMeters = delegate.lapDistances.reduce(0, +) }
-        if !delegate.lapCalories.isEmpty { content.calories = delegate.lapCalories.reduce(0, +) }
+        if !delegate.lapCalories.isEmpty {
+            // Summed as Double: crafted laps must not overflow (issue #891).
+            content.calories = Int(clampingRounded: delegate.lapCalories.reduce(0.0) { $0 + Double($1) })
+        }
         content.start = delegate.lapStartTimes.first ?? delegate.activityID ?? content.points.first?.time
         content.lapStarts = delegate.lapStartTimes
         return content
@@ -61,12 +64,15 @@ nonisolated enum XMLActivityParsing {
     nonisolated enum ParseError: Error, Equatable {
         case notXML
         case wrongRoot
+        /// The file declares a document type, which GPX and TCX never need (review L29).
+        case documentType
     }
 
     /// Parses `data` with `delegate`. Leading whitespace is cut first: Strava's TCX files start
     /// with blanks before `<?xml`, which the parser refuses.
     static func run(_ data: Data, delegate: ElementCollector, root: String) throws {
         guard let first = data.firstIndex(of: UInt8(ascii: "<")) else { throw ParseError.notXML }
+        guard !declaresDocumentType(data[first...]) else { throw ParseError.documentType }
         let parser = XMLParser(data: data[first...])
         parser.delegate = delegate
         parser.shouldProcessNamespaces = false
@@ -75,6 +81,52 @@ nonisolated enum XMLActivityParsing {
         // A file cut off near its end still gives what was read before the cut.
         guard finished || !delegate.content.points.isEmpty else {
             throw parser.parserError ?? ParseError.notXML
+        }
+    }
+
+    /// Review L29: whether anything but the XML declaration, processing instructions and comments
+    /// comes before the root element in `<!…>` form, above all a `<!DOCTYPE`, where entities are
+    /// declared. External entities are never loaded, as `XMLParser` resolves none by default; a
+    /// file without a document type has no entities to blow up either, whatever the system's
+    /// parser allows.
+    static func declaresDocumentType(_ data: Data) -> Bool {
+        // Review re-check (L29): a UTF-16 file spells `<!` with zero bytes between; its start is
+        // read as UTF-8 first (the prologue lies there; a megabyte is far more than it needs).
+        if let wide = utf16Encoding(of: data) {
+            let start = data.prefix(1 << 20)
+            let even = start.prefix(start.count - start.count % 2)
+            guard let text = String(data: even, encoding: wide) else { return true }
+            return declaresDocumentType(Data(text.utf8))
+        }
+        var index = data.startIndex
+        while let open = data[index...].firstIndex(of: UInt8(ascii: "<")) {
+            let rest = data[open...]
+            let skipTo: Data
+            if rest.starts(with: Data("<?".utf8)) {
+                skipTo = Data("?>".utf8)
+            } else if rest.starts(with: Data("<!--".utf8)) {
+                skipTo = Data("-->".utf8)
+            } else {
+                // The root element, or a `<!DOCTYPE` or other declaration before it.
+                return rest.starts(with: Data("<!".utf8))
+            }
+            guard let end = data.range(of: skipTo, in: data.index(after: open)..<data.endIndex) else { return false }
+            index = end.upperBound
+        }
+        return false
+    }
+
+    /// The UTF-16 byte order `data` is written in, by its byte-order mark or a zero byte beside
+    /// its first `<`; nil for UTF-8 and anything else.
+    private static func utf16Encoding(of data: Data) -> String.Encoding? {
+        let head = Array(data.prefix(2))
+        guard head.count == 2 else { return nil }
+        switch (head[0], head[1]) {
+        case (0xFF, 0xFE): return .utf16
+        case (0xFE, 0xFF): return .utf16
+        case (UInt8(ascii: "<"), 0): return .utf16LittleEndian
+        case (0, UInt8(ascii: "<")): return .utf16BigEndian
+        default: return nil
         }
     }
 }
@@ -113,8 +165,19 @@ nonisolated class ElementCollector: NSObject, XMLParserDelegate {
         start(name, attributes: attributeDict)
     }
 
+    /// Review L29: the text kept of one element. Every value GPX and TCX hold is far shorter.
+    static let textLimit = 64 * 1024
+
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        text += string
+        let room = Self.textLimit - text.utf8.count
+        guard room > 0 else { return }
+        guard string.utf8.count > room else {
+            text += string
+            return
+        }
+        // Cut at `room` bytes; a cut inside a character rounds down to the character before it.
+        let end = string.utf8.index(string.utf8.startIndex, offsetBy: room)
+        text += String(string[..<end])
     }
 
     func parser(
@@ -128,19 +191,30 @@ nonisolated class ElementCollector: NSObject, XMLParserDelegate {
 
     func start(_ name: String, attributes: [String: String]) {}
 
+    /// Keeps a finished point, up to `FileLimits.activityPoints` (issue #892); past that a crafted
+    /// file is read on for its summary only.
+    func keep(_ point: ActivityPoint) {
+        if content.points.count < FileLimits.activityPoints { content.points.append(point) }
+    }
+
     func end(_ name: String, parent: String, text: String) {}
 
     func date(_ text: String) -> Date? {
         withFraction.date(from: text) ?? withoutFraction.date(from: text)
     }
 
+    /// Issue #891: a number beyond a trillion is no measurement; dropping it here keeps every
+    /// whole-number conversion and lap sum below safe. `ActivityPlausibility` narrows each field
+    /// further.
+    static let largestNumber = 1e12
+
     static func number(_ text: String) -> Double? {
-        guard let value = Double(text), value.isFinite else { return nil }
+        guard let value = Double(text), value.isFinite, abs(value) <= largestNumber else { return nil }
         return value
     }
 
     static func integer(_ text: String) -> Int? {
-        number(text).map { Int($0.rounded()) }
+        number(text).map { Int(clampingRounded: $0) }
     }
 }
 
@@ -163,7 +237,7 @@ nonisolated final class GPXDelegate: ElementCollector {
         if point != nil {
             switch name {
             case "trkpt", "rtept":
-                if let point, point.time != .distantPast { content.points.append(point) }
+                if let point, point.time != .distantPast { keep(point) }
                 point = nil
             case "ele": point?.altitude = Self.number(text)
             case "time": point?.time = date(text) ?? .distantPast
@@ -200,7 +274,8 @@ nonisolated final class TCXDelegate: ElementCollector {
             activities += 1
             if activities == 1 { content.sportName = attributes["Sport"] ?? "" }
         case "Lap":
-            if activities == 1, let start = attributes["StartTime"].flatMap({ self.date($0) }) {
+            if activities == 1, lapStartTimes.count < FileLimits.activityLaps,
+               let start = attributes["StartTime"].flatMap({ self.date($0) }) {
                 lapStartTimes.append(start)
             }
         case "Trackpoint":
@@ -218,7 +293,7 @@ nonisolated final class TCXDelegate: ElementCollector {
         if point != nil {
             switch (name, parent) {
             case ("Trackpoint", _):
-                if let point, point.time != .distantPast { content.points.append(point) }
+                if let point, point.time != .distantPast { keep(point) }
                 point = nil
             case ("Time", "Trackpoint"): point?.time = date(text) ?? .distantPast
             case ("LatitudeDegrees", "Position"): point?.latitude = Self.number(text)

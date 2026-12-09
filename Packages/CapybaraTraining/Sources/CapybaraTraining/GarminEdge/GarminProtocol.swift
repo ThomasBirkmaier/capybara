@@ -2,8 +2,12 @@ import Foundation
 
 // Garmin's Bluetooth protocol for the Edge (issue #799, D-5e8f9d): Multi-Link (several clients
 // share one GATT connection, each service gets a one-byte handle) and GFDI (length, type,
-// payload and Garmin's CRC-16, COBS-encoded between zero bytes). Reverse-engineered, as
-// Gadgetbridge documents it; checked against an Edge 840 with firmware 30.21.
+// payload and Garmin's CRC-16, COBS-encoded between zero bytes). Garmin doesn't publish the
+// protocol; what is known about it (service and message numbers, the order of the fields) comes
+// from the Gadgetbridge project's description of it. This is an independent implementation in
+// Swift, written for this app: no code was taken or translated from Gadgetbridge (AGPL-3.0) or
+// from Garmin. Compared with Gadgetbridge's Garmin sources on 2026-12-07 and checked against
+// an Edge 840 with firmware 30.21. The CRC table is the one Garmin's FIT documentation publishes.
 
 /// The GATT side of Garmin's Multi-Link service.
 nonisolated public enum GarminBLE {
@@ -218,6 +222,10 @@ nonisolated public struct GFDIMessage: Equatable, Sendable {
 
 /// Puts GFDI frames back together from notifications that split or join them.
 nonisolated public struct GFDIFrameAssembler {
+    /// Review L10: the longest frame kept. Real GFDI messages are a few kilobytes; a stream that
+    /// never ends its frame is dropped instead of filling the memory.
+    public static let maxFrameBytes = 65_536
+
     private var buffer = Data()
     private var inFrame = false
 
@@ -236,9 +244,13 @@ nonisolated public struct GFDIFrameAssembler {
                     inFrame = true
                     buffer = Data()
                 }
-            } else {
+            } else if buffer.count < Self.maxFrameBytes {
                 inFrame = true
                 buffer.append(byte)
+            } else {
+                // Too long for any real frame: dropped, read again from the next frame start.
+                inFrame = false
+                buffer = Data()
             }
         }
         return messages

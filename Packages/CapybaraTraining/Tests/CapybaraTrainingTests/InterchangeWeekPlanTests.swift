@@ -385,3 +385,17 @@ struct InterchangeWeekPlanTests {
         #expect(!errorCodes(broken).isEmpty)
     }
 }
+
+extension InterchangeWeekPlanTests {
+    /// Final review: a week plan is held to the same entry limits as every other plan kind.
+    @Test("A week plan past the entry limits is refused with one error")
+    func sr_950c3fb8_ak_xt8x_weekPlanEntryLimits() throws {
+        let graph = try makeGraph()
+        let fits = try graph.validate(graph.plan([entry(graph.monday, to: 1)]))
+        #expect(!errorCodes(fits).contains(.tooManyEntries))
+
+        let tooMany = graph.plan(Array(repeating: entry(graph.monday, to: 1), count: InterchangePlanLimits.days + 1))
+        let refused = try graph.validate(tooMany)
+        #expect(errorCodes(refused) == [.tooManyEntries])
+    }
+}

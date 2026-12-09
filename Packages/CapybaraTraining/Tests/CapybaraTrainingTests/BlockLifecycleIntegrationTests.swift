@@ -223,9 +223,12 @@ struct BlockLifecycleIntegrationTests {
         fixture.context.insert(exercise)
         #expect(!fixture.block.hasTrainingRecord)
 
+        // Issue #919: an empty row (a session only opened) isn't training; one with a weight is.
         let set = LoggedSet()
         set.exercise = exercise
         fixture.context.insert(set)
+        #expect(!fixture.block.hasTrainingRecord)
+        set.weight = 60
         #expect(fixture.days[0].status == .planned)
         #expect(fixture.block.hasTrainingRecord)
     }

@@ -63,6 +63,20 @@ public enum TodaySessionPreview {
             }
     }
 
+    /// Review L31: whether the Today card asks for a 1-rep max. It does while neither the athlete
+    /// nor the block has one at all and the strength day has a loaded exercise without a weight
+    /// to show, as then no weight can be suggested; one entered 1-rep max ends it.
+    public static func asksForOneRepMax(
+        day: TrainingDay, lines: [ExerciseLine], snapshots: [StrengthSnapshot]
+    ) -> Bool {
+        guard !day.isCycling else { return false }
+        let snapshot = PhysiologyResolver.snapshot(for: day.date, in: snapshots)
+        let known = (snapshot?.oneRepMaxes.values.map { $0 } ?? [])
+            + (day.cycle?.block?.plannedOneRepMaxes.values.map { $0 } ?? [])
+        guard !known.contains(where: { $0 > 0 }) else { return false }
+        return lines.contains { $0.name != nil && $0.target == .reps && $0.weight == nil }
+    }
+
     // swiftlint:disable:next function_parameter_count
     static func weight(
         for exercise: PlannedExercise, plan: SetPlan, allMetrics: [Exercise], snapshot: StrengthSnapshot?,

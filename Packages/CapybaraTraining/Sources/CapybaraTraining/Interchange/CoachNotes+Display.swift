@@ -53,8 +53,6 @@ nonisolated extension CoachNotes {
         public var isEmpty: Bool {
             issues.isEmpty && agreements.isEmpty && decisions.isEmpty && !week && !preferences
         }
-
-        public var touchesIssues: Bool { !issues.isEmpty }
     }
 
     /// The newest `updatedAt` anywhere in the notebook: what the app remembers as "seen" once the

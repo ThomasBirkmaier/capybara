@@ -25,20 +25,45 @@ extension InterchangePlanValidator.Run {
                 error(.invalidRideTemplate, path, "A ride template needs at least one segment.")
             }
             for (segmentIndex, segment) in template.segments.enumerated() {
-                let segmentPath = InterchangePlanPath.join(path, "segments[\(segmentIndex)]")
-                if segment.seconds <= 0 {
-                    error(.invalidRideTemplate, segmentPath, "Duration must be greater than 0 seconds.")
-                }
-                if let power = segment.power, power.lowerPercent <= 0 || power.upperPercent > 400 {
-                    error(.invalidRideTemplate, segmentPath, "Power percentages must be between 1 and 400.")
-                }
-                if segment.mode == .erg, segment.power == nil {
-                    error(.invalidRideTemplate, segmentPath, "An ERG segment needs a power target.")
-                }
-                checkHeartRate(segment, path: segmentPath)
+                checkTemplateSegment(segment, path: InterchangePlanPath.join(path, "segments[\(segmentIndex)]"))
+            }
+            // Issue #891: a template is a ride, so it lasts at most a day, like a plan's own ride.
+            let total = template.segments.reduce(0) { $0.saturatingAdd(max(0, $1.seconds)) }
+            if total > Plausible.maxRideSeconds {
+                error(
+                    .invalidRideTemplate, path,
+                    "A ride template lasts at most \(Plausible.maxRideSeconds / 3_600) hours."
+                )
             }
         }
         checkRideTemplateLineage()
+    }
+
+    /// One segment of a new template: a positive duration within 6 hours, percentages and a
+    /// cadence a rider can hold, a power target for ERG, a valid heart-rate target.
+    private nonisolated mutating func checkTemplateSegment(_ segment: RideTemplate.Segment, path: String) {
+        if segment.seconds <= 0 {
+            error(.invalidRideTemplate, path, "Duration must be greater than 0 seconds.")
+        } else if segment.seconds > Plausible.maxSegmentSeconds {
+            error(
+                .invalidRideTemplate, path,
+                "A segment lasts at most \(Plausible.maxSegmentSeconds / 3_600) hours."
+            )
+        }
+        if let power = segment.power, power.lowerPercent <= 0 || power.upperPercent > 400 {
+            error(.invalidRideTemplate, path, "Power percentages must be between 1 and 400.")
+        }
+        if segment.mode == .erg, segment.power == nil {
+            error(.invalidRideTemplate, path, "An ERG segment needs a power target.")
+        }
+        if let cadence = segment.cadence,
+           cadence.lower < 0 || cadence.upper > Double(Plausible.maxCadence) {
+            error(
+                .invalidRideTemplate, path,
+                "Cadence must be between 0 and \(Plausible.maxCadence) rpm."
+            )
+        }
+        checkHeartRate(segment, path: path)
     }
 
     /// Issue #631: a heart-rate target in % of the maximum or of the LTHR, within what a heart can

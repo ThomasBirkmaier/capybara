@@ -485,7 +485,7 @@ private struct CoachPastIssuesCard: View {
                             .foregroundStyle(CapyTheme.accent)
                             .rotationEffect(.degrees(isOpen ? 180 : 0))
                     }
-                    .frame(minHeight: 28)
+                    .frame(minHeight: CapyTheme.minTarget)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

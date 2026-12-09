@@ -1,0 +1,48 @@
+name: Question
+description: How something in the app works, when the documentation doesn't answer it.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Capybara is a personal project that one person builds for their own training. It takes no pull
+        requests and no feature requests. Answers come when there is time and without any guarantee.
+
+        An issue is public. Please post no health data (heart rate, injuries, body weight), no
+        backups or exports and nothing else that is personal.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you were doing in the app when the question came up, and the question itself.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: What you expected the app to do or to show.
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: In Capybara open Settings › About and tap "Copy all", then paste it here.
+      placeholder: "2.6"
+    validations:
+      required: true
+  - type: input
+    id: iphone-model
+    attributes:
+      label: iPhone model
+      placeholder: iPhone 17 Pro
+    validations:
+      required: true
+  - type: input
+    id: ios-version
+    attributes:
+      label: iOS version
+      placeholder: "26.1"
+    validations:
+      required: true

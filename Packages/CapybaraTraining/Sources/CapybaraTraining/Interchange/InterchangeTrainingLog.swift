@@ -226,6 +226,9 @@ nonisolated public enum InterchangeTrainingLogValidation: Equatable, Sendable {
 /// a skipped day none; every exercise is in the library; every set carries what its exercise
 /// measures, as for a history file.
 nonisolated public enum InterchangeTrainingLogValidator {
+    /// Issue #919: how far a sheet's training date may lie from the day's planned date, either way
+    /// (Thomas's decision: four weeks).
+    public static let maxDaysFromPlannedDate = 28
 
     public static func validate(
         data: Data, state: InterchangeWeekPlanState, library: InterchangePlanLibrary, now: Date,
@@ -243,6 +246,8 @@ nonisolated public enum InterchangeTrainingLogValidator {
         _ log: InterchangeTrainingLog, state: InterchangeWeekPlanState, library: InterchangePlanLibrary,
         now: Date, calendar: Calendar = .current
     ) -> InterchangeTrainingLogValidation {
+        let days = log.days.map { ($0.exercises ?? []).map(\.sets.count) }
+        if let issue = InterchangePlanLimits.oversized(days) { return .invalid(errors: [issue], warnings: []) }
         var run = LogRun(log: log, library: library, calendar: calendar, now: now)
         run.checkHeader(athlete: state.athlete)
         guard let block = state.blocks.first(where: { $0.id == log.blockId }) else {
@@ -260,7 +265,7 @@ nonisolated public enum InterchangeTrainingLogValidator {
                 "“\(block.name)” is closed; a sheet only fills days of an open block. Reopen it in the app first."
             )
         }
-        run.checkSheetCode(profileID: state.athlete?.id, blockID: block.id, weekNumber: weekIndex + 1)
+        run.checkSheetCode(profileID: state.athlete?.id, blockID: block.id, weekNumber: weekIndex + 1, week: week)
         run.checkDays(week: week)
         return run.verdict(blockName: block.name, weekName: week.name)
     }
@@ -337,7 +342,9 @@ extension InterchangeTrainingLogValidator {
             }
         }
 
-        mutating func checkSheetCode(profileID: UUID?, blockID: UUID, weekNumber: Int) {
+        mutating func checkSheetCode(
+            profileID: UUID?, blockID: UUID, weekNumber: Int, week: InterchangeWeekPlanState.Week
+        ) {
             guard let raw = log.sheetCode?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return }
             guard let code = InterchangeSheetCode.parse(raw) else {
                 error(
@@ -354,6 +361,18 @@ extension InterchangeTrainingLogValidator {
                     .logSheetCodeMismatch, "sheetCode",
                     "The sheet's code \(code.text) doesn't name this block and week"
                         + (expected.map { " (\($0))" } ?? "") + " — is it another athlete's or week's sheet?"
+                )
+                return
+            }
+            // Issue #919: the block changed after printing (a week removed before this one, or a
+            // strength day added or moved in it), so "Day n" on the sheet may mean another day.
+            let strengthDayIDs = week.days.filter { !$0.isCycling }.map(\.id)
+            if !code.matchesDays(weekID: week.id, strengthDayIDs: strengthDayIDs) {
+                error(
+                    .logSheetCodeMismatch, "sheetCode",
+                    "The block changed after this sheet was printed, so its week and \"Day n\" may now mean other "
+                        + "days. Match each day by the date written on the sheet in week_details, and leave "
+                        + "\"sheetCode\" out."
                 )
             }
         }
@@ -419,6 +438,18 @@ extension InterchangeTrainingLogValidator {
                     entry.date == nil
                         ? "The day is planned for later — give the date it was trained as \"date\"."
                         : "The date lies in the future."
+                )
+            }
+            // Issue #919: a sheet carries no year, so a wrong one (or a misread day or month) would
+            // put the training far from its day, where the app can barely move it back.
+            let planned = calendar.startOfDay(for: day.date)
+            let gap = calendar.dateComponents([.day], from: planned, to: calendar.startOfDay(for: date)).day ?? 0
+            if date < Plausible.earliestDate || abs(gap) > InterchangeTrainingLogValidator.maxDaysFromPlannedDate {
+                let plannedLabel = InterchangePlanValidator.dayLabel(day.date, calendar: calendar)
+                error(
+                    .logDateFarFromPlan, path,
+                    "The date lies more than \(InterchangeTrainingLogValidator.maxDaysFromPlannedDate) days from "
+                        + "the planned day (\(plannedLabel)) — check the year, month and day."
                 )
             }
             let sameWeek = WeekPlan.weekStart(of: date, calendar: calendar)

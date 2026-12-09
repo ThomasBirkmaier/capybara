@@ -124,8 +124,7 @@ nonisolated public enum TrainingWeekdaySchedule {
     /// The Monday on or before `date` (start of that date's Monday-anchored week),
     /// normalised to startOfDay. Blocks begin on Mondays; used to snap the start-date picker.
     public static func mondayOfWeek(for date: Date, calendar: Calendar = .current) -> Date {
-        var mondayCalendar = calendar
-        mondayCalendar.firstWeekday = 2
+        let mondayCalendar = calendar.mondayFirst
         return mondayCalendar.dateInterval(of: .weekOfYear, for: date)?.start
             ?? mondayCalendar.startOfDay(for: date)
     }

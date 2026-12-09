@@ -1,3 +1,5 @@
+// Code review L49: only in debug builds and in the simulator, never in what the App Store gets.
+#if DEBUG || targetEnvironment(simulator)
 import Foundation
 import CapybaraTraining
 
@@ -159,3 +161,4 @@ final class SimulatedSensorBackend: SensorBackend {
         VirtualSensors.Device.allCases.first { Self.id(of: $0) == id }
     }
 }
+#endif

@@ -105,6 +105,7 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         if newDate != day.date, calendar.startOfDay(for: newDate) < today {
             error(.weekDateInPast, path, "The new date lies in the past.")
         }
+        if newDate != day.date { checkNotTooFarAhead(newDate, path: path) }
         let note = planned.note.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         // Compared trimmed, as the preview shows the old note, so a note that only differs in
         // surrounding whitespace counts as unchanged.
@@ -138,7 +139,7 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         if runningDayIDs.contains(day.id) {
             error(.revisionSessionRunning, path, "This day's session is running; finish or close it first.")
         }
-        if planned.checksum != day.checksum {
+        if !day.matches(checksum: planned.checksum) {
             error(
                 .weekDayChanged, path,
                 planned.checksum == nil
@@ -202,12 +203,38 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         )
         content.checkDay(day, weekPercent: weekPercent(weekIndex, block: block), path: dayPath)
         if isRide { checkCoachedRide(dayPath) }
+        checkNotThereYet(day, weekIndex: weekIndex, block: block, path: dayPath)
         let dayContent: InterchangeBlockRevisionOperation.Content? = isRide
             ? planned.cycling.map { .ride($0) }
             : .exercises(planned.exercises ?? [])
         return InterchangeBlockRevisionOperation(
             kind: .add, dayId: nil, isRide: isRide, weekIndex: weekIndex, oldWeekIndex: nil, oldDate: nil,
             newDate: newDate, newNote: note.flatMap { $0.isEmpty ? nil : $0 }, content: dayContent
+        )
+    }
+
+    /// Issue #919: a revision that only adds days has no checksum to stop a second import of the
+    /// same file, so a new day is refused when its week already holds it: an open day of the same
+    /// kind on the same date with the same exercises (strength) or the same ride name, which this
+    /// revision doesn't change or remove.
+    mutating func checkNotThereYet(
+        _ day: InterchangePlan.Day, weekIndex: Int, block: InterchangeWeekPlanState.Block, path: String
+    ) {
+        guard weekIndex < block.weeks.count else { return }
+        let isRide = day.effectiveSessionType == InterchangeExport.Day.cyclingSessionType
+        let named = Set(plan.days.compactMap(\.dayId))
+        let exerciseIDs = (day.exercises ?? []).compactMap(\.exerciseId)
+        let twin = block.weeks[weekIndex].days.contains { existing in
+            guard existing.isOpen, !named.contains(existing.id), existing.isCycling == isRide,
+                  calendar.isDate(existing.date, inSameDayAs: day.date) else { return false }
+            if isRide { return existing.rideName != nil && existing.rideName == day.cycling?.name }
+            return !exerciseIDs.isEmpty && existing.exerciseIDs == exerciseIDs
+        }
+        guard twin else { return }
+        error(
+            .revisionNewDayExists, path,
+            "The week already has this day, with the same \(isRide ? "ride" : "exercises") — "
+                + "the revision was probably imported before. Leave the day out."
         )
     }
 
@@ -223,6 +250,19 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         }
         if date < today {
             error(.weekDateInPast, path, "The new day lies in the past.")
+        }
+        checkNotTooFarAhead(date, path: path)
+    }
+
+    /// Issue #891: a moved or new day stays within the block plan's window, so a typo like 3026
+    /// can't stretch the running block over centuries.
+    mutating func checkNotTooFarAhead(_ date: Date, path: String) {
+        let latest = calendar.date(byAdding: .year, value: Plausible.maxPlanYearsAhead, to: today) ?? today
+        if date > latest {
+            error(
+                .dateOutOfRange, path,
+                "A day must lie at most \(Plausible.maxPlanYearsAhead) years from today."
+            )
         }
     }
 

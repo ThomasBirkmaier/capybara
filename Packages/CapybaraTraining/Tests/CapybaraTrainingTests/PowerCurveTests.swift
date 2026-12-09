@@ -170,6 +170,22 @@ struct PowerCurveTests {
         #expect(PowerCurve.nearestIndex(seconds: 0) == 0)
     }
 
+    @Test("Bests all below 10 W still give a watt axis that starts at 10 W and is at least 1 W tall")
+    func sr_e117c717_ak_dk31_axisWithSmallValues() {
+        let tiny = PowerCurve.axisDomain(6...6)
+        #expect(tiny.lowerBound == 10)
+        #expect(tiny.upperBound >= 11)
+        let zero = PowerCurve.axisDomain(0...0)
+        #expect(zero.lowerBound == 10)
+        #expect(zero.upperBound - zero.lowerBound >= 1)
+        let usual = PowerCurve.axisDomain(200...400)
+        #expect(usual.lowerBound == 170)
+        #expect(abs(usual.upperBound - 432) < 0.001)
+        let none = PowerCurve.axisDomain(nil)
+        #expect(none.lowerBound == 85)
+        #expect(abs(none.upperBound - 1_080) < 0.001)
+    }
+
     @Test("An imported ride's fingerprint stores the curve of its power filled over short gaps")
     func sr_a9c8703d_ak_bh7j_fingerprint() {
         let start = date(2026, 11, 1)

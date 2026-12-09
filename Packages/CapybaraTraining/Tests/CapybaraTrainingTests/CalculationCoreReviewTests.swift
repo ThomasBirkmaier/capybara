@@ -116,8 +116,11 @@ struct CalculationCoreReviewTests {
         let set = try #require(try container.mainContext.fetch(FetchDescriptor<LoggedSet>()).first)
         set.weight = .nan
         let backup = try TrainingBackupBuilder.build(context: container.mainContext, appVersion: "test")
+        #expect(backup.loggedSets.contains { $0.weight.isNaN })
+        // Written as a string, read back; code review E6: as 0, so no screen meets it.
         let decoded = try TrainingBackup.decode(backup.encoded())
-        #expect(decoded.loggedSets.contains { $0.weight.isNaN })
+        #expect(decoded.loggedSets.count == backup.loggedSets.count)
+        #expect(decoded.loggedSets.allSatisfy { $0.weight.isFinite })
     }
 
     // MARK: - N9: training load

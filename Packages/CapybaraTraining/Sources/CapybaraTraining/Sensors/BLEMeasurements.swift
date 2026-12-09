@@ -10,6 +10,7 @@ nonisolated public enum BLEProfile {
     public static let fitnessMachineControlPoint = "2AD9"
     public static let fitnessMachineStatus = "2ADA"
     public static let supportedPowerRange = "2AD8"
+    public static let supportedResistanceLevelRange = "2AD6"
     public static let cyclingPowerService = "1818"
     public static let cyclingPowerMeasurement = "2A63"
     public static let heartRateService = "180D"

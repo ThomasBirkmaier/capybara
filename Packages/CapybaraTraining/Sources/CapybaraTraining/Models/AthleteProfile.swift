@@ -87,7 +87,9 @@ public final class AthleteProfile {
             if let stored { return stored }
             return PowerProfileHistory.seeded(from: powerProfile, since: createdAt, id: id)
         }
-        set { powerProfileHistoryData = try? JSONEncoder().encode(newValue) }
+        // Issue #894 (review F2): like every other blob, a value JSON can't hold keeps the stored
+        // history instead of erasing it.
+        set { powerProfileHistoryData = StoredJSON.encode(newValue, keeping: powerProfileHistoryData) }
     }
 
     /// Saves `profile` as the current one (Settings) and records it in the history from its test

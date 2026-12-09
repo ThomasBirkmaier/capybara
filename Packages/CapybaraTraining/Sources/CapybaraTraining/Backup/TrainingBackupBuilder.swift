@@ -43,11 +43,23 @@ public enum TrainingBackupBuilder {
     /// A save landed while `buildInSteps` was reading: what it read so far may not fit together.
     public struct Interrupted: Error {}
 
+    /// Issue #895 (review L20): what `buildInSteps` read fails the check a restore makes (a link
+    /// to an entry it didn't read, say, because a change wasn't saved yet). Written, it would be a
+    /// backup that can't be restored, so it isn't; the caller builds again later.
+    nonisolated public struct Inconsistent: LocalizedError {
+        public let reason: any Error
+
+        public var errorDescription: String? {
+            String(localized: "The data read for the backup didn't fit together (\(reason.localizedDescription)).")
+        }
+    }
+
     /// The same backup as `build`, read in steps of `step` models with a pause for the main actor
     /// between them (performance review H5), so a frame of the screen after "Finish" isn't held up
     /// for the whole store. Any save of a model context while it reads throws `Interrupted`: the
     /// read wouldn't be one consistent state (a deleted day's sets, say), and a model deleted by
-    /// that save mustn't be touched. The caller then backs up later. `afterPause` runs after each
+    /// that save mustn't be touched. A backup that still fails the restore's check throws
+    /// `Inconsistent` (issue #895). The caller then backs up later. `afterPause` runs after each
     /// pause, for tests.
     public static func buildInSteps(
         context: ModelContext, createdAt: Date = Date(), appVersion: String,
@@ -99,13 +111,23 @@ public enum TrainingBackupBuilder {
         let planned = try await records(PlannedExercise.self) { record($0) }
         let sets = try await records(LoggedSet.self) { record($0) }
         let activities = try await records(ExternalActivity.self) { record($0) }
-        return TrainingBackup(
+        return try checked(TrainingBackup(
             createdAt: createdAt, appVersion: appVersion,
             profiles: profiles, categories: categories, exercises: exercises,
             strengthSnapshots: snapshots, blocks: blocks, cycles: cycles, days: days,
             plannedExercises: planned, loggedSets: sets, activities: activities,
             settings: settings, appliedDataFixes: appliedDataFixes
-        )
+        ))
+    }
+
+    /// Issue #895: a backup the restore would refuse is never written.
+    private static func checked(_ backup: TrainingBackup) throws -> TrainingBackup {
+        do {
+            try TrainingBackupRestorer.validate(backup)
+        } catch {
+            throw Inconsistent(reason: error)
+        }
+        return backup
     }
 
     static func record(_ model: AthleteProfile) -> TrainingBackup.Profile {
@@ -226,5 +248,41 @@ public enum TrainingBackupBuilder {
             // Issue #637: a series still missing since a restore stays expected.
             hasSeries: model.seriesData != nil || model.seriesMissing
         )
+    }
+}
+
+/// Issue #895: how the automatic backup carries on after a build that gave it nothing to write.
+nonisolated public struct TrainingBackupBuildRetries: Sendable {
+    /// Retries in a row before it waits for the next occasion.
+    public static let limit = 3
+
+    nonisolated public enum Next: Equatable, Sendable {
+        /// Build again after a short pause.
+        case retry
+        /// Leave the change pending for the next occasion.
+        case wait
+        /// As `wait`, and show the error: the last build read data that didn't fit together.
+        case report
+    }
+
+    private var count = 0
+
+    public init() {}
+
+    /// After a build that a save interrupted or whose data didn't fit together (`inconsistent`):
+    /// try again, up to `limit` times in a row. A save interrupting each one only leaves the
+    /// change pending; data that still doesn't fit is shown, since it won't mend by itself.
+    public mutating func next(inconsistent: Bool) -> Next {
+        guard count < Self.limit else {
+            count = 0
+            return inconsistent ? .report : .wait
+        }
+        count += 1
+        return .retry
+    }
+
+    /// A build gave a backup to write.
+    public mutating func succeeded() {
+        count = 0
     }
 }

@@ -14,6 +14,9 @@ let sharedSwiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("InferSendableFromCaptures"),
     .enableUpcomingFeature("DisableOutwardActorInference"),
     .enableUpcomingFeature("GlobalActorIsolatedTypesUsability"),
+    // Code review L13: complete concurrency checking (Swift 6's data-race checks as
+    // diagnostics), with the app target's SWIFT_STRICT_CONCURRENCY = complete.
+    .enableExperimentalFeature("StrictConcurrency"),
     // A warning nobody reads is often a later bug (concurrency, deprecated API); like the app
     // target (SWIFT_TREAT_WARNINGS_AS_ERRORS), the package doesn't build with one.
     .treatAllWarnings(as: .error)
@@ -50,6 +53,8 @@ let package = Package(
         .testTarget(
             name: "CapybaraTrainingTests",
             dependencies: ["CapybaraTraining", "CapybaraTrainingTestSupport"],
+            // Issue #895: the stored-data snapshot and the frozen backups, read by path.
+            exclude: ["Fixtures"],
             swiftSettings: sharedSwiftSettings
         )
     ]

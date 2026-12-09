@@ -164,11 +164,12 @@ extension TrainingBlock {
 
     /// Whether anything of this block has been trained: a day completed or skipped, or a set
     /// logged on a day that is still open (a workout in progress). Gates "Back to draft" (#574),
-    /// for a scheduled block with a day moved before its start.
+    /// for a scheduled block with a day moved before its start. Issue #919: only a row holding a
+    /// recorded value counts; opening a session lays out empty rows, and a look isn't training.
     public var hasTrainingRecord: Bool {
         allDays.contains { day in
             day.status != .planned || day.exercises.contains { exercise in
-                exercise.status != .planned || !exercise.loggedSets.isEmpty
+                exercise.status != .planned || exercise.loggedSets.contains(where: \.holdsRecordedValue)
             }
         }
     }

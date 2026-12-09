@@ -173,10 +173,16 @@ def curves(daily: dict[date, float], today: date, rules: dict, seeded: bool) -> 
     return result
 
 
+# Sessions dated before this are typos and stay out of the curves (issue #891).
+EARLIEST_DAY = date(1990, 1, 1)
+
+
 def daily_loads(session_rows: list[dict]) -> dict[date, float]:
     daily: dict[date, float] = {}
     for row in session_rows:
         day = local_day(row["date"])
+        if day < EARLIEST_DAY:
+            continue
         daily[day] = daily.get(day, 0.0) + (row["load"] or 0.0)
     return daily
 

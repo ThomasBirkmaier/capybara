@@ -14,7 +14,9 @@ enum TrainingBackupSettings {
         weightStepLb: WeightUnitPreference.weightStepLbStorageKey,
         restTimerSound: RestTimerController.soundKey,
         restDurations: RestTimerController.durationsKey,
-        calendarTravelTimeMinutes: TrainingSettingsScreen.travelTimeStorageKey,
+        // Issue #913: the travel time is gone from the app; its key stays only so the backup
+        // format keeps its field and old backups restore unchanged. Nothing reads it.
+        calendarTravelTimeMinutes: "calendarTravelTimeBeforeMinutes",
         calendarStrengthStartMinute: CalendarSync.strengthStartStorageKey,
         calendarRideStartMinute: CalendarSync.rideStartStorageKey,
         freeRideLastErgWatts: FreeRideSessionView.lastErgWattsKey

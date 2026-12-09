@@ -188,8 +188,10 @@ def weekly_lift_rows(export: Export, slopes: dict[str, float] | None = None) -> 
                                 continue
                             day_performed.append(logged)
                             effective = logged.get("rpe")
-                            if not effective and logged["setIndex"] < len(planned):
-                                effective = planned[logged["setIndex"]].get("rpe")
+                            if not effective and planned:
+                                # An extra set beyond the plan counts with the last planned set (#919).
+                                index = min(logged["setIndex"], len(planned) - 1)
+                                effective = planned[index].get("rpe")
                             if (effective or 0) >= HARD_SET_RPE:
                                 hard += 1
                             if rpe_table.is_reliable(logged.get("reps"), logged.get("rpe")):

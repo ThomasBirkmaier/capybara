@@ -9,8 +9,9 @@ nonisolated enum Gzip {
         data.count >= 2 && data[data.startIndex] == 0x1F && data[data.startIndex + 1] == 0x8B
     }
 
-    /// The unpacked bytes; nil for anything that isn't a readable gzip file.
-    static func decompress(_ data: Data) -> Data? {
+    /// The unpacked bytes; nil for anything that isn't a readable gzip file. Throws
+    /// `Inflate.TooLarge` once it unpacks past `limit` (issue #892).
+    static func decompress(_ data: Data, limit: Int) throws -> Data? {
         let bytes = [UInt8](data)
         // Magic, method 8 (deflate), flags, mtime (4), extra flags, OS.
         guard bytes.count >= 18, bytes[0] == 0x1F, bytes[1] == 0x8B, bytes[2] == 8 else { return nil }
@@ -29,6 +30,12 @@ nonisolated enum Gzip {
         guard offset < bytes.count - 8 else { return nil }
         let stream = Data(bytes[offset..<(bytes.count - 8)])
         // Apple's `zlib` algorithm is raw DEFLATE (RFC 1951), exactly what gzip wraps.
-        return try? (stream as NSData).decompressed(using: .zlib) as Data
+        do {
+            return try Inflate.data(stream, limit: limit)
+        } catch let tooLarge as Inflate.TooLarge {
+            throw tooLarge
+        } catch {
+            return nil
+        }
     }
 }

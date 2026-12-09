@@ -163,10 +163,13 @@ nonisolated public enum ActivityComparisons {
     /// `distanceMeters` (else the middle position), and the distance. nil without a route or
     /// a distance.
     public static func routeKey(_ series: ActivitySeries, distanceMeters: Double?) -> RouteKey? {
-        guard let distanceMeters, distanceMeters > 0 else { return nil }
+        // Issue #891: an absurd stored distance (from a file read before the limits) has no route.
+        guard let distanceMeters, distanceMeters > 0, distanceMeters <= Plausible.maxDistanceMeters else {
+            return nil
+        }
         let positioned = (0..<series.count).filter { series.coordinate(at: $0) != nil }
         guard let first = positioned.first, let start = series.coordinate(at: first) else { return nil }
-        let halfDecimeters = Int((distanceMeters * 10 / 2).rounded())
+        let halfDecimeters = Int(clampingRounded: distanceMeters * 10 / 2)
         let halfwaySecond = positioned.first { second in
             series.distance.indices.contains(second) && (series.distance[second] ?? Int.min) >= halfDecimeters
         } ?? positioned[positioned.count / 2]

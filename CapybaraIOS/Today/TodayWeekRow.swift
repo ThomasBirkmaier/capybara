@@ -9,6 +9,9 @@ struct TodayWeekRow: View {
     let week: [TodayOverview.WeekDay]
     let onSelect: (TodayOverview.Session) -> Void
 
+    /// Review L43: with "Differentiate Without Color" a done session shows a check, not only a fill.
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
     var body: some View {
         CapyCard(padding: CapyTheme.space12) {
             HStack(alignment: .top, spacing: 0) {
@@ -51,7 +54,8 @@ struct TodayWeekRow: View {
     }
 
     private func glyph(_ session: TodayOverview.Session) -> some View {
-        let symbol = session.isCycling ? "bicycle" : "dumbbell.fill"
+        let kind = session.isCycling ? "bicycle" : "dumbbell.fill"
+        let symbol = differentiateWithoutColor && session.state == .completed ? "checkmark" : kind
         let style = GlyphStyle(session.state)
         return Circle()
             .fill(style.fill)

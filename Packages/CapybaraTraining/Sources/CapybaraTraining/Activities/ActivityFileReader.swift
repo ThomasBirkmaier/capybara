@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// One activity read from a file, ready to import (issue #592): the summary, and for a ride its
 /// series already compressed, so the import only has to insert it. `Sendable`, so files are read
@@ -39,6 +40,8 @@ nonisolated public enum ActivityFileReader {
         case damaged
         case notAnActivity
         case noTime
+        /// Larger than `FileLimits.activityFileBytes`, packed or unpacked (issue #892).
+        case tooLarge
 
         public var errorDescription: String? {
             switch self {
@@ -46,6 +49,8 @@ nonisolated public enum ActivityFileReader {
             case .damaged: String(localized: "The file can't be read.")
             case .notAnActivity: String(localized: "The file holds a route or workout, not an activity.")
             case .noTime: String(localized: "The file has no start time.")
+            case .tooLarge:
+                String(localized: "The file is larger than \(FileLimits.activityFileBytes / 1_048_576) MB.")
             }
         }
     }
@@ -61,14 +66,22 @@ nonisolated public enum ActivityFileReader {
     }
 
     /// The activity in `data`, a file named `fileName` (its path within the archive, for the
-    /// Strava archive).
+    /// Strava archive). Values the file can't really have measured are dropped
+    /// (`ActivityPlausibility`, issue #891).
     public static func read(
-        _ data: Data, fileName: String, archive: StravaActivityIndex? = nil
+        _ data: Data, fileName: String, archive: StravaActivityIndex? = nil, now: Date = .now
     ) throws -> ParsedActivity {
         guard let format = format(ofFileNamed: fileName) else { throw ReadError.unsupportedFile }
+        guard data.count <= FileLimits.activityFileBytes else { throw ReadError.tooLarge }
         var bytes = data
         if Gzip.isGzip(bytes) {
-            guard let unpacked = Gzip.decompress(bytes) else { throw ReadError.damaged }
+            let unpacked: Data?
+            do {
+                unpacked = try Gzip.decompress(bytes, limit: FileLimits.activityFileBytes)
+            } catch {
+                throw ReadError.tooLarge
+            }
+            guard let unpacked else { throw ReadError.damaged }
             bytes = unpacked
         }
         let content: ActivityFileContent
@@ -83,7 +96,10 @@ nonisolated public enum ActivityFileReader {
         } catch {
             throw ReadError.damaged
         }
-        return try assemble(content, format: format, fileName: fileName, entry: archive?.entry(forFile: fileName))
+        return try assemble(
+            ActivityPlausibility.sanitized(content, now: now), format: format, fileName: fileName,
+            entry: archive?.entry(forFile: fileName)
+        )
     }
 
     /// The file's own summary, with what it lacks worked out from its points; the archive's
@@ -97,20 +113,17 @@ nonisolated public enum ActivityFileReader {
         let fileSport = content.fileSport ?? ActivitySport.fromName(content.sportName)
         let sport = ActivitySport.resolve(fileSport: fileSport, archiveType: entry?.type)
         let figures = ActivityFigures(points)
-        let elapsed = content.elapsedSeconds
-            ?? points.last.map { max(0, $0.time.timeIntervalSince(start)) }
-            ?? content.movingSeconds
-            ?? 0
+        let elapsed = min(
+            content.elapsedSeconds
+                ?? points.last.map { max(0, $0.time.timeIntervalSince(start)) }
+                ?? content.movingSeconds
+                ?? 0,
+            Plausible.maxActivitySeconds
+        )
 
-        var seriesData: Data?
-        var hasBalance = false
-        if sport.isCycling, !points.isEmpty {
-            let series = ActivitySeries(points: points, start: start, lapStarts: content.lapStarts)
-            if !series.isEmpty { seriesData = try? series.encoded() }
-            // Only a balance the page can show: one with pedaling power beside it.
-            hasBalance = seriesData != nil && series.hasBalance
-                && RideBalance.leftShare(power: series.power, balance: series.balance) != nil
-        }
+        let (seriesData, hasBalance) = sport.isCycling
+            ? storedSeries(points, start: start, lapStarts: content.lapStarts)
+            : (nil, false)
         return ParsedActivity(
             source: entry == nil ? .file : .stravaArchive,
             fileFormat: format,
@@ -119,9 +132,13 @@ nonisolated public enum ActivityFileReader {
             notes: (entry?.description).flatMap { $0.isEmpty ? nil : $0 } ?? content.notes,
             start: start,
             elapsedSeconds: elapsed,
-            movingSeconds: content.movingSeconds ?? figures.movingSeconds,
-            distanceMeters: content.distanceMeters ?? figures.distanceMeters,
-            ascentMeters: content.ascentMeters ?? figures.ascentMeters,
+            // The figures worked out from the points get the same limits as the file's own (#891).
+            movingSeconds: content.movingSeconds
+                ?? Plausible.value(figures.movingSeconds, in: 0...Plausible.maxActivitySeconds),
+            distanceMeters: content.distanceMeters
+                ?? Plausible.value(figures.distanceMeters, in: 0...Plausible.maxDistanceMeters),
+            ascentMeters: content.ascentMeters
+                ?? Plausible.value(figures.ascentMeters, in: 0...Plausible.maxAscentMeters),
             averagePower: content.averagePower ?? figures.averagePower,
             maxPower: content.maxPower ?? figures.maxPower,
             averageHeartRate: content.averageHeartRate ?? figures.averageHeartRate,
@@ -133,6 +150,26 @@ nonisolated public enum ActivityFileReader {
             seriesData: seriesData,
             hasBalance: hasBalance
         )
+    }
+
+    /// A ride's stored curves, and whether it has a balance the page can show: one with pedaling
+    /// power beside it.
+    private static func storedSeries(
+        _ points: [ActivityPoint], start: Date, lapStarts: [Date]
+    ) -> (data: Data?, hasBalance: Bool) {
+        guard !points.isEmpty else { return (nil, false) }
+        let series = ActivitySeries(points: points, start: start, lapStarts: lapStarts)
+        guard !series.isEmpty else { return (nil, false) }
+        do {
+            let data = try series.encoded()
+            let hasBalance = series.hasBalance
+                && RideBalance.leftShare(power: series.power, balance: series.balance) != nil
+            return (data, hasBalance)
+        } catch {
+            // Issue #894 (review F5): not silent; the activity still comes in, without curves.
+            Logger.persistence.error("A ride's series couldn't be stored: \(error.localizedDescription)")
+            return (nil, false)
+        }
     }
 }
 

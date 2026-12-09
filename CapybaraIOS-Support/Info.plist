@@ -9,18 +9,15 @@
 	</dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Capybara connects to your smart trainer, power-meter pedals and heart-rate strap to show and record power, cadence and heart rate during a ride.</string>
+	<string>Capybara connects to your smart trainer, power-meter pedals and heart-rate strap to show and record power, cadence and heart rate during a ride, and to your bike computer to load its rides.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
-		<string>fetch</string>
-	</array>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>$(PRODUCT_BUNDLE_IDENTIFIER).install-expiry</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Capybara saves a ride's summary image to your photos when you tap Save to Photos or Save Image.</string>

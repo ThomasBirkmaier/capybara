@@ -27,26 +27,39 @@ nonisolated enum TrainingBackupFiles {
 
     /// Writes `backup` as a new file and removes the old files `TrainingBackupPolicy` lets go —
     /// but only those among `ownFiles`, the ones this install wrote itself, so backups that were
-    /// in the folder before (another iPhone, an earlier install) are never deleted.
+    /// in the folder before (another iPhone, an earlier install) are never deleted. The steps are
+    /// `TrainingBackupFolderWrite`'s (issue #899); this adds the scope and the coordinated files.
     static func write(_ backup: TrainingBackup, into folder: URL, ownFiles: Set<String>) throws -> WriteResult {
         let data = try backup.fileData()
         guard folder.startAccessingSecurityScopedResource() else {
             throw ClaudeExchangeFiles.FileError.folderAccessDenied
         }
         defer { folder.stopAccessingSecurityScopedResource() }
-        let name = TrainingBackupPolicy.fileName(for: backup.createdAt)
-        let target = folder.appending(path: name)
-        try ClaudeExchangeFiles.coordinatedWrite(data, to: target)
-        try verifyWritten(target, name: name, expected: data.count)
-        let names = try fileNames(in: folder)
-        var deleted: [String] = []
-        for old in TrainingBackupPolicy.filesToDelete(names, now: backup.createdAt)
-        where old != name && ownFiles.contains(old) {
-            // Best effort: a file that can't go now goes with a later backup.
-            if (try? coordinatedDelete(folder.appending(path: old))) != nil { deleted.append(old) }
+        let written: TrainingBackupFolderWrite.Written
+        do {
+            written = try TrainingBackupFolderWrite.write(
+                data, createdAt: backup.createdAt, into: folder, ownFiles: ownFiles, operations: folderOperations
+            )
+        } catch let error as TrainingBackupFolderWrite.NotVerified {
+            throw ClaudeExchangeFiles.FileError.writeNotVerified(
+                file: error.file, expected: error.expected, found: error.found
+            )
         }
-        return WriteResult(name: name, deleted: deleted, entries: entries(try fileNames(in: folder)))
+        return WriteResult(name: written.name, deleted: written.deleted, entries: entries(written.names))
     }
+
+    /// The folder's files for `TrainingBackupFolderWrite`: coordinated writes and deletes, names
+    /// with iCloud placeholders under their real name, and a size iCloud reports for a file it
+    /// hasn't downloaded.
+    private static let folderOperations = TrainingBackupFolderWrite.Operations(
+        write: { try ClaudeExchangeFiles.coordinatedWrite($0, to: $1) },
+        size: { url in
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileSizeKey])
+            return values?.fileSize ?? values?.totalFileSize
+        },
+        names: { try TrainingBackupFiles.fileNames(in: $0) },
+        delete: { try TrainingBackupFiles.coordinatedDelete($0) }
+    )
 
     /// The backups in `folder`, newest first. A backup iCloud hasn't downloaded yet is listed as
     /// well (its download is requested), so it can be chosen for a restore.
@@ -65,7 +78,9 @@ nonisolated enum TrainingBackupFiles {
             return try TrainingBackup.decode(Data(contentsOf: try safetyDirectory().appending(path: entry.name)))
         }
         guard let folder else { throw ClaudeExchangeFiles.FileError.folderAccessDenied }
-        let data = try ClaudeExchangeFiles.readPlan(folder.appending(path: entry.name), scope: folder)
+        let data = try ClaudeExchangeFiles.readPlan(
+            folder.appending(path: entry.name), scope: folder, limit: FileLimits.backupBytes
+        )
         return try TrainingBackup.decode(data)
     }
 
@@ -117,7 +132,8 @@ nonisolated enum TrainingBackupFiles {
             let url = directory.appending(path: TrainingBackupActivityFiles.fileName(for: id))
             var coordinationError: NSError?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
-                if let data = try? Data(contentsOf: readURL) { series[id] = data }
+                // Issue #892: a series is a few megabytes at most; a larger file isn't one.
+                if let data = try? FileLimits.read(readURL, limit: FileLimits.activityFileBytes) { series[id] = data }
             }
         }
         return series
@@ -277,13 +293,16 @@ nonisolated enum TrainingBackupFiles {
             .sorted { $0.date > $1.date }
     }
 
-    /// Issue #637 (N8): checks the size of the file just written. A file that doesn't match is
+    /// Issue #637 (N8): checks the size of the file just written; one that doesn't match is
     /// removed again, so it never counts as written (the series sync skips files that exist).
     private static func verifyWritten(_ target: URL, name: String, expected: Int) throws {
-        let size = (try? target.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        guard size != expected else { return }
-        try? coordinatedDelete(target)
-        throw ClaudeExchangeFiles.FileError.writeNotVerified(file: name, expected: expected, found: size)
+        do {
+            try TrainingBackupFolderWrite.verify(target, name: name, expected: expected, operations: folderOperations)
+        } catch let error as TrainingBackupFolderWrite.NotVerified {
+            throw ClaudeExchangeFiles.FileError.writeNotVerified(
+                file: error.file, expected: error.expected, found: error.found
+            )
+        }
     }
 
     private static func coordinatedDelete(_ url: URL) throws {

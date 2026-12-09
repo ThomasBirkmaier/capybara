@@ -24,7 +24,7 @@ enum BlockReportExportContent {
         )
         let title = block.name.isEmpty ? String(localized: "Block") : block.name
         let adherence = PlanAdherence.summary(days: block.allDays)
-        let dayBreakdowns = Dictionary(uniqueKeysWithValues: adherence.days.map { ($0.dayID, $0) })
+        let dayBreakdowns = Dictionary(adherence.days.map { ($0.dayID, $0) }, uniquingKeysWith: { first, _ in first })
         var sheets = WeekSheetAssembler.sheets(for: block, title: title) { day, number in
             daySection(for: day, number: number, snapshots: snapshots, inputs: inputs, breakdown: dayBreakdowns[day.id])
         }

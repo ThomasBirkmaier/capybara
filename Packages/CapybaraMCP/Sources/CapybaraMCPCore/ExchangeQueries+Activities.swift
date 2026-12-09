@@ -3,7 +3,7 @@ import Foundation
 
 extension ExchangeData {
     /// One imported activity (issue #592): its row of the `activities` table and its description.
-    public struct Activity {
+    nonisolated public struct Activity {
         public var id: UUID
         public var start: Date
         public var sport: String

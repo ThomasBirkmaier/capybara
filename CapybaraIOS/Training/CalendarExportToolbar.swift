@@ -27,20 +27,18 @@ struct CalendarExportToolbar: ViewModifier {
         self.request = request
     }
 
-    /// Whether the flow can run for `day`: a completed day whose event window resolves. The
-    /// travel-time buffers only shift the window, so they are left out here; the share menu asks
-    /// this before offering the entry.
+    /// Whether the flow can run for `day`: a completed day whose event window resolves. A
+    /// finished day's entry covers exactly its real time (issue #913); the share menu asks this
+    /// before offering the entry.
     static func isAvailable(for day: TrainingDay?) -> Bool {
         guard let day, day.status == .completed else { return false }
         return CalendarEventWindow.times(
             startedAt: day.startedAt, latestCompletedAt: day.latestCompletedAt,
-            durationSeconds: day.durationSeconds, preBuffer: 0, postBuffer: 0
+            durationSeconds: day.durationSeconds
         ) != nil
     }
 
     var prefs = WeightUnitPreference()
-    @AppStorage(TrainingSettingsScreen.travelTimeStorageKey)
-    private var travelTimeMinutes = TrainingSettingsScreen.defaultTravelTimeMinutes
     @Environment(\.modelContext) private var modelContext
     /// `UserDefaults` key for the last calendar the athlete exported to — mirrors
     /// `TrainingSettingsScreen`'s own `static let ...StorageKey` convention so the string exists
@@ -71,20 +69,6 @@ struct CalendarExportToolbar: ViewModifier {
     /// confirmation alert can name it; set only on a successful `save`.
     @State private var savedCalendarTitle = ""
 
-    /// The event's start/end, resolved once per render from the day's own fields plus the two
-    /// travel-time settings above. `nil` for anything but a completed day, or a completed day
-    /// with no resolvable start at all — the toolbar item disappears in either case.
-    private var times: CalendarEventWindow.Times? {
-        guard let day, day.status == .completed else { return nil }
-        return CalendarEventWindow.times(
-            startedAt: day.startedAt,
-            latestCompletedAt: day.latestCompletedAt,
-            durationSeconds: day.durationSeconds,
-            preBuffer: travelTimeMinutes * 60,
-            postBuffer: travelTimeMinutes * 60
-        )
-    }
-
     private var writableCalendarsBySource: [CalendarPickerSheet.SourceGroup] {
         let writable = eventStore.calendars(for: .event).filter(\.allowsContentModifications)
         // EKCalendar.source is `null_unspecified` in the SDK header, so Swift imports it as
@@ -103,7 +87,7 @@ struct CalendarExportToolbar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if request == nil, times != nil {
+                if request == nil, Self.isAvailable(for: day) {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             requestAccessThenPresentPicker()
@@ -115,7 +99,7 @@ struct CalendarExportToolbar: ViewModifier {
                 }
             }
             .onChange(of: request) {
-                if times != nil {
+                if Self.isAvailable(for: day) {
                     requestAccessThenPresentPicker()
                 } else {
                     showSaveFailedAlert = true
@@ -168,14 +152,12 @@ struct CalendarExportToolbar: ViewModifier {
     }
 
     private func createEvent(in calendar: EKCalendar) {
-        guard let day, times != nil else { return }
+        guard let day, Self.isAvailable(for: day) else { return }
         let linked = day.calendarEventIdentifier.flatMap { eventStore.event(withIdentifier: $0) }
         let event = linked ?? EKEvent(eventStore: eventStore)
         event.calendar = calendar
         let session = CalendarSessionSync.session(for: day, unit: prefs.unit)
-        let noTimes = CalendarSessionSync.Times(
-            strengthStartMinute: nil, rideStartMinute: nil, travelMinutes: Int(travelTimeMinutes)
-        )
+        let noTimes = CalendarSessionSync.Times(strengthStartMinute: nil, rideStartMinute: nil)
         event.apply(CalendarSessionSync.newEvent(for: session, times: noTimes))
         do {
             try eventStore.save(event, span: .thisEvent, commit: true)

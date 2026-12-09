@@ -7,7 +7,7 @@ enum ActivityFormat {
     static func caption(_ activity: ExternalActivity) -> String {
         var parts = [activity.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))]
         let seconds = activity.movingSeconds ?? activity.elapsedSeconds
-        if seconds > 0 { parts.append(RideFormat.minutes(Int(seconds.rounded()))) }
+        if seconds > 0 { parts.append(RideFormat.minutes(Int(clampingRounded: seconds))) }
         if let meters = activity.distanceMeters, meters > 0 { parts.append(kilometers(meters)) }
         return parts.joined(separator: " · ")
     }

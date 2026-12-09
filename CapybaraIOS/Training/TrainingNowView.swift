@@ -311,6 +311,9 @@ struct TrainingNowView: View {
                     .foregroundStyle(.secondary)
                     .capySingleLine(wrapsTo: 2)
             }
+            if restController.notificationsUndecided {
+                notificationsRequest
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -334,6 +337,21 @@ struct TrainingNowView: View {
         .accessibilityAction(named: Text("15 seconds more")) {
             restController.adjust(by: RestTimer.adjustmentStep)
         }
+    }
+
+    /// Review L36: before iOS asks, one line says what the notifications are for.
+    private var notificationsRequest: some View {
+        Button {
+            restController.allowNotifications()
+        } label: {
+            Label("Allow notifications to hear the end of a rest with the screen locked", systemImage: "bell")
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.accent)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// "End rest" sits top right, away from where "Save set" was, so the grace a tap on the whole

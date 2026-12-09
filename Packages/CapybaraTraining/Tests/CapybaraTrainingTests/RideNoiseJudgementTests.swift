@@ -139,14 +139,14 @@ struct RideNoiseJudgementTests {
     // MARK: - Focus: the bike's now
 
     /// Six rides before day 60 with a light (120 W) and a hard (190 W) ten-minute steady segment on
-    /// the heart-rate line 60 + 0.5 × W, every second one 4 beats above it and the others as far
-    /// below: the line reads 206 W at an LTHR of 163, ±9 W.
+    /// the heart-rate line 62 + 0.5 × W, every second one 4 beats above it and the others as far
+    /// below: the line reads 206 W at an LTHR of 165, ±9 W.
     private func steadyRides() -> [ThresholdEstimate.Ride] {
         (0..<6).map { index in
             let offset = index.isMultiple(of: 2) ? 4.0 : -4.0
             return ThresholdEstimate.Ride(date: date(10 + index * 7), segments: [
-                SteadySegment(start: 0, seconds: 600, watts: 120, heartRate: 60 + 0.5 * 120 + offset),
-                SteadySegment(start: 900, seconds: 600, watts: 190, heartRate: 60 + 0.5 * 190 + offset)
+                SteadySegment(start: 0, seconds: 600, watts: 120, heartRate: 62 + 0.5 * 120 + offset),
+                SteadySegment(start: 900, seconds: 600, watts: 190, heartRate: 62 + 0.5 * 190 + offset)
             ])
         }
     }
@@ -167,7 +167,7 @@ struct RideNoiseJudgementTests {
         }
 
         let current = try #require(
-            ThresholdEstimate.current(rides: rides, floorWatts: 162, thresholdHeartRate: 163, at: now)
+            ThresholdEstimate.current(rides: rides, floorWatts: 162, thresholdHeartRate: 165, at: now)
         )
         #expect(current.watts == 206 && current.low == 197 && current.high == 215)
         let estimate = try #require(FocusStanding.RideEstimate(current, lastRide: rides.last?.date))
@@ -198,7 +198,7 @@ struct RideNoiseJudgementTests {
         let rides = steadyRides()
         let later = date(45 + 70)
         let current = try #require(
-            ThresholdEstimate.current(rides: rides, floorWatts: 180, thresholdHeartRate: 163, at: later)
+            ThresholdEstimate.current(rides: rides, floorWatts: 180, thresholdHeartRate: 165, at: later)
         )
         let carriedFrom = try #require(current.carriedFrom)
         let estimate = try #require(FocusStanding.RideEstimate(current, lastRide: rides.last?.date))

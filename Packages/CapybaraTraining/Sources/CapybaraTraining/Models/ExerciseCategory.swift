@@ -27,11 +27,4 @@ public final class ExerciseCategory {
 
     public init() {}
 
-    public var sortedChildren: [ExerciseCategory] {
-        children.sorted { $0.sortOrder < $1.sortOrder }
-    }
-
-    public var sortedExercises: [Exercise] {
-        exercises.sorted { $0.sortOrder < $1.sortOrder }
-    }
 }

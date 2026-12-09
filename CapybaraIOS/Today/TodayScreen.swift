@@ -275,11 +275,11 @@ struct TodayScreen: View {
         VStack(spacing: CapyTheme.cardGap) {
             if !todays.isEmpty {
                 ForEach(Array(todays.enumerated()), id: \.element.id) { index, session in
+                    let sessionLines = lines(for: session)
                     TodaySessionCard(
-                        day: session, lines: lines(for: session), actionTitle: "Go", isPrimary: index == 0
-                    ) {
-                        start(session)
-                    }
+                        day: session, lines: sessionLines, actionTitle: "Go", isPrimary: index == 0,
+                        onStart: { start(session) }, onEnterOneRepMax: oneRepMaxHint(session, lines: sessionLines)
+                    )
                 }
             } else {
                 let done = overview.completedToday.compactMap { trainingDay($0) }
@@ -287,12 +287,12 @@ struct TodayScreen: View {
                     doneTodayCard(done)
                 }
                 if let next = trainingDay(overview.next) {
+                    let nextLines = lines(for: next)
                     TodaySessionCard(
-                        day: next, lines: lines(for: next), actionTitle: "Train now anyway",
-                        isPrimary: false, eyebrow: nextEyebrow(next)
-                    ) {
-                        start(next)
-                    }
+                        day: next, lines: nextLines, actionTitle: "Train now anyway",
+                        isPrimary: false, eyebrow: nextEyebrow(next), onStart: { start(next) },
+                        onEnterOneRepMax: oneRepMaxHint(next, lines: nextLines)
+                    )
                 } else if done.isEmpty, overview.missed.isEmpty {
                     quietCard(
                         title: "Nothing left to train",
@@ -301,6 +301,14 @@ struct TodayScreen: View {
                 }
             }
         }
+    }
+
+    /// Review L31: the way to the 1-rep maxes while none is known and a weight is missing.
+    private func oneRepMaxHint(
+        _ day: TrainingDay, lines: [TodaySessionPreview.ExerciseLine]
+    ) -> (() -> Void)? {
+        guard TodaySessionPreview.asksForOneRepMax(day: day, lines: lines, snapshots: snapshots) else { return nil }
+        return { router.openOneRepMaxes() }
     }
 
     /// "Next · Thursday, 26 November" above a session that isn't today.

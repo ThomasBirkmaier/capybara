@@ -187,7 +187,8 @@ struct RideSessionView: View {
         }
         .onAppear {
             activeSince = Date()
-            UIApplication.shared.isIdleTimerDisabled = true
+            // Issue #897: the screen stays on only while the ride runs.
+            keepScreenAwake()
             sensors.hold(dayID: day.id, clock: state, segments: plannedSegments)
         }
         .onDisappear {
@@ -198,15 +199,25 @@ struct RideSessionView: View {
             // The start resolves a library ride's segments onto the day; the trainer steers by them.
             sensors.updatePlan(day.effectiveRideSegments)
             sensors.updateClock(state)
+            keepScreenAwake()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 activeSince = Date()
                 catchUp()
+            } else if phase == .background {
+                // Issue #897: a ride that doesn't run lets its devices go after a while.
+                sensors.didEnterBackground()
             } else {
                 sensors.saveRecording()
             }
         }
+    }
+
+    /// Issue #897: the screen's automatic lock is off only while the ride's stopwatch runs.
+    private func keepScreenAwake() {
+        UIApplication.shared.isIdleTimerDisabled =
+            RideDeviceRest.keepsScreenAwake(isRunning: state?.isRunning == true)
     }
 
     private var endMenu: some View {
@@ -248,7 +259,7 @@ struct RideSessionView: View {
                     Text(RideFormat.clock(Int(position.remaining.rounded(.up))))
                         .font(.system(size: heroSize, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(isLastSeconds ? CapyTheme.accentAlt : .primary)
-                        .contentTransition(.numericText(countsDown: true))
+                        .capyNumericText(countsDown: true)
                         .animation(reduceMotion ? nil : CapyTheme.Motion.tap, value: position.remaining)
                     Spacer(minLength: CapyTheme.space8)
                     // Before the start the trainer isn't steered, so there's nothing to switch yet.

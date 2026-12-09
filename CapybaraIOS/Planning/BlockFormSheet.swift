@@ -50,7 +50,7 @@ struct BlockFormSheet: View {
     /// always when creating, and in edit mode only while the block has nothing beyond its root
     /// cycle — see `BlockPlanner.canRescheduleRootCycle`.
     private var canEditSchedule: Bool {
-        block.map(BlockPlanner.canRescheduleRootCycle) ?? true
+        block.map { BlockPlanner.canRescheduleRootCycle($0) } ?? true
     }
 
     /// Repeating a block whose weeks were each planned on their own copies them all as they

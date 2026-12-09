@@ -113,6 +113,21 @@ so server and app never judge differently.
   `validate_plan` lists them in `factorChanges` (`systemicLoad` and `muscleShares`, each `from`/`to`)
   and sums up a block plan per week (`summary.muscleWeeks`: `week`, planned `systemicLoad`, planned
   `hardSets` per muscle, counted like `weekly_series`, with the plan's new exercises and adjustments).
+- **1.41.0** (#891): `validate_plan` rejects values no person reaches, as the app does: a weight or
+  start 1RM above 1,000 kg, a timed set above 3,600 seconds, a ride segment above 6 hours, a ride
+  above 24 hours, a power, cadence or heart-rate value above 3,000 W, 250 rpm or 250 bpm
+  (`valueTooLarge`, `invalidRide`), and plan days before 1990 or more than two years ahead (also a revision's moved
+  or new day), history days before 1990 (`dateOutOfRange`); a new ride template above 24 hours or 250 rpm.
+- **1.42.0** (code review L46): in `weekly_series`' muscle table a done extra set without a logged
+  RPE counts with the slot's last planned set, the row the app repeats for added sets (before: the first).
+  `validate_plan` also refuses more than 500 `newExercises`, 200 `rideTemplates`, 1,000
+  `exerciseAdjustments` or a ride or template with more than 300 segments (`tooManyEntries`).
+- **1.43.0** (#919): a set row without a check-off, weight or held time (the app lays one out per
+  planned set when a session is opened) no longer marks a day `logged` in `week_details` or a block
+  as begun. `week_details`' `sheetCode` ends in a check over the week and its strength days
+  (`…-W2-A7`); `validate_plan` refuses a log whose check no longer fits, a log date more than 28 days
+  from the planned day (`logDateFarFromPlan`), and a revision's new day that its week already holds
+  (`revisionNewDayExists`).
 
 ## Setup
 

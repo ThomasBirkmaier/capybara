@@ -39,7 +39,7 @@ struct MutationGapTests {
             base64Encoded: "H4sIDAAAAAAA/wYAQUICAAECcmlkZS5maXQAS04sqExKLEpUKMpMSS1WSMxLUcjJTCspBgD205xIGAAAAA=="
         ))
         #expect(Gzip.isGzip(packed))
-        #expect(Gzip.decompress(packed) == Data("capybara rides and lifts".utf8))
+        #expect(try Gzip.decompress(packed, limit: 1_000) == Data("capybara rides and lifts".utf8))
     }
 
     @Test("A ridden day's figures leave out values that are zero")

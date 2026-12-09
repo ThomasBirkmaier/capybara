@@ -82,4 +82,14 @@ public struct RideRecordingFlow {
         ride.lastSeenRunning = now
         slots.rideRaw = ride.encoded()
     }
+
+    /// The heartbeat beside a save of `dayID`'s recording, while `clock` (the hub's copy of the
+    /// stopwatch) runs for that ride. It goes on also when the recording holds no value yet
+    /// (Fable review B4): a ride by the clock alone has no device keeping the app awake once the
+    /// screen locks, so the save on the way into the background is its last sign of life, and
+    /// a kill after it would otherwise heal the ride back to the screen's last beat.
+    public func markSeenRunning(dayID: UUID, clock: ActiveWorkoutState?, now: Date) {
+        guard let clock, clock.dayId == dayID, clock.isRunning else { return }
+        markSeenRunning(dayID: dayID, now: now)
+    }
 }

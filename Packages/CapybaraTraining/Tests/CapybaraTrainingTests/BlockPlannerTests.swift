@@ -373,8 +373,8 @@ struct BlockPlannerTests {
         #expect(!BlockPlanner.canMaterialize(generated))
     }
 
-    @Test("unmaterialize removes generated cycles and re-packs sortOrder")
-    func sr_fc5bbb90_ak_v92z_unmaterializeRemovesGenerated() throws {
+    @Test("After a week added by hand nothing waits to be created; week 1's count isn't rolled out behind it")
+    func sr_fc5bbb90_ak_v92z_handAddedWeekEndsThePattern() throws {
         let (container, profile) = try makeStore()
         let context = container.mainContext
         let block = try makePlannedBlock(
@@ -382,21 +382,15 @@ struct BlockPlannerTests {
             in: context, profile: profile
         )
         let template = try #require(block.sortedCycles.first)
-        #expect(!BlockPlanner.canUnmaterialize(template, in: block))
-
-        // Append a user-authored cycle AFTER the template, then materialize the template.
+        #expect(BlockPlanner.pendingIterationCount(in: block) == 2)
+        // A week added by hand after week 1 is one week, and the last week planned by hand.
         let trailing = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
-        BlockPlanner.materialize(template, in: block, context: context, calendar: calendar)
-        #expect(block.cycles.count == 4) // template + 2 generated + trailing
-        #expect(BlockPlanner.canUnmaterialize(template, in: block))
-
-        BlockPlanner.unmaterialize(template, in: block, context: context)
-        // Only the two generated cycles are gone; the trailing one survives.
-        #expect(block.cycles.count == 2)
-        #expect(block.cycles.allSatisfy { $0.generatedFromCycleId == nil })
+        #expect(trailing.iterations == 1)
+        #expect(BlockPlanner.pendingIterationCount(in: block) == 0)
+        let created = BlockPlanner.expandPendingIterations(in: block, context: context, calendar: calendar)
+        #expect(created == 0)
         #expect(block.sortedCycles.map(\.id) == [template.id, trailing.id])
         #expect(block.sortedCycles.map(\.sortOrder) == [0, 1])
-        #expect(!BlockPlanner.canUnmaterialize(template, in: block))
     }
 
     @Test("re-materialize keeps sortOrder contiguous so a later addCycle lands last")
@@ -740,6 +734,57 @@ struct BlockPlannerTests {
         BlockPlanner.deleteCycle(w2, from: block, context: context)
         #expect(block.sortedCycles.map(\.id) == [root.id, w3.id])
         #expect(block.sortedCycles.map(\.sortOrder) == [0, 1])
+    }
+
+    @Test("deleteCycle hands back its days' calendar entries, none when it refuses")
+    func sr_db136c7f_ak_zfvg_deleteCycleReturnsCalendarEntries() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(
+                name: "Hypertrophy", startDate: monday, weekdays: [2, 4], iterations: 1
+            ),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let root = try #require(block.sortedCycles.first)
+        let week2 = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
+        for (index, day) in block.allDays.enumerated() {
+            day.calendarEventIdentifier = "event-\(index)"
+        }
+        let expected = week2.sortedDays.compactMap(\.calendarEventIdentifier)
+        #expect(expected.count == 2)
+
+        let removed = BlockPlanner.deleteCycle(week2, from: block, context: context)
+        #expect(removed == expected)
+        #expect(block.cycles.count == 1)
+
+        let refused = BlockPlanner.deleteCycle(root, from: block, context: context)
+        #expect(refused.isEmpty)
+        #expect(root.sortedDays.allSatisfy { $0.calendarEventIdentifier != nil })
+    }
+
+    @Test("deleteBlock deletes the block and hands back all its days' calendar entries")
+    func sr_db136c7f_ak_txh4_deleteBlockReturnsCalendarEntries() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(
+                name: "Hypertrophy", startDate: monday, weekdays: [2, 4], iterations: 1
+            ),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        _ = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
+        let days = block.allDays
+        for (index, day) in days.enumerated() where index != 1 {
+            day.calendarEventIdentifier = "event-\(index)"
+        }
+        let expected = days.compactMap(\.calendarEventIdentifier)
+        #expect(expected.count == days.count - 1)
+
+        let removed = BlockPlanner.deleteBlock(block, context: context)
+        #expect(removed == expected)
+        #expect(try context.fetch(FetchDescriptor<TrainingBlock>()).isEmpty)
+        #expect(try context.fetch(FetchDescriptor<TrainingDay>()).isEmpty)
     }
 
     @Test("addCycle after deleting an iteration progresses from the latest remaining cycle")

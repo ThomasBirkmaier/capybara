@@ -3,7 +3,7 @@ import SwiftUI
 /// The capybara line of the app icon (issue #641), in the icon's 1024-pt grid. Measured from
 /// `AppIcon.png`: the points sit on the centre of the icon's neon line, so the drawn mark covers
 /// the icon exactly when laid over it. `viewBox` is the square of the grid the mark is shown in.
-enum CapybaraMarkGeometry {
+nonisolated enum CapybaraMarkGeometry {
     /// The square of the 1024 grid the mark fills, centred on the figure.
     static let viewBox = CGRect(x: 150, y: 175, width: 730, height: 730)
     /// The icon's line width in the grid.

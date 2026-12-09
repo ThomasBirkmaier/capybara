@@ -3,7 +3,8 @@
 Capybara is an app I build for my own training. This repository is a published snapshot of it,
 updated now and then. It takes no feature requests and no pull requests: if it fits what you need,
 use it; if not, fork it and make it yours (MIT license; the name, logo and app icon are
-not part of it, so a fork brings its own, see the README).
+not part of it, so a fork brings its own, see the README). A bug you found or a question the
+docs don't answer is welcome as an issue; please keep anything personal out of it.
 
 ## Requirements
 

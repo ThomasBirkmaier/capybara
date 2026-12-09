@@ -44,6 +44,8 @@ struct AllRidesScreen: View {
             .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
+        // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("All rides")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -105,9 +107,9 @@ struct RideListRow: View {
     private var caption: String {
         var parts = [RideHistory.riddenAt(ride).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))]
         if let seconds = ride.rideResult?.durationSeconds ?? ride.durationSeconds {
-            parts.append(RideFormat.minutes(Int(seconds.rounded())))
+            parts.append(RideFormat.minutes(Int(clampingRounded: seconds)))
         }
-        if let power = ride.rideResult?.avgPower { parts.append("\(Int(power.rounded())) W") }
+        if let power = ride.rideResult?.avgPower { parts.append("\(Int(clampingRounded: power)) W") }
         return parts.joined(separator: " · ")
     }
 }

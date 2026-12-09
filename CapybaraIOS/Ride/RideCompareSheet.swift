@@ -326,6 +326,29 @@ struct RideCompareChart: View {
         max(axis.map(\.end).max() ?? 0, Double(max(newer.count, older.count) * 10), 1)
     }
 
+    /// Review re-check (L39): both rides for VoiceOver's chart details and Audio Graph.
+    private var audioDescriptor: LineChartAudioDescriptor {
+        func points(_ values: [Int?]) -> [(x: Double, y: Double)] {
+            guard byDistance else { return LineChartAudioDescriptor.points(values, step: 10) }
+            return values.enumerated().compactMap { index, value in
+                value.map { (x: Double(index) / 10, y: Double($0)) }
+            }
+        }
+        let (title, unit): (String, String) = switch metric {
+        case .power: (String(localized: "Power"), "W")
+        case .heartRate: (String(localized: "Heart rate"), "bpm")
+        case .cadence: (String(localized: "Cadence"), "rpm")
+        }
+        return LineChartAudioDescriptor(
+            title: title, yTitle: unit,
+            series: [
+                .init(name: newerLabel.isEmpty ? String(localized: "Newer ride") : newerLabel, points: points(newer)),
+                .init(name: olderLabel.isEmpty ? String(localized: "Older ride") : olderLabel, points: points(older))
+            ],
+            byDistance: byDistance
+        )
+    }
+
     private func corridor(_ index: Int) -> TargetCorridor.Range? {
         guard planned.indices.contains(index) else { return nil }
         switch metric {
@@ -346,7 +369,8 @@ struct RideCompareChart: View {
     var body: some View {
         Canvas { context, size in
             let bounds = self.scale
-            func x(_ seconds: Double) -> CGFloat { CGFloat(seconds / total) * size.width }
+            let span = total
+            func x(_ seconds: Double) -> CGFloat { CGFloat(seconds / span) * size.width }
             func y(_ value: Double) -> CGFloat {
                 size.height * (1 - CGFloat((value - bounds.low) / (bounds.high - bounds.low)))
             }
@@ -378,7 +402,7 @@ struct RideCompareChart: View {
             }
         }
         .canvasReadout { fraction in readout(at: fraction) }
-        .accessibilityHidden(true)
+        .accessibilityChartDescriptor(audioDescriptor)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.2)) { progress = 1 }

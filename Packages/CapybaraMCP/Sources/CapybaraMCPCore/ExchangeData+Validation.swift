@@ -42,7 +42,7 @@ extension ExchangeData {
 
     /// Issue #720: every training block with whether a plan may replace it, by the rule of
     /// `TrainingBlock.planReplaceability`: open, and no day done, skipped or started, no ride
-    /// result, no exercise done or skipped, no logged set.
+    /// result, no exercise done or skipped, no logged set holding a recorded value (issue #919).
     public var existingBlocks: [InterchangePlanLibrary.ExistingBlock] {
         trainingBlocks.map { block in
             let days = block.cycles.flatMap(\.days)
@@ -50,7 +50,9 @@ extension ExchangeData {
             let begun = days.contains { day in
                 day.status != .planned || day.startedAt != nil || day.cycling?.result != nil
                     || day.cycling?.resultKept == true
-                    || (day.exercises ?? []).contains { $0.status != .planned || !($0.log ?? []).isEmpty }
+                    || (day.exercises ?? []).contains { slot in
+                        slot.status != .planned || loggedSets(slot).contains { Self.holdsRecordedValue($0) }
+                    }
             }
             let replaceability: InterchangePlanLibrary.Replaceability =
                 block.status == .closed ? .closed : begun ? .started : .replaceable
@@ -145,7 +147,8 @@ extension ExchangeData {
     }
 
     /// The app's `LoggedSet.holdsRecordedValue`: logged at a time, or carrying a weight or duration.
-    private static func holdsRecordedValue(_ set: Row) -> Bool {
+    /// A row the app laid out when the session was opened holds none (issue #919).
+    static func holdsRecordedValue(_ set: Row) -> Bool {
         if let time = set.cell("t"), time != .null { return true }
         let weight = set.double("weightKg") ?? 0
         let duration = set.double("durationSeconds") ?? 0

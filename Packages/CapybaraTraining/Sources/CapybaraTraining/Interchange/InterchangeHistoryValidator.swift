@@ -62,6 +62,10 @@ nonisolated public enum InterchangeHistoryValidator {
     public static func validate(
         _ history: InterchangeHistoryPlan, library: InterchangePlanLibrary, now: Date, calendar: Calendar = .current
     ) -> InterchangeHistoryValidation {
+        let days = history.blocks.flatMap(\.weeks).flatMap(\.days).map { ($0.exercises ?? []).map(\.sets.count) }
+        if let issue = InterchangePlanLimits.oversized(days, newExercises: history.newExercises?.count ?? 0) {
+            return .invalid(errors: [issue], warnings: [])
+        }
         var run = HistoryRun(history: history, library: library, calendar: calendar, now: now)
         run.checkHeader()
         // The block plan's rules for `newExercises`, so both kinds create exercises the same way.
@@ -193,6 +197,9 @@ extension InterchangeHistoryValidator {
             previous = (start, label)
             if start >= today {
                 error(.historyDayNotPast, dayPath, "A history day must lie before today.")
+            } else if day.date < Plausible.earliestDate {
+                // Issue #891: "0224" for "2024" would stretch every curve over centuries.
+                error(.dateOutOfRange, dayPath, "A history day must lie in 1990 or later.")
             }
             checkDay(day, path: dayPath)
         }

@@ -17,7 +17,6 @@ import CapybaraTraining
 @Observable @MainActor final class TrainingBackupController {
     static let bookmarkKey = "trainingBackup.folderBookmark"
     static let lastBackupKey = "trainingBackup.lastBackupAt"
-    nonisolated static let pendingKey = "trainingBackup.pendingChanges"
     /// Issue #593: the ids of imported activities whose series changed after their file was
     /// written (a second import added the left/right balance), until it is written again.
     nonisolated static let seriesRewriteKey = "trainingBackup.seriesToRewrite"
@@ -71,9 +70,9 @@ import CapybaraTraining
     @ObservationIgnored private var rerunAfterWrite = false
     @ObservationIgnored private var writeToken = 0
     @ObservationIgnored private var writeTimeout: Task<Void, Never>?
-    /// Builds in a row that a save interrupted (performance review H5).
-    @ObservationIgnored private var interruptedRetries = 0
-    static let interruptedRetryLimit = 3
+    /// Builds in a row that a save interrupted (performance review H5) or that read data that
+    /// didn't fit together (issue #895).
+    @ObservationIgnored private var buildRetries = TrainingBackupBuildRetries()
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// Issue #592: the imported activities' series files are being written.
     @ObservationIgnored private var seriesSyncInFlight = false
@@ -82,8 +81,7 @@ import CapybaraTraining
     @ObservationIgnored private var queuedSeriesSync: (ids: Set<UUID>, folder: URL)?
     /// Issue #637: `recoverMissingSeries` is reading files.
     @ObservationIgnored private var seriesRecoveryInFlight = false
-    /// `nonisolated(unsafe)` only so `deinit` can unregister it; written once, in `init`.
-    @ObservationIgnored nonisolated(unsafe) private var saveObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var saveObserver: MainQueueObserver?
 
     /// `nil` means the app's shared container; resolved in the body because a default argument is
     /// evaluated outside the main actor.
@@ -99,22 +97,29 @@ import CapybaraTraining
         isHeldForExistingBackups = defaults.bool(forKey: Self.heldKey)
         guard isEnabled else { return }
         _ = resolveFolder()
-        saveObserver = NotificationCenter.default.addObserver(
-            forName: ModelContext.didSave, object: nil, queue: .main
-        ) { _ in
+        saveObserver = MainQueueObserver(ModelContext.didSave) {
             // Survives a relaunch: a change made just before the app was killed is still backed up.
-            UserDefaults.standard.set(true, forKey: TrainingBackupController.pendingKey)
+            BackupPendingChanges().markChanged()
         }
         recoverMissingSeries()
-    }
-
-    deinit {
-        if let saveObserver { NotificationCenter.default.removeObserver(saveObserver) }
     }
 
     var hasFolder: Bool {
         if case .configured = folderState { return true }
         return false
+    }
+
+    /// Issue #894 (review D3): a folder is set up (reachable or not) but changes have waited
+    /// longer than `BackupPendingChanges.overdueAfter` for a backup. Read from `UserDefaults`, so
+    /// it holds across launches; the app checks it when it comes to the front (after trying a
+    /// backup, `appDidBecomeActive`) and after a write.
+    var isOverdue: Bool {
+        // While a write runs its outcome decides (code review N-A).
+        guard isEnabled, !writeInFlight else { return false }
+        return BackupPendingChanges().isOverdue(
+            hasFolder: UserDefaults.standard.data(forKey: Self.bookmarkKey) != nil,
+            isHeld: isHeldForExistingBackups
+        )
     }
 
     /// A backup is being built or written. Work that saves to the store and can wait holds back
@@ -129,7 +134,7 @@ import CapybaraTraining
     }
 
     private var hasPendingChanges: Bool {
-        UserDefaults.standard.bool(forKey: Self.pendingKey)
+        BackupPendingChanges().hasPending
     }
 
     // MARK: - Folder
@@ -190,31 +195,20 @@ import CapybaraTraining
     }
 
     private func resolveFolder() -> URL? {
-        guard let bookmark = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
+        switch FolderBookmark.resolve(key: Self.bookmarkKey) {
+        case .notConfigured:
             folderState = .notConfigured
             folderURL = nil
             return nil
-        }
-        var isStale = false
-        guard let url = try? URL(
-            resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale
-        ) else {
+        case .unavailable:
             folderState = .unavailable
             folderURL = nil
             return nil
+        case .folder(let url):
+            folderState = .configured(name: url.lastPathComponent)
+            folderURL = url
+            return url
         }
-        if isStale {
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            if let fresh = try? url.bookmarkData(
-                options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil
-            ) {
-                UserDefaults.standard.set(fresh, forKey: Self.bookmarkKey)
-            }
-        }
-        folderState = .configured(name: url.lastPathComponent)
-        folderURL = url
-        return url
     }
 
     private func setHeld(_ held: Bool) {
@@ -234,9 +228,12 @@ import CapybaraTraining
         backUp(.background)
     }
 
-    /// The app came to the front: series files iCloud downloaded meanwhile can be filled in.
+    /// The app came to the front: series files iCloud downloaded meanwhile can be filled in, and
+    /// changes that waited too long are backed up now (code review N-A), so the overdue band only
+    /// shows once that try failed, not because the app simply wasn't opened for days.
     func appDidBecomeActive() {
         recoverMissingSeries()
+        if isOverdue { backUp(.catchUp) }
     }
 
     // MARK: - Backup
@@ -275,14 +272,20 @@ import CapybaraTraining
                 // little later, from a consistent state.
                 rerunAfterWrite = false
                 buildEnded()
-                retryInterruptedBuild(trigger)
+                retryBuild(trigger, after: nil)
+                return
+            } catch let error as TrainingBackupBuilder.Inconsistent {
+                // Issue #895: a backup that wouldn't restore isn't written; read again shortly.
+                rerunAfterWrite = false
+                buildEnded()
+                retryBuild(trigger, after: error)
                 return
             } catch {
                 lastError = String(localized: "Backup failed: \(error.localizedDescription)")
                 buildEnded()
                 return
             }
-            interruptedRetries = 0
+            buildRetries.succeeded()
             write(backup, into: folder)
         }
     }
@@ -298,14 +301,23 @@ import CapybaraTraining
         if !writeInFlight { endBackgroundTask() }
     }
 
-    /// A build interrupted by a save tries again after a short pause, a few times in a row; after
-    /// that the next trigger backs up (the change stays pending).
-    private func retryInterruptedBuild(_ trigger: TrainingBackupPolicy.Trigger) {
-        guard interruptedRetries < Self.interruptedRetryLimit else {
-            interruptedRetries = 0
+    /// A build interrupted by a save, or one whose data didn't fit together (`inconsistent`,
+    /// issue #895), tries again after a short pause, a few times in a row; after that the next
+    /// trigger backs up (the change stays pending), and data that still didn't fit is shown.
+    private func retryBuild(
+        _ trigger: TrainingBackupPolicy.Trigger, after inconsistent: TrainingBackupBuilder.Inconsistent?
+    ) {
+        switch buildRetries.next(inconsistent: inconsistent != nil) {
+        case .retry:
+            break
+        case .wait:
+            return
+        case .report:
+            if let inconsistent {
+                lastError = String(localized: "Backup failed: \(inconsistent.localizedDescription)")
+            }
             return
         }
-        interruptedRetries += 1
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             self?.backUp(trigger == .background ? .manual : trigger)
@@ -314,17 +326,25 @@ import CapybaraTraining
 
     /// Writes the built `backup` off the main actor; the slot is already taken.
     private func write(_ backup: TrainingBackup, into folder: URL) {
-        // Cleared before the write: a save during it marks the next one.
-        UserDefaults.standard.set(false, forKey: Self.pendingKey)
+        // Issue #894 (review D9): the changes stay pending until the write finished; a save during
+        // it moves the count on, so they stay pending for the next one.
+        let stamp = BackupPendingChanges().beginWrite()
+        let writeStart = Date()
         writeToken += 1
         let token = writeToken
-        let ownFiles = Set(UserDefaults.standard.stringArray(forKey: Self.ownFilesKey) ?? [])
+        var own = Set(UserDefaults.standard.stringArray(forKey: Self.ownFilesKey) ?? [])
+        // Issue #894 (review F5): named as this install's own before it exists, so a file whose
+        // write the app didn't live to see end is still pruned later. A name whose write failed
+        // matches no file and is harmless.
+        own.insert(TrainingBackupPolicy.fileName(for: backup.createdAt))
+        UserDefaults.standard.set(own.sorted(), forKey: Self.ownFilesKey)
+        let ownFiles = own
         let seriesIDs = backup.activityIDsWithSeries
         Task { [weak self] in
             let outcome = await Task.detached(priority: .utility) {
                 Result { try TrainingBackupFiles.write(backup, into: folder, ownFiles: ownFiles) }
             }.value
-            self?.writeEnded(createdAt: backup.createdAt, outcome)
+            self?.writeEnded(createdAt: backup.createdAt, stamp: stamp, startedAt: writeStart, outcome)
             if case .success = outcome {
                 await self?.syncActivitySeries(ids: seriesIDs, folder: folder)
                 self?.recoverMissingSeries()
@@ -341,7 +361,7 @@ import CapybaraTraining
     /// `buildBackup`, read in steps (`TrainingBackupBuilder.buildInSteps`).
     private func buildBackupInSteps() async throws -> TrainingBackup {
         try await TrainingBackupBuilder.buildInSteps(
-            context: container.mainContext, appVersion: BuildInfo.version,
+            context: container.mainContext, appVersion: BuildInfo.fullVersion,
             settings: TrainingBackupSettings.current(), appliedDataFixes: OneTimeDataFixes.applied()
         )
     }
@@ -350,19 +370,22 @@ import CapybaraTraining
     /// ran on it.
     private func buildBackup() throws -> TrainingBackup {
         try TrainingBackupBuilder.build(
-            context: container.mainContext, appVersion: BuildInfo.version,
+            context: container.mainContext, appVersion: BuildInfo.fullVersion,
             settings: TrainingBackupSettings.current(), appliedDataFixes: OneTimeDataFixes.applied()
         )
     }
 
     /// The detached write really ended. A late success after a timeout still counts.
-    private func writeEnded(createdAt: Date, _ outcome: Result<TrainingBackupFiles.WriteResult, any Error>) {
+    private func writeEnded(
+        createdAt: Date, stamp: Int, startedAt: Date, _ outcome: Result<TrainingBackupFiles.WriteResult, any Error>
+    ) {
         writeInFlight = false
         isWriting = false
         writeTimeout?.cancel()
         writeTimeout = nil
         switch outcome {
         case .success(let result):
+            BackupPendingChanges().writeSucceeded(stamp: stamp, startedAt: startedAt)
             lastBackupAt = createdAt
             UserDefaults.standard.set(createdAt, forKey: Self.lastBackupKey)
             var own = Set(UserDefaults.standard.stringArray(forKey: Self.ownFilesKey) ?? [])
@@ -372,7 +395,11 @@ import CapybaraTraining
             backups = result.entries
             lastError = nil
         case .failure(let error):
-            UserDefaults.standard.set(true, forKey: Self.pendingKey)
+            BackupPendingChanges().writeFailed()
+            // The name taken before the write names no file (the write is atomic).
+            var own = Set(UserDefaults.standard.stringArray(forKey: Self.ownFilesKey) ?? [])
+            own.remove(TrainingBackupPolicy.fileName(for: createdAt))
+            UserDefaults.standard.set(own.sorted(), forKey: Self.ownFilesKey)
             lastError = String(localized: "Backup failed: \(error.localizedDescription)")
         }
         if rerunAfterWrite {
@@ -451,7 +478,7 @@ import CapybaraTraining
     private func writeTimedOut(_ token: Int) {
         guard token == writeToken, writeInFlight else { return }
         isWriting = false
-        UserDefaults.standard.set(true, forKey: Self.pendingKey)
+        BackupPendingChanges().writeFailed()
         lastError = BackupError.timedOut.localizedDescription
     }
 
@@ -548,22 +575,23 @@ extension TrainingBackupController {
         guard canRestore else { return false }
         let backup = loaded.backup
         let context = container.mainContext
+        // Issue #899: the order (keep the current data, then validate and replace) is the package's.
         do {
-            let current = try buildBackup()
-            let currentSeries = try TrainingBackupActivityFiles.series(ids: current.activityIDsWithSeries, in: context)
-            try TrainingBackupFiles.writeSafetyCopy(current, series: currentSeries)
-        } catch {
+            try TrainingBackupRestorer.restoreKeepingCurrent(
+                backup, series: loaded.series, into: context,
+                current: { try buildBackup() },
+                keep: { try TrainingBackupFiles.writeSafetyCopy($0, series: $1) },
+                willReplaceData: { willReplaceData?() }
+            )
+        } catch TrainingBackupRestorer.Stop.currentNotKept(let error) {
             lastError = String(
                 localized: "Restore stopped: the current data couldn't be kept first. \(error.localizedDescription)"
             )
             return false
-        }
-        do {
-            try TrainingBackupRestorer.validate(backup)
-            willReplaceData?()
-            try TrainingBackupRestorer.restore(backup, into: context, activitySeries: loaded.series)
         } catch {
-            lastError = String(localized: "Restore failed, nothing was changed: \(error.localizedDescription)")
+            var cause: any Error = error
+            if case .notRestored(let inner)? = error as? TrainingBackupRestorer.Stop { cause = inner }
+            lastError = String(localized: "Restore failed, nothing was changed: \(cause.localizedDescription)")
             return false
         }
         // Issue #637: what lives beside the data. Settings only when the backup has them.

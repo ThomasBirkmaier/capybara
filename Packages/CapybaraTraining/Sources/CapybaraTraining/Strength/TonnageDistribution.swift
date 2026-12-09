@@ -306,13 +306,17 @@ public enum TonnageDistribution {
     }
 
     /// Performed hard sets of one slot: a performed set with a logged RPE ≥ `hardSetMinimumRPE`,
-    /// or — without a logged RPE — one whose planned row (`plan(forSet:)`, so an extra set follows
-    /// the base plan) targets RPE ≥ `hardSetMinimumRPE`. A gym-added slot has no plan to fall back to.
+    /// or — without a logged RPE — one whose planned row targets RPE ≥ `hardSetMinimumRPE`. An extra
+    /// set beyond the plan takes the slot's last planned row (issue #919), the rule the MCP server's
+    /// `weekly_series` reads from the export, which lists that row last. A gym-added slot has no
+    /// plan to fall back to.
     static func actualHardSets(_ exercise: PlannedExercise) -> Double {
-        let hasPlan = exercise.plannedSets > 0
+        let plans = exercise.resolvedSetPlans
         let hard = exercise.performedSets.filter { set in
             if let rpe = set.rpe, rpe > 0 { return rpe >= hardSetMinimumRPE }
-            return hasPlan && exercise.plan(forSet: set.setIndex).rpe >= hardSetMinimumRPE
+            guard let last = plans.last else { return false }
+            let plan = plans.indices.contains(set.setIndex) ? plans[set.setIndex] : last
+            return plan.rpe >= hardSetMinimumRPE
         }
         return Double(hard.count)
     }

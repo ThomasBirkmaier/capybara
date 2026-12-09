@@ -164,7 +164,9 @@ nonisolated public enum TrainingLoad {
     /// curve after it, which starts from the mean daily load of the first `fitnessDays` days.
     /// Empty without a session on or before `now`.
     public static func days(_ sessions: [Session], now: Date, calendar: Calendar) -> [Day] {
-        let past = sessions.filter { $0.date <= now }
+        // Issue #891: a session dated before 1990 is a typo; it would stretch the curve over
+        // centuries of empty days.
+        let past = sessions.filter { $0.date <= now && $0.date >= Plausible.earliestDate }
         guard let first = past.map(\.date).min() else { return [] }
         var strength: [Date: Double] = [:]
         var ride: [Date: Double] = [:]

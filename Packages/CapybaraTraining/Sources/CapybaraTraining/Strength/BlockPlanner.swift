@@ -107,7 +107,7 @@ public enum BlockPlanner {
                 calendar: calendar
             )
             let dateByTemplateId = Dictionary(
-                uniqueKeysWithValues: zip(strengthTemplates.map(\.id), scheduledDates)
+                zip(strengthTemplates.map(\.id), scheduledDates), uniquingKeysWith: { first, _ in first }
             )
             let rideShift = 7 * rideShiftWeeks(templates: templates, calendar: calendar)
                 + 7 * weeksBetween(source, previous, calendar: calendar)
@@ -201,7 +201,7 @@ public enum BlockPlanner {
         }
 
         // Re-pack survivors to contiguous 0..<n before opening the gap below, mirroring
-        // unmaterialize/deleteCycle — without this a re-run re-shifts already-shifted trailing
+        // deleteCycle — without this a re-run re-shifts already-shifted trailing
         // siblings and breaks the count == last+1 invariant addCycle/createBlock rely on.
         for (index, remaining) in block.sortedCycles.enumerated() {
             remaining.sortOrder = index
@@ -251,32 +251,6 @@ public enum BlockPlanner {
         return MaterializeResult(keptCount: keptCount, createdCount: newCount)
     }
 
-    /// Whether "Undo materialize" applies: the cycle has generated siblings to remove.
-    public static func canUnmaterialize(_ cycle: TrainingCycle, in block: TrainingBlock) -> Bool {
-        block.cycles.contains { $0.generatedFromCycleId == cycle.id }
-    }
-
-    /// Reverses `materialize`: deletes every cycle generated from `cycle` (along with their days
-    /// and any logs) and closes the `sortOrder` gap they left behind. No-op when nothing was
-    /// generated from this cycle.
-    public static func unmaterialize(
-        _ cycle: TrainingCycle,
-        in block: TrainingBlock,
-        context: ModelContext
-    ) {
-        let generated = block.cycles.filter { $0.generatedFromCycleId == cycle.id }
-        guard !generated.isEmpty else { return }
-        for old in generated {
-            block.cycles.removeAll { $0.id == old.id }
-            context.delete(old)
-        }
-        // Re-pack the survivors so sortOrder stays contiguous (0..<n) in their current order.
-        for (index, remaining) in block.sortedCycles.enumerated() {
-            remaining.sortOrder = index
-        }
-        context.saveChanges()
-    }
-
     /// Whether "Delete cycle" applies. Generated (materialized) cycles are always safe to remove.
     /// Among the user-authored cycles the block's root is protected, so a block can never be
     /// reduced to zero cycles. For blocks predating the root marker (none flagged) the last
@@ -290,13 +264,16 @@ public enum BlockPlanner {
 
     /// Deletes a cycle (cascading to its days and logged sets) and closes the `sortOrder` gap it
     /// leaves, keeping the survivors contiguous (0..<n). Refuses to delete a protected cycle (see
-    /// `canDeleteCycle`), so the block can't be emptied.
+    /// `canDeleteCycle`), so the block can't be emptied. Returns the calendar entries its days
+    /// were linked to, for the app to remove (none when it refused).
+    @discardableResult
     public static func deleteCycle(
         _ cycle: TrainingCycle,
         from block: TrainingBlock,
         context: ModelContext
-    ) {
-        guard canDeleteCycle(cycle, in: block) else { return }
+    ) -> [String] {
+        guard canDeleteCycle(cycle, in: block) else { return [] }
+        let eventIdentifiers = cycle.sortedDays.compactMap(\.calendarEventIdentifier)
         // Issue #516: a deleted generated week is a week fewer in the plan, not one still waiting
         // to be created — otherwise "Create weeks" would offer it again.
         if let sourceID = cycle.generatedFromCycleId,
@@ -310,6 +287,18 @@ public enum BlockPlanner {
             remaining.sortOrder = index
         }
         context.saveChanges()
+        return eventIdentifiers
+    }
+
+    /// Deletes a block with its cycles, days and logged sets (cascade); the athlete's 1RM history
+    /// stays (`StrengthSnapshot` has no block relation). Returns the calendar entries its days
+    /// were linked to, for the app to remove: `CalendarSync` only walks days that still exist,
+    /// so an entry left behind here would never be found again.
+    public static func deleteBlock(_ block: TrainingBlock, context: ModelContext) -> [String] {
+        let eventIdentifiers = block.allDays.compactMap(\.calendarEventIdentifier)
+        context.delete(block)
+        context.saveChanges()
+        return eventIdentifiers
     }
 
     // MARK: - Shared pieces

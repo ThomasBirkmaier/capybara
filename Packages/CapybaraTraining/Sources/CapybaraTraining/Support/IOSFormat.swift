@@ -29,7 +29,7 @@ nonisolated public enum IOSFormat {
 
     /// "12.240" (locale grouping) — whole kilograms, no fraction digits.
     public static func kilograms(_ value: Double, locale: Locale = .current) -> String {
-        Int(value.rounded()).formatted(.number.locale(locale))
+        Int(clampingRounded: value).formatted(.number.locale(locale))
     }
 
     /// `kilograms(_:)`, converting a canonical kilogram value into `unit` first — the whole-number,
@@ -40,7 +40,7 @@ nonisolated public enum IOSFormat {
 
     /// "1h 12m" / "45m".
     public static func duration(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
+        let total = Int(clampingRounded: seconds)
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
@@ -49,7 +49,7 @@ nonisolated public enum IOSFormat {
     /// "1:00" (60s), "1:30" (90s), "0:05" (5s) — the fine-grained `m:ss` a held-time set shows,
     /// as distinct from the coarse `duration(_:)` used for whole-workout elapsed time.
     public static func hold(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds.rounded()))
+        let total = max(0, Int(clampingRounded: seconds))
         let minutes = total / 60
         let remainingSeconds = total % 60
         return String(format: "%d:%02d", minutes, remainingSeconds)

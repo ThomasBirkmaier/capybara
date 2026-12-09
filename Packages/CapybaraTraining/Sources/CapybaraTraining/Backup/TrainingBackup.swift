@@ -19,11 +19,20 @@ import Foundation
 nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
     public static let formatIdentifier = "capybara.backup"
     public static let currentFormatVersion = 1
+    /// Issue #895 (review L21): which stored data this app knows, raised with every new stored
+    /// property or backup field. It is the last version in the schema snapshot
+    /// (`Tests/CapybaraTrainingTests/Fixtures/stored-data-snapshot.txt`), which a test holds it to.
+    /// A backup from a newer app may carry fields this one would drop without a word, so it is
+    /// refused (`CodingError.newerApp`) rather than restored with gaps.
+    public static let currentSchemaVersion = 1
     /// The file extension of a backup file.
     public static let fileExtension = "capybackup"
 
     public var format: String = TrainingBackup.formatIdentifier
     public var formatVersion: Int = TrainingBackup.currentFormatVersion
+    /// Issue #895: `currentSchemaVersion` of the app that wrote the file; absent in backups from
+    /// before it (app 2.6 and earlier), which every later app reads.
+    public var schemaVersion: Int? = TrainingBackup.currentSchemaVersion
     public var createdAt: Date
     /// Marketing version + build of the app that wrote the file — informational only.
     public var appVersion: String
@@ -287,6 +296,8 @@ nonisolated public extension TrainingBackup {
     nonisolated enum CodingError: LocalizedError, Equatable {
         case notABackup
         case newerFormat(Int)
+        /// Issue #895: the format is known, but the stored data holds fields this app lacks.
+        case newerApp
 
         public var errorDescription: String? {
             switch self {
@@ -296,6 +307,8 @@ nonisolated public extension TrainingBackup {
                 String(
                     localized: "A newer Capybara wrote this backup (format \(version)). Update the app first."
                 )
+            case .newerApp:
+                String(localized: "A newer Capybara wrote this backup. Update the app first, then restore it.")
             }
         }
     }
@@ -331,35 +344,44 @@ nonisolated public extension TrainingBackup {
     static func json(ofFile data: Data) throws -> Data {
         guard data.starts(with: compressedMagic) else { return data }
         let payload = Data(data.dropFirst(compressedMagic.count))
-        guard let json = try? (payload as NSData).decompressed(using: .zlib) as Data else {
+        do {
+            return try Inflate.data(payload, limit: FileLimits.backupBytes)
+        } catch is Inflate.TooLarge {
+            // Issue #892: a crafted file mustn't fill the memory.
+            throw FileLimits.TooLarge(fileName: String(localized: "The backup"), limit: FileLimits.backupBytes)
+        } catch {
             throw CodingError.notABackup
         }
-        return json
     }
 
     /// How a backup spells the numbers JSON has no literal for.
     private static let nonFiniteNumbers = (positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
 
     /// Decodes a backup file, compressed or plain, refusing anything that isn't one or that a
-    /// newer app wrote.
+    /// newer app wrote (a newer format, or data this app doesn't know, issue #895). A number that
+    /// isn't finite comes back as 0 or nothing (`replaceNonFiniteNumbers`, code review E6).
     static func decode(_ file: Data) throws -> TrainingBackup {
         let data = try json(ofFile: file)
         guard let header = try? JSONDecoder().decode(TrainingBackupHeader.self, from: data),
               header.format == formatIdentifier, let version = header.formatVersion
         else { throw CodingError.notABackup }
         guard version <= currentFormatVersion else { throw CodingError.newerFormat(version) }
+        if let schema = header.schemaVersion, schema > currentSchemaVersion { throw CodingError.newerApp }
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
             positiveInfinity: nonFiniteNumbers.positiveInfinity,
             negativeInfinity: nonFiniteNumbers.negativeInfinity,
             nan: nonFiniteNumbers.nan
         )
-        return try decoder.decode(TrainingBackup.self, from: data)
+        var backup = try decoder.decode(TrainingBackup.self, from: data)
+        _ = backup.replaceNonFiniteNumbers()
+        return backup
     }
 }
 
-/// Just the two fields that tell a backup file from any other JSON.
+/// Just the fields that tell a backup file from any other JSON, and whether this app can read it.
 private nonisolated struct TrainingBackupHeader: Decodable {
     var format: String?
     var formatVersion: Int?
+    var schemaVersion: Int?
 }

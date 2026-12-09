@@ -48,11 +48,6 @@ struct StatsChartCard<Content: View>: View {
 enum StatsChartStyle {
     /// The planned range behind a line, like the target corridor on the ride cards.
     static let corridorFill = CapyTheme.accent.opacity(0.16)
-    /// Mini charts in lists and cards: a muted line instead of the accent.
-    /// Primary at 45 % so it reads in both schemes (the ride's rgba(235,235,245,.45) in dark).
-    static let mutedLine = Color.primary.opacity(0.45)
-    /// Done bars; planned bars use `CapyTheme.surfaceRaised`.
-    static let doneBar = CapyStrip.doneFill
     /// History charts (issue #724): the trend line in front, single days as quiet dots behind it,
     /// reference lines (best so far, tracked or entered value) thin and dashed.
     static let trendStroke = StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)

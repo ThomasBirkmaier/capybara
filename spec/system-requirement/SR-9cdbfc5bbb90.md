@@ -14,7 +14,7 @@ acceptance-criteria:
   - key: hs74
     text: Given the weeks were already created, when they are created again, then untrained weeks are made anew and every week from the first to the last trained one stays as it is, with its logged sets.
   - key: v92z
-    text: Given created weeks, when they are removed again, then only week 1 stays.
+    text: "Given week 1 planned for three weeks and a week added by hand after it, when the plan asks which weeks wait to be created, then none does: the added week is one week, and week 1's own count is not rolled out behind it."
   - key: pzfd
     text: Given week 1 ends exactly seven days before week 2 starts, when the weeks are created, then no two weeks share a date.
   - key: jst5

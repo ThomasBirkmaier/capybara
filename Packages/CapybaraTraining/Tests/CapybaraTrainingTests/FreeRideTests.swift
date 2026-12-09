@@ -160,19 +160,22 @@ struct FreeRideTests {
 
     @Test("Free mode sets the resistance level: control, start, level; a new level once")
     func sr_21c2177d_ak_jk7p_resistance() {
-        #expect(TrainerCommand.targetResistance(30).bytes == Data([0x04, 0x2C, 0x01]))
-        #expect(TrainerCommand.targetResistance(150).bytes == Data([0x04, 0xE8, 0x03]))
-        #expect(TrainerCommand.targetResistance(-5).bytes == Data([0x04, 0x00, 0x00]))
+        #expect(TrainerCommand.targetResistance(300).bytes == Data([0x04, 0x2C, 0x01]))
+        #expect(TrainerCommand.targetResistance(-20).bytes == Data([0x04, 0xEC, 0xFF]))
+        // Without the trainer's range, 0–100 % go out as 0.0–100.0 (the KICKR's levels).
+        #expect(ResistanceLevelRange.assumed.level(forPercent: 30) == 300)
+        #expect(ResistanceLevelRange.assumed.level(forPercent: 150) == 1_000)
+        #expect(ResistanceLevelRange.assumed.level(forPercent: -5) == 0)
 
         var controller = TrainerController()
         controller.update(target: nil, resistance: 30, pedals: nil, at: 0)
-        #expect(Self.run(&controller, at: 0) == [.requestControl, .startOrResume, .targetResistance(30)])
+        #expect(Self.run(&controller, at: 0) == [.requestControl, .startOrResume, .targetResistance(300)])
         #expect(controller.status == .off)
         #expect(!controller.isErg)
         controller.update(target: nil, resistance: 30, pedals: nil, at: 1)
         #expect(Self.run(&controller, at: 1).isEmpty)
         controller.update(target: nil, resistance: 35, pedals: nil, at: 2)
-        #expect(Self.run(&controller, at: 2) == [.targetResistance(35)])
+        #expect(Self.run(&controller, at: 2) == [.targetResistance(350)])
         // ERG takes over; a pause rides flat road.
         controller.update(target: 180, resistance: 35, pedals: nil, at: 3)
         #expect(Self.run(&controller, at: 3) == [.targetPower(180)])
@@ -189,13 +192,58 @@ struct FreeRideTests {
         controller.received(.init(requestOpCode: 0x00, result: .success), at: 0)
         #expect(controller.next(at: 0) == .startOrResume)
         controller.received(.init(requestOpCode: 0x07, result: .success), at: 0)
-        #expect(controller.next(at: 0) == .targetResistance(30))
+        #expect(controller.next(at: 0) == .targetResistance(300))
         controller.received(.init(requestOpCode: 0x04, result: .notSupported), at: 0)
+        #expect(controller.refusesResistance)
         #expect(Self.run(&controller, at: 1) == [.flatRoad])
         controller.update(target: nil, resistance: 40, pedals: nil, at: 2)
         #expect(Self.run(&controller, at: 2).isEmpty)
         #expect(controller.status == .off)
         #expect(controller.release() == .reset)
+    }
+
+    @Test("Free mode lays the percent onto the trainer's own resistance range, in its steps")
+    func sr_21c2177d_ak_zbdx_resistanceRange() {
+        // Minimum 0, maximum 20.0, increment 0.5 (in the unit of 0.1).
+        let range = ResistanceLevelRange.parse(Data([0x00, 0x00, 0xC8, 0x00, 0x05, 0x00]))
+        #expect(range == ResistanceLevelRange(lower: 0, upper: 200, increment: 5))
+        #expect(range?.level(forPercent: 0) == 0)
+        #expect(range?.level(forPercent: 30) == 60)
+        #expect(range?.level(forPercent: 33) == 65)
+        #expect(range?.level(forPercent: 100) == 200)
+        // An offset range and an increment that doesn't reach the top exactly stay inside it.
+        let offset = ResistanceLevelRange(lower: 10, upper: 107, increment: 10)
+        #expect(offset.level(forPercent: 0) == 10)
+        #expect(offset.level(forPercent: 100) == 107)
+        // Unreadable ranges are dropped; a missing increment counts as 1.
+        #expect(ResistanceLevelRange.parse(Data([0xC8, 0x00, 0xC8, 0x00, 0x01, 0x00])) == nil)
+        #expect(ResistanceLevelRange.parse(Data([0x00, 0x00])) == nil)
+        #expect(ResistanceLevelRange.parse(Data([0x00, 0x00, 0x64, 0x00]))?.increment == 1)
+
+        var controller = TrainerController()
+        controller.setResistanceRange(range)
+        controller.update(target: nil, resistance: 30, pedals: nil, at: 0)
+        #expect(Self.run(&controller, at: 0) == [.requestControl, .startOrResume, .targetResistance(60)])
+    }
+
+    @Test("A refused resistance level is tried again after the trainer connects anew")
+    func sr_21c2177d_ak_zbdx_resistanceAfterReconnect() {
+        var controller = TrainerController()
+        controller.update(target: nil, resistance: 30, pedals: nil, at: 0)
+        #expect(controller.next(at: 0) == .requestControl)
+        controller.received(.init(requestOpCode: 0x00, result: .success), at: 0)
+        #expect(controller.next(at: 0) == .startOrResume)
+        controller.received(.init(requestOpCode: 0x07, result: .success), at: 0)
+        #expect(controller.next(at: 0) == .targetResistance(300))
+        controller.received(.init(requestOpCode: 0x04, result: .invalidParameter), at: 0)
+        #expect(controller.refusesResistance)
+
+        controller.trainerDisconnected()
+        #expect(!controller.refusesResistance)
+        controller.setResistanceRange(ResistanceLevelRange(lower: 0, upper: 200, increment: 1))
+        controller.update(target: nil, resistance: 30, pedals: nil, at: 1)
+        #expect(Self.run(&controller, at: 1) == [.requestControl, .startOrResume, .targetResistance(60)])
+        #expect(!controller.refusesResistance)
     }
 
     // MARK: - Where a ride lands

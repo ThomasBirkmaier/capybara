@@ -131,8 +131,6 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
     /// Whether any second carries a position: the ride can be drawn on a map.
     public var hasRoute: Bool { latitude.contains { $0 != nil } }
 
-    public var hasPower: Bool { power.contains { $0 != nil } }
-
     /// Whether any second carries a left/right balance.
     public var hasBalance: Bool { balance.contains { $0 != nil } }
 
@@ -173,6 +171,10 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
     }
 
     private static let deltaColumns: Set<Int> = [4, 5, 6, 7]
+    /// Latitude and longitude (review L26): their difference is stored modulo 2³², so a ride across
+    /// the 180th meridian (179.9° to −179.9°, a difference beyond Int32) reads back exactly. Every
+    /// position fits an Int32, so the wrapped sum restores it; blobs written before stay the same.
+    private static let wrappedColumns: Set<Int> = [6, 7]
     private static let balanceColumn = 8
 
     /// The version byte (2), then raw DEFLATE of: the second count and the lap count (UInt32
@@ -187,7 +189,6 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
         Self.append(UInt32(clamping: lapStarts.count), to: &payload)
         for lap in lapStarts { Self.append(UInt32(clamping: lap), to: &payload) }
         for (index, column) in columns.enumerated() {
-            let delta = Self.deltaColumns.contains(index)
             var previous = 0
             // A series built by hand may lack the balance column (the last); it is written as
             // gaps. Any other short column still yields a blob that doesn't decode.
@@ -198,7 +199,7 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
                     Self.append(Self.gap, to: &payload)
                     continue
                 }
-                Self.append(Int32(clamping: delta ? value - previous : value), to: &payload)
+                Self.append(Self.stored(value, previous: previous, column: index), to: &payload)
                 previous = value
             }
         }
@@ -208,11 +209,13 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
         return data
     }
 
-    /// Decodes `encoded()`, version 1 or 2; nil for another version or a damaged blob.
+    /// Decodes `encoded()`, version 1 or 2; nil for another version or a damaged blob, and for
+    /// one that would unpack to more than the largest series can be (issue #892: a crafted file
+    /// beside a backup mustn't fill the memory).
     public init?(data: Data) {
-        guard let version = data.first, version >= 1, version <= Self.version,
-              let payload = try? (data.dropFirst() as NSData).decompressed(using: .zlib) as Data
-        else { return nil }
+        guard let version = data.first, version >= 1, version <= Self.version else { return nil }
+        let largest = 8 + Self.maxSeconds * 4 * (Self.columnCount(version: version) + 1)
+        guard let payload = try? Inflate.data(data.dropFirst(), limit: largest) else { return nil }
         let bytes = [UInt8](payload)
         func uint32(at offset: Int) -> Int {
             Int(UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8
@@ -240,7 +243,7 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
                     column.append(nil)
                     continue
                 }
-                let value = delta ? previous + Int(raw) : Int(raw)
+                let value = delta ? Self.restored(raw, previous: previous, column: index) : Int(raw)
                 column.append(value)
                 previous = value
             }
@@ -255,6 +258,23 @@ nonisolated public struct ActivitySeries: Equatable, Sendable {
         latitude = decoded[6]
         longitude = decoded[7]
         balance = columnCount > 8 ? decoded[8] : [Int?](repeating: nil, count: count)
+    }
+
+    /// One value as the blob holds it: itself, or for a difference column the difference to
+    /// `previous`, wrapped for the position columns. Never the gap marker for a present value.
+    private static func stored(_ value: Int, previous: Int, column: Int) -> Int32 {
+        guard deltaColumns.contains(column) else { return Int32(clamping: value) }
+        guard wrappedColumns.contains(column) else { return Int32(clamping: value - previous) }
+        let wrapped = Int32(truncatingIfNeeded: value - previous)
+        // A difference of exactly 2³¹ (214.75°) would read as a gap; a ten-millionth of a degree
+        // off is a centimetre.
+        return wrapped == gap ? gap + 1 : wrapped
+    }
+
+    /// The value a difference column's `raw` stands for after `previous`.
+    private static func restored(_ raw: Int32, previous: Int, column: Int) -> Int {
+        guard wrappedColumns.contains(column) else { return previous + Int(raw) }
+        return Int(Int32(truncatingIfNeeded: previous &+ Int(raw)))
     }
 
     private static func append<T: FixedWidthInteger>(_ value: T, to data: inout Data) {

@@ -96,7 +96,7 @@ A week is a cycle. Per main lift (`main_lift`, weight × reps) and week:
 - `weekStart`: date of the cycle's first day.
 - `e1rmKg`: best e1RM of the week's reliable sets.
 - `hardSets`, `plannedHardSets`: sets of this exercise with RPE ≥ 7; a done set without a logged RPE
-  counts with its planned one.
+  counts with its planned one, an extra set beyond the plan with the last planned set (since #919).
 - `firstSetRpe`: per completed day the RPE of the **first done set with the day's highest weight**
   (the top set, not the set that came first in time), averaged over the days of the week.
 - `plannedRpe`: per day the planned RPE of the planned top set, averaged over the days of the week.
@@ -237,7 +237,8 @@ off (say, after a break from the base exercise), the error moves into the factor
 
 ### Fitness, fatigue, form
 
-Daily load = sum of the loads of the sessions that began on that calendar day. For every day from
+Daily load = sum of the loads of the sessions that began on that calendar day. A session dated
+before 1 January 1990 is a typo and stays out of the curves (since #891). For every day from
 the first day of the data until today, also for days without training:
 
 ```
@@ -295,7 +296,8 @@ glutes 1, lower back 0.5, core 0.5.
 
 The export carries the inputs (`systemicLoad`, `muscleShares`). The MCP server's `weekly_series` sums
 both per training week (a cycle), done and planned, the way the statistics count hard sets: a done set
-without a logged RPE counts with its planned one (an extra set with the slot's first), done sets count
+without a logged RPE counts with its planned one (an extra set with the slot's last planned set, in
+the app's statistics too since #919), done sets count
 only on completed days, and a swapped slot counts plan and sets for the exercise performed. These
 weekly sums are not in the export, so `tools/recalc` has nothing to recompute. The app counts hard
 sets per muscle by the same set credit wherever it shows them (Statistics, Progress, the block

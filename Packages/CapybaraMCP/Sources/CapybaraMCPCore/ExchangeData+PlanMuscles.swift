@@ -24,7 +24,7 @@ extension ExchangeData {
             for day in week.days where !day.isRide {
                 for slot in day.exercises ?? [] {
                     guard let profile = Self.profileKey(slot).flatMap({ profiles[$0] }) else { continue }
-                    for set in slot.sets where set.rpe >= ExchangeQueries.hardSetMinimumRPE {
+                    for set in slot.sets where set.rpe >= TonnageDistribution.hardSetMinimumRPE {
                         for (muscle, credit) in profile.credits {
                             credits[muscle, default: 0] += credit
                         }
@@ -84,9 +84,12 @@ extension ExchangeData {
         guard Strain.bearsStrain(definition.kind) else { return 0 }
         if let own = definition.systemicLoad { return own }
         if definition.kind == .variation {
-            if let id = definition.oneRepMaxBaseExerciseId,
-               let base = adjustments[id]?.systemicLoad ?? exercise(id: id).flatMap(Self.ownSystemicLoad) {
-                return base
+            // Spelled out rather than `adjusted ?? exercise(id:).flatMap(Self.ownSystemicLoad)`: the
+            // right side of `??` is a nonisolated autoclosure, and the Swift of the public mirror's
+            // CodeQL runner rejects the main-actor method reference there.
+            if let id = definition.oneRepMaxBaseExerciseId {
+                if let adjusted = adjustments[id]?.systemicLoad { return adjusted }
+                if let base = exercise(id: id), let own = Self.ownSystemicLoad(base) { return own }
             }
             if let key = definition.oneRepMaxBaseNewExerciseKey, let base = newByKey[key]?.systemicLoad {
                 return base

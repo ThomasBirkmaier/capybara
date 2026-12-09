@@ -255,8 +255,14 @@ struct DevicesSettingsScreen: View {
         sensors.isScanning ? String(localized: "Stop searching") : String(localized: "Search for devices")
     }
 
-    private var availabilityText: String? {
-        switch sensors.availability {
+    private var availabilityText: String? { sensors.availability.problem }
+}
+
+extension SensorHub.Availability {
+    /// Why no device can connect, nil while Bluetooth can be used (also on the ride screens,
+    /// review L1).
+    var problem: String? {
+        switch self {
         case .ready, .unknown: nil
         case .poweredOff: String(localized: "Bluetooth is off. Turn it on in Control Center.")
         case .unauthorized: String(localized: "Capybara may not use Bluetooth. Allow it in Settings › Capybara.")
@@ -265,9 +271,24 @@ struct DevicesSettingsScreen: View {
     }
 }
 
+extension SensorHub {
+    /// What keeps the paired devices from connecting, for the ride screens and the Ride tab:
+    /// Bluetooth off or not allowed (review L1), or devices a scan didn't find (issue #896).
+    var deviceProblem: String? {
+        guard !paired.isEmpty else { return nil }
+        if let problem = availability.problem { return problem }
+        let missing = PairedSensors.Role.allCases.filter { links[$0] == .notFound }
+        guard !missing.isEmpty else { return nil }
+        let names = missing.map(\.title).joined(separator: ", ")
+        return String(localized: "Not found: \(names). If it's switched on, pair it again in Settings › Devices.")
+    }
+}
+
+#if DEBUG || targetEnvironment(simulator)
 #Preview {
     NavigationStack {
         DevicesSettingsScreen()
     }
     .environment(SensorHub(makeBackend: { SimulatedSensorBackend() }))
 }
+#endif

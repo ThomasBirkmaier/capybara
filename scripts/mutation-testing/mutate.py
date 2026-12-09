@@ -334,12 +334,29 @@ def find_sites(rel_path: str, text: str) -> list[dict]:
     return sites
 
 
-def in_scope_files(root: Path) -> list[Path]:
+# A run narrowed to the paths where a bug can lose logged training (`--focus data-loss`): the
+# backup and restore, the session and stopwatch, the importers that write into the store and
+# the block a plan replaces. Paths relative to the package's sources.
+FOCUS_SETS = {
+    "data-loss": re.compile(
+        r"^(Backup/|Session/(SessionLogStore|SessionCoordinator|WorkoutStopwatchSlot"
+        r"|RideRecordingFlow|RidePickUp|CrashedSessionNormalizer|IdleSessionNormalizer|StaleWorkoutSession"
+        r"|TrainingDayRemoval|SessionDraftStore|StopwatchClockJump)"
+        r"|Interchange/Interchange\w*Importer|Interchange/InterchangeBlockReplacement)"
+    ),
+}
+
+
+def in_scope_files(root: Path, focus: str | None = None) -> list[Path]:
     files = []
+    pattern = FOCUS_SETS[focus] if focus else None
     for folder in SCOPE_DIRS:
         for path in sorted((root / SOURCES / folder).rglob("*.swift")):
-            if not EXCLUDED_FILES.search(path.name):
-                files.append(path)
+            if EXCLUDED_FILES.search(path.name):
+                continue
+            if pattern and not pattern.search(str(path.relative_to(root / SOURCES))):
+                continue
+            files.append(path)
     return files
 
 
@@ -790,17 +807,17 @@ def run_tests(package: Path, env_extra: dict[str, str], timeout: float, stop_at_
 def command_scan(args: argparse.Namespace) -> None:
     root = Path(args.repo).expanduser()
     candidates = []
-    for path in in_scope_files(root):
+    for path in in_scope_files(root, args.focus):
         rel = str(path.relative_to(root))
         candidates.extend(find_sites(rel, path.read_text(encoding="utf-8")))
     counts: dict[str, int] = defaultdict(int)
     for site in candidates:
         counts[site["kind"]] += 1
-    print(f"{len(candidates)} possible mutants in {len(in_scope_files(root))} files: {dict(counts)}")
+    print(f"{len(candidates)} possible mutants in {len(in_scope_files(root, args.focus))} files: {dict(counts)}")
     chosen = choose_sites(candidates, args.sites, args.seed)
     print(f"sample of {len(chosen)}")
     if args.write:
-        originals = {str(p.relative_to(root)): p.read_text(encoding="utf-8") for p in in_scope_files(root)}
+        originals = {str(p.relative_to(root)): p.read_text(encoding="utf-8") for p in in_scope_files(root, args.focus)}
         target = Path(args.write)
         for rel, text in originals.items():
             (target / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -826,7 +843,7 @@ def command_run(args: argparse.Namespace) -> None:
     # The pristine sources come from git: the files on disk may still hold an earlier run's mutants.
     originals = {
         str(p.relative_to(sandbox)): run(["git", "show", f"HEAD:{p.relative_to(sandbox)}"], cwd=sandbox).stdout
-        for p in in_scope_files(sandbox)
+        for p in in_scope_files(sandbox, args.focus)
     }
 
     if args.reuse:
@@ -985,6 +1002,7 @@ def main() -> None:
     scan.add_argument("--seed", type=int, default=1)
     scan.add_argument("--show", type=int, default=40)
     scan.add_argument("--write", help="write an instrumented copy of the sources into this folder")
+    scan.add_argument("--focus", choices=sorted(FOCUS_SETS), help="only these paths (see FOCUS_SETS)")
     scan.set_defaults(handler=command_scan)
 
     runner = commands.add_parser("run", help="plant, build and test the mutants in a sandbox worktree")
@@ -998,6 +1016,7 @@ def main() -> None:
     runner.add_argument("--pause-seconds", type=float, default=20, help="rest after each mutant")
     runner.add_argument("--max-load", type=float, default=0, help="wait while the load average is above this (default: half the cores)")
     runner.add_argument("--reuse", help="results.json of an earlier run: plant the same mutants again")
+    runner.add_argument("--focus", choices=sorted(FOCUS_SETS), help="only these paths (see FOCUS_SETS)")
     runner.add_argument("--only", help="with --reuse: comma-separated statuses, e.g. survived,not_covered")
     runner.set_defaults(handler=command_run)
 

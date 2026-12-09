@@ -133,7 +133,7 @@ struct RideSummarySheet: View {
 
     private func measuredRow(_ title: String, _ value: Double, unit: String) -> some View {
         LabeledContent {
-            Text(verbatim: "\(Int(value.rounded())) \(unit)")
+            Text(verbatim: "\(Int(clampingRounded: value)) \(unit)")
                 .font(.capyNum)
                 .foregroundStyle(.primary)
         } label: {
@@ -141,7 +141,7 @@ struct RideSummarySheet: View {
         }
     }
 
-    private var prefilledMinutes: Int { Int((duration / 60).rounded()) }
+    private var prefilledMinutes: Int { Int(clampingRounded: duration / 60) }
 
     /// The typed duration; nil while empty or not a positive whole number.
     private var enteredMinutes: Int? {
@@ -159,9 +159,9 @@ struct RideSummarySheet: View {
         didPrefill = true
         minutesText = String(max(prefilledMinutes, 1))
         if let previous {
-            powerText = previous.avgPower.map { String(Int($0.rounded())) } ?? ""
-            heartRateText = previous.avgHeartRate.map { String(Int($0.rounded())) } ?? ""
-            rpe = previous.rpe.map { Int($0.rounded()) }
+            powerText = previous.avgPower.map { String(Int(clampingRounded: $0)) } ?? ""
+            heartRateText = previous.avgHeartRate.map { String(Int(clampingRounded: $0)) } ?? ""
+            rpe = previous.rpe.map { Int(clampingRounded: $0) }
         }
     }
 

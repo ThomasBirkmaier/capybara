@@ -168,8 +168,15 @@ extension ClaudeExchangeController {
             let directory = (path as NSString).deletingLastPathComponent
             guard let target = targets.first(where: { $0.directory == directory })?.target else { continue }
             let outcome = await Task.detached(priority: .utility) {
-                Result { try ClaudeExchangeFiles.readPlan(folder.appending(path: path), scope: folder) }
+                Result { try ClaudeExchangeFiles.readPlanFile(folder.appending(path: path), scope: folder) }
             }.value
+            if case .failure(let error as FileLimits.TooLarge) = outcome {
+                // Issue #892: never read; set aside with the reason, so it isn't tried at every launch.
+                settledPlanFiles.insert(path)
+                lastError = error.localizedDescription
+                moveFolderPlan(at: path, to: InterchangeFolderLayout.rejectedDirectory, errorsReport: lastError)
+                continue
+            }
             guard case .success(let data) = outcome else {
                 unreadablePlanFiles.insert(path)
                 continue
@@ -206,7 +213,7 @@ extension ClaudeExchangeController {
         guard isEnabled else { return }
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
-                Result { try ClaudeExchangeFiles.readPlan(url, scope: nil) }
+                Result { try ClaudeExchangeFiles.readPlanFile(url, scope: nil) }
             }.value
             self?.offerOpenedPlan(outcome, url: url)
         }
@@ -235,7 +242,7 @@ extension ClaudeExchangeController {
             importError = nil
             pendingPlan = evaluate(data, fileName: url.lastPathComponent, source: .file, target: nil)
         }
-        removeInboxCopy(url)
+        InboxCopies.remove(url)
     }
 
     // MARK: - Decisions
@@ -697,15 +704,5 @@ extension ClaudeExchangeController {
                 localized: "The plan \(path) couldn't be moved to \(subfolder)/: \(error.localizedDescription)"
             )
         }
-    }
-
-    /// With `LSSupportsOpeningDocumentsInPlace = NO` the system hands an opened file over as a
-    /// copy in the app's own `Documents/Inbox`; remove that copy once it has been read.
-    private func removeInboxCopy(_ url: URL) {
-        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-        else { return }
-        let inbox = documents.appending(path: "Inbox", directoryHint: .isDirectory).standardizedFileURL.path
-        guard url.standardizedFileURL.path.hasPrefix(inbox) else { return }
-        try? FileManager.default.removeItem(at: url)
     }
 }

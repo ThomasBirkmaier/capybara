@@ -65,12 +65,12 @@ struct PowerProfileHistoryCharts: View {
                 .chartReadout(Date.self) { date in
                     DayChartReadout.content(at: date, [
                         DayChartReadout.Series(
-                            label: trendLabel, color: CapyTheme.accent, kind: .trend(trend), format: Self.watts
+                            label: trendLabel, color: CapyTheme.accent, kind: .trend(trend), format: { Self.watts($0) }
                         ),
                         DayChartReadout.Series(
                             label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
                             kind: .dots(heartRatePoints.map { (date: $0.date, value: Double($0.aerobicWatts)) }),
-                            format: Self.watts
+                            format: { Self.watts($0) }
                         )
                     ])
                 }

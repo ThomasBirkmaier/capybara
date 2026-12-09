@@ -20,7 +20,7 @@ there (`Coach/coach-notes.json`) and shows it as "Coach notes". Once the athlete
 Backup, apart from the Claude folder), the app also writes a complete backup there after every session and when it goes to the
 background, and can restore one after a reinstall; that is the one automatic way out, switched
 on only by choosing the folder. The one exception Thomas accepted (#593): an imported ride's map loads
-Apple's map tiles for the area it shows; the route itself stays on the phone. These file formats are documented in `docs/interchange/`. Privacy
+Apple's map tiles for the area it shows; the route itself stays on the phone. A tapped link to the product page's privacy policy opens the browser and sends nothing with it. When the store can't be opened, the error screen can hand its files to the share sheet on the athlete's tap (#894). These file formats are documented in `docs/interchange/`. Privacy
 is the product's core promise, so any other way out needs Thomas's decision.
 
 ## Layout
@@ -76,7 +76,10 @@ a `@Model` has to stay compatible with stores already on the phone.
 - Don't put predicates on optional relationships in `@Query`. Fetch all and filter in a
   computed property instead.
 - A new stored property also goes into the backup (`TrainingBackup`, its builder and restorer,
-  `docs/interchange/backup-v1.md`); `TrainingBackupTests` fails until it does.
+  `docs/interchange/backup-v1.md`); `TrainingBackupTests` fails until it does. It, and any new
+  backup field, also goes into a new version section of the stored-data snapshot
+  (`Tests/CapybaraTrainingTests/Fixtures/stored-data-snapshot.txt`) with
+  `TrainingBackup.currentSchemaVersion` raised; `StoredDataSnapshotTests` fails until it does.
 - In tests, build containers with `TestSchema.makeContainer()` and keep the container in a
   local (`let container = …`) for the whole test, or the models are used after free.
 

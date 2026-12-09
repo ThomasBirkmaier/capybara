@@ -71,6 +71,16 @@ nonisolated public enum InterchangePlanValidator {
     public static func validate(
         _ plan: InterchangePlan, library: InterchangePlanLibrary, now: Date, calendar: Calendar = .current
     ) -> InterchangePlanValidation {
+        let planDays = plan.weeks.flatMap(\.days)
+        let days = planDays.map { ($0.exercises ?? []).map(\.sets.count) }
+        let segments = planDays.compactMap { $0.cycling?.segments.count }
+            + (plan.rideTemplates ?? []).map(\.segments.count)
+        if let issue = InterchangePlanLimits.oversized(
+            days, newExercises: plan.newExercises?.count ?? 0, rideTemplates: plan.rideTemplates?.count ?? 0,
+            adjustments: plan.exerciseAdjustments?.count ?? 0, segments: segments
+        ) {
+            return .invalid(errors: [issue], warnings: [])
+        }
         var run = Run(plan: plan, library: library, calendar: calendar)
         if plan.format != InterchangePlan.formatIdentifier {
             run.error(.unknownFormat, "format", "Expected \"\(InterchangePlan.formatIdentifier)\".")
@@ -88,6 +98,7 @@ nonisolated public enum InterchangePlanValidator {
         run.checkCoachedAthleteRides()
         run.checkStartOneRepMaxes()
         run.checkWeeks()
+        run.checkDateRange(now: now)
         run.collectWarnings(now: now)
         run.checkExistingBlocks()
         let replacement = run.checkReplacement()
@@ -240,8 +251,11 @@ extension InterchangePlanValidator {
                         "Only main lifts carry a 1RM — variations derive theirs from their base."
                     )
                 }
-                if !entry.valueKg.isFinite || entry.valueKg <= 0 {
-                    error(.invalidStartOneRepMax, label, "The 1RM must be a positive number of kg.")
+                if !entry.valueKg.isFinite || entry.valueKg <= 0 || entry.valueKg > Plausible.maxKilograms {
+                    error(
+                        .invalidStartOneRepMax, label,
+                        "The 1RM must be a positive number of kg, at most \(Int(Plausible.maxKilograms))."
+                    )
                 }
                 if coveredLifts.contains(reference) {
                     error(.duplicateStartOneRepMax, label, "This lift has more than one start 1RM.")

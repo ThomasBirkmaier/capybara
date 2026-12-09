@@ -32,6 +32,10 @@ extension TrainingSessionScreen {
         // issue #268: the first set on a stopwatch that already ran marks its time. Both are
         // the package's (`StrengthSessionFlow.toggleCompleted`).
         let outcome = flow(day).toggleCompleted(set, exercise: exercise, now: Date())
+        // Review L41: VoiceOver hears that the set went in, as a sighted athlete sees it.
+        if completing, TrainingSessionModel.isCompleted(set) {
+            AccessibilityNotification.Announcement(String(localized: "Set saved")).post()
+        }
         if let record = outcome.newRecord {
             withAnimation(.easeOut(duration: 0.25)) {
                 pendingOneRMPrompt = OneRMPrompt(
@@ -251,5 +255,37 @@ extension TrainingSessionScreen {
             profile: profile, in: makeCtx()
         )
         withAnimation(.easeOut(duration: 0.2)) { pendingOneRMPrompt = nil }
+    }
+}
+
+// MARK: - Hold countdown
+
+extension TrainingSessionScreen {
+    /// Runs the active hold until its end: the in-app signal at the end (issue #514 / #403). Issue
+    /// #918: a locked phone suspends the app and with it that signal, so the screen's automatic
+    /// lock stays off while the hold runs, and a notification covers a lock the athlete pressed
+    /// themselves.
+    func runActiveHold() async {
+        guard let hold = activeHold else { return }
+        let left = hold.countdown.remaining(at: Date())
+        guard left > 0 else { return }
+        UIApplication.shared.isIdleTimerDisabled = hold.countdown.keepsScreenAwake(at: Date())
+        await RestTimerController.shared.scheduleHoldEnd(
+            id: hold.id, countdown: hold.countdown, exerciseName: hold.exerciseName
+        )
+        try? await Task.sleep(for: .seconds(left))
+        guard !Task.isCancelled, activeHold?.id == hold.id else {
+            // Stopped, confirmed or the screen closed: the hold's notification goes. A hold that
+            // replaced this one owns the screen lock and its own notification.
+            RestTimerController.shared.cancelHoldEnd(id: hold.id)
+            if activeHold == nil || activeHold?.id == hold.id {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+            return
+        }
+        UIApplication.shared.isIdleTimerDisabled = false
+        RestTimerController.shared.playEndSignal(
+            endingAt: hold.countdown.startedAt.addingTimeInterval(hold.countdown.target)
+        )
     }
 }

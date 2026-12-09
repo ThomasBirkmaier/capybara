@@ -62,7 +62,7 @@ nonisolated enum ActivityImportFiles {
             }
         }
         let archive = csv
-            .flatMap { try? ClaudeExchangeFiles.readPlan($0, scope: folder) }
+            .flatMap { try? ClaudeExchangeFiles.readPlan($0, scope: folder, limit: FileLimits.activityIndexBytes) }
             .flatMap { String(bytes: $0, encoding: .utf8) }
             .map { StravaActivityIndex(csv: $0) }
         return Listing(files: files.sorted { $0.path < $1.path }, archive: archive, isFolder: true)
@@ -80,8 +80,12 @@ nonisolated enum ActivityImportFiles {
     }
 
     static func read(_ file: FileRef, archive: StravaActivityIndex?) -> Outcome {
+        // Review L27: a file handed over to the app is a copy of its own, not needed once read.
+        defer { InboxCopies.remove(file.url) }
         do {
-            let data = try ClaudeExchangeFiles.readPlan(file.url, scope: file.scope)
+            let data = try ClaudeExchangeFiles.readPlan(
+                file.url, scope: file.scope, limit: FileLimits.activityFileBytes
+            )
             return .parsed(try ActivityFileReader.read(data, fileName: file.path, archive: archive))
         } catch {
             return .failed(ActivityImportFailure(fileName: file.path, reason: error.localizedDescription))

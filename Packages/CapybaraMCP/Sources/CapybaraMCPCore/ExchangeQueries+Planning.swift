@@ -256,7 +256,8 @@ extension ExchangeQueries {
             return dayDetails(day, sheetDay: sheetDay)
         }
         let sheetCode = InterchangeSheetCode(
-            profileID: data.context.profile.id, blockID: block.id, weekNumber: index + 1
+            profileID: data.context.profile.id, blockID: block.id, weekNumber: index + 1,
+            weekID: cycle.id, strengthDayIDs: cycle.days.filter { !ExchangeData.isRide($0) }.map(\.id)
         )
         return .compact([
             "block": .string(block.name),
@@ -285,8 +286,7 @@ extension ExchangeQueries {
         let cycles = block.cycles
         if trimmed.isEmpty {
             // Weeks run Monday to Sunday in the app, whatever the Mac's locale says.
-            var weeks = calendar
-            weeks.firstWeekday = 2
+            let weeks = calendar.mondayFirst
             let today = weeks.startOfDay(for: now)
             if let current = cycles.firstIndex(where: { cycle in
                 let dates = cycle.days.map { weeks.startOfDay(for: $0.date) }
@@ -314,7 +314,10 @@ extension ExchangeQueries {
 
     private func dayDetails(_ day: ExchangeData.Day, sheetDay: Int?) -> JSONValue {
         let weekday = calendar.component(.weekday, from: day.date)
-        let logged = (day.exercises ?? []).contains { !data.loggedSets($0).isEmpty } || day.cycling?.result != nil
+        // Issue #919: a row without a recorded value is one the app laid out on opening the session.
+        let logged = (day.exercises ?? []).contains { slot in
+            data.loggedSets(slot).contains { ExchangeData.holdsRecordedValue($0) }
+        } || day.cycling?.result != nil
         return .compact([
             "dayId": .string(day.id.uuidString),
             "date": dayLabel(day.date),

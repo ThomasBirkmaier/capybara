@@ -111,8 +111,8 @@ struct FocusToolsTests {
         let url = ExchangeFixture.contextFile(in: folder)
         let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         let estimate = #""profile":{"thresholdEstimate":{"watts":207,"low":196,"high":218,"floorWatts":193,"#
-            + #""heartRateWatts":207.3,"heartRateBand":11.2,"rides":9,"thresholdHeartRate":163,"#
-            + #""thresholdHeartRateAssumed":true,"aerobicHeartRate":130,"aerobicWatts":133,"proposedWatts":195,"#
+            + #""heartRateWatts":207.3,"heartRateBand":11.2,"rides":9,"thresholdHeartRate":165,"#
+            + #""thresholdHeartRateAssumed":true,"aerobicHeartRate":132,"aerobicWatts":133,"proposedWatts":195,"#
             + #""carriedFrom":"2026-08-01T10:00:00.000+02:00","thresholdHeartRateSource":"learned","#
             + #""thresholdHeartRateRide":"2026-10-03T09:00:00.000+02:00","#
             + #""segments":[{"date":"2026-11-05T18:00:00.000+01:00","seconds":960,"watts":181.2,"heartRate":155}]},"#

@@ -167,3 +167,51 @@ nonisolated public enum CoachNotesValidator {
         }
     }
 }
+
+// MARK: - Reading (issue #892, review L28)
+
+nonisolated public extension CoachNotes {
+    /// The notebook as the page shows it: every list cut to the length the extension writes it
+    /// within, and every text to its limit. The extension never writes more, but the app reads
+    /// whatever file lies in the folder, and a hand-made one with thousands of entries or a
+    /// megabyte of text mustn't hang the page.
+    func boundedForDisplay() -> CoachNotes {
+        typealias Limits = CoachNotesValidator.Limits
+        func cut(_ text: String, _ limit: Int) -> String { text.count > limit ? String(text.prefix(limit)) : text }
+        var notes = self
+        notes.issues = issues.prefix(Limits.issues).map { issue in
+            var issue = issue
+            issue.title = cut(issue.title, Limits.issueTitle)
+            issue.summary = cut(issue.summary, Limits.issueSummary)
+            issue.helps = issue.helps.map { cut($0, Limits.issueHelps) }
+            issue.check = issue.check.map { cut($0, Limits.issueCheck) }
+            return issue
+        }
+        if var week = week {
+            week.note = week.note.map { cut($0, Limits.weekNote) }
+            let days = week.days.sorted { $0.key < $1.key }.prefix(Self.weekDayLimit)
+            week.days = Dictionary(uniqueKeysWithValues: days.map { ($0.key, $0.value) })
+            notes.week = week
+        }
+        notes.agreements = agreements.prefix(Limits.agreements).map { agreement in
+            var agreement = agreement
+            agreement.text = cut(agreement.text, Limits.agreementText)
+            return agreement
+        }
+        notes.decisions = decisions.prefix(Limits.decisions).map { decision in
+            var decision = decision
+            decision.title = cut(decision.title, Limits.decisionTitle)
+            decision.reason = decision.reason.map { cut($0, Limits.decisionReason) }
+            return decision
+        }
+        if var preferences = preferences {
+            preferences.likes = preferences.likes.prefix(Limits.preferencesPerList).map { cut($0, Limits.preference) }
+            preferences.avoids = preferences.avoids.prefix(Limits.preferencesPerList).map { cut($0, Limits.preference) }
+            notes.preferences = preferences
+        }
+        return notes
+    }
+
+    /// Days of the week plan shown at most: a fortnight.
+    static let weekDayLimit = 14
+}

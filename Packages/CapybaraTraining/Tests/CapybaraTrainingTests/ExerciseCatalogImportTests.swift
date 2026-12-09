@@ -136,7 +136,7 @@ struct ExerciseCatalogImportTests {
             "Main Lifts", "Squat Variations", "Bench Variations", "Deadlift Variations",
             "Legs", "Back", "Chest", "Shoulders", "Arms", "Core"
         ]
-        #expect(Set(lifts?.sortedChildren.map(\.name) ?? []) == liftingGroupNames)
+        #expect(Set(lifts?.children.map(\.name) ?? []) == liftingGroupNames)
 
         // The four movement groups stay top-level.
         let movementNames: Set<String> = ["Warm-Up", "Mobility", "Stretching", "Rehab / Prehab"]

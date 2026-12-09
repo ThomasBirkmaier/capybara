@@ -189,6 +189,8 @@ struct RideSearchField: View {
             TextField("Search rides", text: $text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                // Issue #879: Return reads "Search" and hides the keyboard, like dragging the list.
+                .submitLabel(.search)
         }
         .padding(.horizontal, CapyTheme.space12)
         .frame(minHeight: CapyTheme.minTarget)

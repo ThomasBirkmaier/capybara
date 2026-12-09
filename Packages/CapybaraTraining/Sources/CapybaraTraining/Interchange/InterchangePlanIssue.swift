@@ -69,6 +69,12 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case durationNotAllowed
         case repsNotAllowed
         case amrapOnTime
+        /// Issue #891: a weight, hold or other value beyond what a person can do.
+        case valueTooLarge
+        /// Issue #891: a date before 1990 or too far ahead.
+        case dateOutOfRange
+        /// Issue #892: more days, exercises or sets than any plan holds (`InterchangePlanLimits`).
+        case tooManyEntries
         // Week plans (issue #518)
         case weekUnknownBlock
         case weekBlockClosed
@@ -99,6 +105,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case logRideDay
         case logDayNotOpen
         case logDayInFuture
+        /// Issue #919: the training date lies more than four weeks from the planned day.
+        case logDateFarFromPlan
         // Focus files (issue #658)
         case focusEmpty
         case focusUnknownLift
@@ -120,6 +128,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case revisionRemoveWithChanges
         case revisionKindChange
         case revisionNewDayIncomplete
+        /// Issue #919: a new day that the week already holds, open, with the same exercises or ride.
+        case revisionNewDayExists
         case revisionOverlapsBlock
         case revisionWeekNotRemovable
         // Issue #579: whose plan it is

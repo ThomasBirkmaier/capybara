@@ -324,6 +324,15 @@ private struct PowerCurveRadar: View {
         .accessibilityElement()
         .accessibilityLabel(Text("Power curve"))
         .accessibilityValue(Text(verbatim: PowerCurveText.accessibilityValue(overview)))
+        // Review re-check (L39): swiping up and down picks the spokes, as a tap does.
+        .accessibilityHint(Text("Swipe up or down to pick a duration."))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onSelect(((selected ?? -1) + 1) % Self.count)
+            case .decrement: onSelect(((selected ?? 0) - 1 + Self.count) % Self.count)
+            @unknown default: break
+            }
+        }
     }
 
     /// The unit vector of spoke `index`, clockwise from the top.
@@ -468,9 +477,7 @@ private struct PowerCurveChart: View {
 
     /// The same for every period of the scale (issue #871), so paging never moves the axis.
     private var domain: ClosedRange<Double> {
-        let low = Double(overview.axisWatts?.lowerBound ?? 100)
-        let high = Double(overview.axisWatts?.upperBound ?? 1_000)
-        return max(10, low * 0.85)...max(high * 1.08, low + 1)
+        PowerCurve.axisDomain(overview.axisWatts)
     }
 
     var body: some View {

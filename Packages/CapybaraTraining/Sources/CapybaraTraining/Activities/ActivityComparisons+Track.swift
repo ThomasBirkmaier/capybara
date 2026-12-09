@@ -30,17 +30,33 @@ extension ActivityComparisons {
         return track(positions)
     }
 
-    /// `positions` in their order, resampled every `trackStepMeters` along the way.
+    /// Issue #891: a jump between two recorded positions longer than this is a bad GPS fix (a
+    /// device writing 0°, 0°) or a damaged file, not a road; it isn't filled in. A tunnel or a
+    /// lost fix for a few kilometers still is.
+    nonisolated public static let maxFilledJumpMeters = 50_000.0
+    /// Issue #891: the most positions a track keeps, 2,000 km at `trackStepMeters`.
+    nonisolated public static let maxTrackPositions = 40_000
+
+    /// `positions` in their order, resampled every `trackStepMeters` along the way; a jump longer
+    /// than `maxFilledJumpMeters` continues from its far end without positions in between, and the
+    /// track ends after `maxTrackPositions`.
     nonisolated public static func track(_ positions: [Coordinate]) -> [Coordinate] {
         guard var previous = positions.first else { return [] }
         var track = [previous]
         // How far the last position of `track` lies behind `previous` along the way.
         var covered = 0.0
         for position in positions.dropFirst() {
+            guard track.count < maxTrackPositions else { return track }
             let step = meters(previous, position)
             guard step > 0 else { continue }
+            if step > maxFilledJumpMeters {
+                track.append(position)
+                covered = 0
+                previous = position
+                continue
+            }
             var along = trackStepMeters - covered
-            while along <= step {
+            while along <= step, track.count < maxTrackPositions {
                 let share = along / step
                 track.append(Coordinate(
                     latitude: previous.latitude + (position.latitude - previous.latitude) * share,
@@ -51,7 +67,9 @@ extension ActivityComparisons {
             covered = step - (along - trackStepMeters)
             previous = position
         }
-        if let last = track.last, meters(last, previous) > 0 { track.append(previous) }
+        if track.count < maxTrackPositions, let last = track.last, meters(last, previous) > 0 {
+            track.append(previous)
+        }
         return track
     }
 

@@ -42,8 +42,7 @@ struct ExerciseCardActions {
 /// disappear. A **skipped** exercise (issue #415, `PlannedExercise.status`) renders similarly
 /// inert — a quiet "Skipped" badge next to the name, rows dimmed and non-interactive (already-
 /// logged rows stay `.completed`, open ones render `.upcoming`, never `.active`) — but the gear
-/// stays available so the skip can be undone; the card is otherwise still shown (never hidden by
-/// the #391 eye toggle).
+/// stays available so the skip can be undone; the card is otherwise still shown.
 /// Compact mode (issue #298, `isCollapsed`) instead draws a single header line — kind icon +
 /// name, a right-aligned completed/total progress chip, and the gear on every interactive card —
 /// that taps (`onToggleExpand`) to expand into the full card above; read-only collapsed cards keep

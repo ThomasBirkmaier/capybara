@@ -72,7 +72,10 @@ public enum InterchangeHistoryOneRepMaxes {
     /// touched where something differs. Returns `true` when the pass ran to completion (also
     /// with nothing to repair), `false` when a fetch failed.
     @discardableResult
-    public static func repairImportedBlocks(context: ModelContext, calendar: Calendar = .current) -> Bool {
+    public static func repairImportedBlocks(
+        context: ModelContext, calendar: Calendar = .current,
+        save: (ModelContext) throws -> Void = { try $0.saveChangesOrThrow() }
+    ) -> Bool {
         guard let blocks = try? context.fetch(FetchDescriptor<TrainingBlock>()),
               let snapshots = try? context.fetch(FetchDescriptor<StrengthSnapshot>())
         else { return false }
@@ -88,8 +91,20 @@ public enum InterchangeHistoryOneRepMaxes {
                 changed = true
             }
         }
-        if changed { context.saveChanges() }
-        return true
+        // A fix run again after a failed save finds its changes already made but still unsaved:
+        // they are saved before it counts as done, or the flag would go on unsaved data.
+        guard changed || context.hasChanges else { return true }
+        // Issue #894 (review D4): the flag is stamped only once the save went through, so a
+        // failed one runs the fix again at the next launch. No rollback: it would also throw
+        // away the launch's other pending changes (the profile, the catalog).
+        do {
+            try save(context)
+            return true
+        } catch {
+            // The changes wait in the context: shown like any other failed save.
+            SaveHealth.record(context, succeeded: false)
+            return false
+        }
     }
 
     /// Whether `block` is an imported past block that starts before the athlete's earliest 1RM

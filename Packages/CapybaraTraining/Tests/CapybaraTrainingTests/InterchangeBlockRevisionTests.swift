@@ -340,6 +340,47 @@ struct InterchangeBlockRevisionTests {
             == [.revisionUnknownWeek])
     }
 
+    @Test("A revision that only adds a day can't be imported twice")
+    func sr_41b96989_ak_q6k3_addedDayOnlyOnce() throws {
+        let graph = try makeGraph()
+        let plan = graph.revision([
+            InterchangeBlockRevision.Day(
+                week: graph.week2.id.uuidString, date: Self.date(11), exercises: [slot(graph.squat, sets(5, 7))]
+            )
+        ])
+        let first = try validated(try graph.validate(plan))
+        _ = try graph.apply(first)
+
+        let again = try graph.validate(plan)
+        #expect(errorCodes(again) == [.revisionNewDayExists])
+
+        // Another exercise on the same day is a new session, not the same one again.
+        let other = graph.revision([
+            InterchangeBlockRevision.Day(
+                week: graph.week2.id.uuidString, date: Self.date(11), exercises: [slot(graph.bench, sets(5, 7))]
+            )
+        ])
+        #expect(!errorCodes(try graph.validate(other)).contains(.revisionNewDayExists))
+    }
+
+    @Test("A day moved or added more than two years ahead is refused")
+    func sr_41b96989_ak_qnk1_notTooFarAhead() throws {
+        let graph = try makeGraph()
+        let newWeek = [InterchangeBlockRevision.NewWeek(key: "W3", name: nil, deload: nil, rideScalePercent: nil)]
+        let moved = graph.revision([change(graph.nextWednesday, week: "W3", to: 3 * 365)], newWeeks: newWeek)
+        #expect(errorCodes(try graph.validate(moved)).contains(.dateOutOfRange))
+        let added = graph.revision([
+            InterchangeBlockRevision.Day(
+                week: graph.week2.id.uuidString, date: Self.date(3 * 365),
+                exercises: [slot(graph.squat, sets(5, 6.5))]
+            )
+        ])
+        #expect(errorCodes(try graph.validate(added)).contains(.dateOutOfRange))
+        // Within two years nothing about the date is refused.
+        let near = graph.revision([change(graph.nextWednesday, week: "W3", to: 400)], newWeeks: newWeek)
+        #expect(!errorCodes(try graph.validate(near)).contains(.dateOutOfRange))
+    }
+
     @Test("Removing the last open days ends the block and hands back their calendar events")
     func sr_41b96989_ak_b13g_removeDays() throws {
         let graph = try makeGraph()

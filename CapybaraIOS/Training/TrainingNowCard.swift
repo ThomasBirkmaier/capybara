@@ -273,7 +273,7 @@ struct TrainingNowCard: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .contentTransition(.numericText())
+        .capyNumericText()
         .animation(reduceMotion ? nil : CapyTheme.Motion.tap, value: values)
     }
 
@@ -356,7 +356,10 @@ struct TrainingNowCard: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            // Review L40: 8 pt more to hit above and below, without moving the row.
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
+            .padding(.vertical, -8)
         Button {
             withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
                 selectedSetID = isSelected ? nil : set.id

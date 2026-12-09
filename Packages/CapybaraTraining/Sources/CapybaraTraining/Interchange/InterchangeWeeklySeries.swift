@@ -132,9 +132,9 @@ nonisolated extension InterchangeWeeklySeries {
                     )
                 }
             }
-            rides += weeks.compactMap(rideRow)
+            rides += weeks.compactMap { rideRow($0) }
         }
-        return InterchangeWeeklySeries(lifts: lifts.mapValues(sortedCells), rides: sortedCells(rides))
+        return InterchangeWeeklySeries(lifts: lifts.mapValues { sortedCells($0) }, rides: sortedCells(rides))
     }
 
     static func cycleWeeks(of block: TrainingBlock) -> [Week] {

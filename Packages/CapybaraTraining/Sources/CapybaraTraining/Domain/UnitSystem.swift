@@ -11,6 +11,13 @@ nonisolated public enum UnitSystem: String, CaseIterable, Codable, Sendable {
     /// Exact conversion factor: 1 lb = 0.45359237 kg (international avoirdupois pound).
     public static let kilogramsPerPound = 0.45359237
 
+    /// Review L32: the unit a new install starts with, pounds where the region measures in US
+    /// customary units and kilograms everywhere else (gyms in the United Kingdom weigh in
+    /// kilograms too).
+    public static func startingUnit(for system: Locale.MeasurementSystem) -> UnitSystem {
+        system == .us ? .lb : .kg
+    }
+
     /// Converts a canonical kilogram value into this unit.
     public func fromKg(_ kg: Double) -> Double {
         switch self {

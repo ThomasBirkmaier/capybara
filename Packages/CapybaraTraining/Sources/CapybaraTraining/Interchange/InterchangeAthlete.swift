@@ -65,7 +65,9 @@ nonisolated public struct InterchangeAthlete: Equatable, Hashable, Sendable {
     /// Compared case-insensitively, as on the Mac and in iCloud Drive.
     public static func folderNames(for athletes: [InterchangeAthlete]) -> [UUID: String] {
         let coached = athletes.filter(\.isCoached)
-        let base = Dictionary(uniqueKeysWithValues: coached.map { ($0.id, sanitizedFolderName($0.name)) })
+        let base = Dictionary(
+            coached.map { ($0.id, sanitizedFolderName($0.name)) }, uniquingKeysWith: { first, _ in first }
+        )
         let counts = Dictionary(grouping: base.values, by: { $0.lowercased() }).mapValues(\.count)
         return base.reduce(into: [:]) { result, entry in
             let shared = (counts[entry.value.lowercased()] ?? 0) > 1

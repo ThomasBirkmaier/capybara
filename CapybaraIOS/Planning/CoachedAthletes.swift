@@ -176,6 +176,7 @@ struct CoachedAthleteScreen: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
+    @Environment(CalendarSync.self) private var calendarSync
     @Environment(ClaudeExchangeController.self) private var exchange
     @Query private var profiles: [AthleteProfile]
     @Query private var blocks: [TrainingBlock]
@@ -463,9 +464,7 @@ struct CoachedAthleteScreen: View {
     }
 
     private func delete(_ block: TrainingBlock) {
-        router.popPlanning(belowBlock: block.id)
-        modelContext.delete(block)
-        modelContext.saveChanges()
+        router.delete(block, context: modelContext, calendarSync: calendarSync)
         blockToDelete = nil
     }
 }

@@ -72,6 +72,7 @@ private struct PlanBlockActions: ViewModifier {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
+    @Environment(CalendarSync.self) private var calendarSync
     @State private var showEdit = false
     @State private var showDelete = false
     @State private var blockToClose: TrainingBlock?
@@ -135,9 +136,7 @@ private struct PlanBlockActions: ViewModifier {
     /// screen of it must not outlive it. A stopwatch on one of its days self-heals (#254).
     private func delete() {
         guard let block else { return }
-        router.popPlanning(belowBlock: block.id)
-        modelContext.delete(block)
-        modelContext.saveChanges()
+        router.delete(block, context: modelContext, calendarSync: calendarSync)
     }
 }
 

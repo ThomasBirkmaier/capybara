@@ -109,6 +109,8 @@ struct ExerciseLibraryScreen: View {
         }
         .capyListBackground()
         .searchable(text: $searchText, prompt: Text("Search or create an exercise"))
+        // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Exercise library")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -245,24 +247,9 @@ struct ExerciseLibraryScreen: View {
         return parts.joined(separator: " ")
     }
 
+    /// Issue #899: the name stays in past blocks, the 1RM entries go (`ExerciseLibrary.delete`).
     private func delete(_ exercise: Exercise) {
-        // Stamp the name onto every plan/log row that references this exercise, so past blocks
-        // still read correctly once the relationship nullifies on delete (see PlannedExercise
-        // .displayName — the snapshot is a pure fallback, only shown when no live exercise remains).
-        let planned = (try? modelContext.fetch(FetchDescriptor<PlannedExercise>())) ?? []
-        for slot in planned
-        where slot.exercise?.id == exercise.id || slot.loggedExercise?.id == exercise.id {
-            if slot.exerciseNameSnapshot.isEmpty, let name = slot.effectiveExercise?.name {
-                slot.exerciseNameSnapshot = name
-            }
-        }
-
-        // Clear any own recorded 1RM value AND source so no orphaned entry lingers in the
-        // physiology snapshots.
-        OneRepMax.removeExercise(exercise.id, snapshots: snapshots, context: modelContext)
-
-        modelContext.delete(exercise)
-        modelContext.saveChanges()
+        ExerciseLibrary.delete(exercise, context: modelContext)
         exerciseToDelete = nil
     }
 }

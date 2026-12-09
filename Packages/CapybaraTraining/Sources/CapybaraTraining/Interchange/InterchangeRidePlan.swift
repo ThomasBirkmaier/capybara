@@ -21,8 +21,9 @@ nonisolated public enum InterchangeRidePlan {
     }
 
     /// Every rule `session` breaks; empty = importable. Rules (plan doc "Validation: all or nothing"):
-    /// at least one segment; `seconds > 0`; ranges are `[min, max]` with `0 < min <= max`;
-    /// `erg` needs a power range; `ergWatts > 0` when given; non-empty name.
+    /// at least one segment; `0 < seconds <= 6 h`, at most 24 h in all; ranges are `[min, max]`
+    /// with `0 < min <= max` and no value beyond the unit's `Plausible` limit (issue #891); `erg`
+    /// needs a power range; `0 < ergWatts <= 3000` when given; non-empty name.
     public static func validate(_ session: InterchangeCyclingSession) -> [Issue] {
         var issues: [Issue] = []
         if let templateId = session.templateId {
@@ -45,26 +46,49 @@ nonisolated public enum InterchangeRidePlan {
             issues.append(Issue(path: "segments", message: "A ride needs at least one segment."))
         }
         for (index, segment) in session.segments.enumerated() {
-            let base = "segments[\(index)]"
-            if segment.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                issues.append(Issue(path: "\(base).name", message: "Segment name is empty."))
-            }
-            if segment.seconds <= 0 {
-                issues.append(Issue(
-                    path: "\(base).seconds", message: "Duration must be greater than 0 seconds."
-                ))
-            }
-            issues += rangeIssues(segment.power, path: "\(base).power", unit: "W")
-            issues += rangeIssues(segment.cadence, path: "\(base).cadence", unit: "rpm")
-            issues += rangeIssues(segment.heartRate, path: "\(base).heartRate", unit: "bpm")
-            if segment.mode == .erg, segment.power == nil {
-                issues.append(Issue(
-                    path: "\(base).power", message: "An ERG segment needs a power range [min, max]."
-                ))
-            }
-            if let erg = segment.ergWatts, erg <= 0 {
-                issues.append(Issue(path: "\(base).ergWatts", message: "ERG target must be greater than 0 W."))
-            }
+            issues += segmentIssues(segment, base: "segments[\(index)]")
+        }
+        if session.segments.allSatisfy({ $0.seconds <= Plausible.maxSegmentSeconds }),
+           session.segments.map({ max(0, $0.seconds) }).reduce(0, +) > Plausible.maxRideSeconds {
+            issues.append(Issue(
+                path: "segments", message: "A ride lasts at most \(Plausible.maxRideSeconds / 3_600) hours."
+            ))
+        }
+        return issues
+    }
+
+    /// The rules one segment breaks (`base` is its path, "segments[2]").
+    private static func segmentIssues(_ segment: InterchangeCyclingSession.Segment, base: String) -> [Issue] {
+        var issues: [Issue] = []
+        if segment.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            issues.append(Issue(path: "\(base).name", message: "Segment name is empty."))
+        }
+        if segment.seconds <= 0 {
+            issues.append(Issue(
+                path: "\(base).seconds", message: "Duration must be greater than 0 seconds."
+            ))
+        } else if segment.seconds > Plausible.maxSegmentSeconds {
+            issues.append(Issue(
+                path: "\(base).seconds",
+                message: "A segment lasts at most \(Plausible.maxSegmentSeconds / 3_600) hours."
+            ))
+        }
+        issues += rangeIssues(segment.power, path: "\(base).power", unit: "W", max: Double(Plausible.maxWatts))
+        issues += rangeIssues(
+            segment.cadence, path: "\(base).cadence", unit: "rpm", max: Double(Plausible.maxCadence)
+        )
+        issues += rangeIssues(
+            segment.heartRate, path: "\(base).heartRate", unit: "bpm", max: Double(Plausible.maxHeartRate)
+        )
+        if segment.mode == .erg, segment.power == nil {
+            issues.append(Issue(
+                path: "\(base).power", message: "An ERG segment needs a power range [min, max]."
+            ))
+        }
+        if let erg = segment.ergWatts, erg <= 0 || erg > Plausible.maxWatts {
+            issues.append(Issue(
+                path: "\(base).ergWatts", message: "ERG target must lie between 1 and \(Plausible.maxWatts) W."
+            ))
         }
         return issues
     }
@@ -72,7 +96,7 @@ nonisolated public enum InterchangeRidePlan {
     /// The plan's adjustment of a library day, in percent (also the block's weekly range, #465).
     public static let scalePercentRange = -20...10
 
-    private static func rangeIssues(_ pair: [Double]?, path: String, unit: String) -> [Issue] {
+    private static func rangeIssues(_ pair: [Double]?, path: String, unit: String, max: Double) -> [Issue] {
         guard let pair else { return [] }
         guard pair.count == 2 else {
             return [Issue(path: path, message: "A range is exactly two values [min, max].")]
@@ -80,6 +104,8 @@ nonisolated public enum InterchangeRidePlan {
         var issues: [Issue] = []
         if pair.contains(where: { !$0.isFinite || $0 <= 0 }) {
             issues.append(Issue(path: path, message: "Range values must be greater than 0 \(unit)."))
+        } else if pair.contains(where: { $0 > max }) {
+            issues.append(Issue(path: path, message: "Range values must be at most \(Int(max)) \(unit)."))
         }
         if pair[0] > pair[1] {
             issues.append(Issue(path: path, message: "Range minimum is above its maximum."))

@@ -124,7 +124,8 @@ private struct LoadWeekBars: View {
         .chartYAxis(.hidden)
         .chartReadout(Date.self) { date in readout(at: date) }
         .statsChartMotion()
-        .accessibilityElement()
+        // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Load per week"))
         .accessibilityValue(Text(verbatim: weeks.suffix(4).map { LoadText.whole($0.total) }.joined(separator: ", ")))
     }
@@ -367,6 +368,9 @@ struct ProgressLoadScreen: View {
 
 /// Fitness, fatigue and form as lines, with block bands and deload weeks behind them.
 private struct LoadCurveChart: View {
+    /// Review L43: with "Differentiate Without Color" fatigue is dotted as well, so the three
+    /// lines differ by stroke, not only by colour (form is dashed anyway).
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     let days: [TrainingLoad.Day]
     let windows: [TrainingLoad.BlockWindow]
 
@@ -409,7 +413,9 @@ private struct LoadCurveChart: View {
                     x: .value("Day", day.date), y: .value("Fatigue", day.fatigue), series: .value("Line", "fatigue")
                 )
                     .foregroundStyle(LoadText.fatigueColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                    .lineStyle(StrokeStyle(
+                        lineWidth: 2, lineCap: .round, lineJoin: .round, dash: differentiateWithoutColor ? [1, 4] : []
+                    ))
                 LineMark(
                     x: .value("Day", day.date), y: .value("Form", day.form), series: .value("Line", "form")
                 )
@@ -425,20 +431,21 @@ private struct LoadCurveChart: View {
             DayChartReadout.content(at: date, [
                 DayChartReadout.Series(
                     label: String(localized: "Fitness"), color: LoadText.fitnessColor,
-                    kind: .daily(days.map { (date: $0.date, value: $0.fitness) }), format: LoadText.whole
+                    kind: .daily(days.map { (date: $0.date, value: $0.fitness) }), format: { LoadText.whole($0) }
                 ),
                 DayChartReadout.Series(
                     label: String(localized: "Fatigue"), color: LoadText.fatigueColor,
-                    kind: .daily(days.map { (date: $0.date, value: $0.fatigue) }), format: LoadText.whole
+                    kind: .daily(days.map { (date: $0.date, value: $0.fatigue) }), format: { LoadText.whole($0) }
                 ),
                 DayChartReadout.Series(
                     label: String(localized: "Form"), color: LoadText.formColor,
-                    kind: .daily(days.map { (date: $0.date, value: $0.form) }), format: LoadText.signed
+                    kind: .daily(days.map { (date: $0.date, value: $0.form) }), format: { LoadText.signed($0) }
                 )
             ])
         }
         .statsChartMotion()
-        .accessibilityElement()
+        // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Fitness, fatigue and form"))
         .accessibilityValue(Text(verbatim: days.last.map { LoadText.figures($0) } ?? ""))
     }

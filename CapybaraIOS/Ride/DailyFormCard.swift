@@ -106,7 +106,7 @@ struct RideStepper: View {
                 .lineLimit(1)
                 .fixedSize()
                 .frame(minWidth: 56)
-                .contentTransition(.numericText())
+                .capyNumericText()
             button("plus", direction: 1, enabled: canIncrease)
         }
         .accessibilityElement(children: .ignore)

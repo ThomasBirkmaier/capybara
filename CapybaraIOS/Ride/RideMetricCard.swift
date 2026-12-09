@@ -125,17 +125,18 @@ struct RideMetricCard<Accessory: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space4) {
                 Text(valueText)
                     .font(.system(size: 40, weight: .heavy, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText())
+                    .capyNumericText()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                // Review L42: the small labels follow the text size (the screen caps it at AX1).
                 Text(metric.unit)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
             }
             .opacity(isPaused ? 0.5 : 1)
             if let zone {
                 Text(RideZoneStyle.chipText(zone))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(RideZoneStyle.color(zone.number))
                     .lineLimit(1)
                     .padding(.horizontal, CapyTheme.space8)
@@ -145,7 +146,7 @@ struct RideMetricCard<Accessory: View>: View {
             }
             if let statusText {
                 Text(statusText)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(statusColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

@@ -286,6 +286,37 @@ struct TodaySessionPreviewTests {
         #expect(lines.map(\.weight) == [.bodyweight, .bodyweight, nil])
     }
 
+    /// Review L31: without any 1-rep max the weights stay "–", and the card says where to enter one.
+    @Test("The card asks for a 1-rep max only while none is known and a loaded exercise has no weight")
+    func sr_f61f4c1f_ak_j389_asksForOneRepMax() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let fixture = makeDay(in: context)
+        let (_, squat) = add("Squat", kind: .mainLift, sets: 3, reps: 5, order: 0, to: fixture.day, in: context)
+        add("Push-Up", load: .bodyweight, order: 1, to: fixture.day, in: context)
+        var lines = TodaySessionPreview.lines(for: fixture.day, allMetrics: [squat], snapshots: [], increment: 2.5)
+        #expect(TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: lines, snapshots: []))
+
+        // An athlete's own 1-rep max, of any lift, ends it.
+        let snapshot = StrengthSnapshot()
+        snapshot.effectiveDate = .distantPast
+        context.insert(snapshot)
+        snapshot.oneRepMaxes = [UUID(): 100]
+        #expect(!TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: lines, snapshots: [snapshot]))
+
+        // So does one the block plans with.
+        fixture.block.plannedOneRepMaxes = [squat.id: 180]
+        lines = TodaySessionPreview.lines(for: fixture.day, allMetrics: [squat], snapshots: [], increment: 2.5)
+        #expect(!TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: lines, snapshots: []))
+
+        // A day of bodyweight work only, or a ride, never asks.
+        fixture.block.plannedOneRepMaxes = [:]
+        let bodyweightOnly = lines.filter { $0.weight == .bodyweight }
+        #expect(!TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: bodyweightOnly, snapshots: []))
+        fixture.day.sessionType = .cycling
+        #expect(!TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: lines, snapshots: []))
+    }
+
     @Test("Skipped exercises are left out; nothing is written to the day")
     func sr_f61f4c1f_ak_m3x2_skippedLeftOut() throws {
         let container = try TestSchema.makeContainer()

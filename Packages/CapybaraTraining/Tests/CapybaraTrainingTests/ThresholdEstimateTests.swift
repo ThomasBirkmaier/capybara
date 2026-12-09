@@ -15,11 +15,11 @@ struct ThresholdEstimateTests {
         parts.flatMap { Array(repeating: $0.value, count: $0.seconds) }
     }
 
-    /// A ride with a light and a hard segment on the line `60 + 0.5 × W`, moved by `offset` beats.
+    /// A ride with a light and a hard segment on the line `62 + 0.5 × W`, moved by `offset` beats.
     private func ride(_ day: Double, offset: Double = 0, light: Double = 120, hard: Double = 190) -> ThresholdEstimate.Ride {
         ThresholdEstimate.Ride(date: date(day), segments: [
-            SteadySegment(start: 0, seconds: 600, watts: light, heartRate: 60 + 0.5 * light + offset),
-            SteadySegment(start: 900, seconds: 600, watts: hard, heartRate: 60 + 0.5 * hard + offset)
+            SteadySegment(start: 0, seconds: 600, watts: light, heartRate: 62 + 0.5 * light + offset),
+            SteadySegment(start: 900, seconds: 600, watts: hard, heartRate: 62 + 0.5 * hard + offset)
         ])
     }
 
@@ -96,18 +96,18 @@ struct ThresholdEstimateTests {
     func sr_06d79c86_ak_ygg3_line() throws {
         let line = try #require(ThresholdEstimate.line(rides(), at: date(60)))
         #expect(abs(line.slope - 0.5) < 1e-9)
-        #expect(abs(line.intercept - 60) < 1e-6)
+        #expect(abs(line.intercept - 62) < 1e-6)
         #expect(line.rides == 6)
-        #expect(abs(line.watts(atHeartRate: 163) - 206) < 1e-6)
-        #expect(line.band(atHeartRate: 163) < 1e-6)
+        #expect(abs(line.watts(atHeartRate: 165) - 206) < 1e-6)
+        #expect(line.band(atHeartRate: 165) < 1e-6)
     }
 
     @Test("Scatter between the rides widens the band, more so far from the powers ridden")
     func sr_06d79c86_ak_ygg3_band() throws {
         let line = try #require(ThresholdEstimate.line(rides(noise: 4), at: date(60)))
         #expect(abs(line.slope - 0.5) < 1e-9)
-        #expect(abs(line.band(atHeartRate: 163) - 9.05) < 0.05)
-        #expect(line.band(atHeartRate: 140) < line.band(atHeartRate: 163))
+        #expect(abs(line.band(atHeartRate: 165) - 9.05) < 0.05)
+        #expect(line.band(atHeartRate: 140) < line.band(atHeartRate: 165))
     }
 
     @Test("No line from too few rides, too little spread of power, or rides out of the window")
@@ -124,18 +124,18 @@ struct ThresholdEstimateTests {
     @Test("The estimate is the heart rate's value, its range held up by the floor")
     func sr_06d79c86_ak_yd6f_current() throws {
         let current = try #require(
-            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 200, thresholdHeartRate: 163, at: date(60))
+            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 200, thresholdHeartRate: 165, at: date(60))
         )
         #expect(current.watts == 206)
         #expect(current.low == 200)
         #expect(current.high == 215)
         #expect(current.fromHeartRate?.rides == 6)
         let below = try #require(
-            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 163, at: date(60))
+            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 165, at: date(60))
         )
         #expect(below.low == 197)
         let above = try #require(
-            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 220, thresholdHeartRate: 163, at: date(60))
+            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 220, thresholdHeartRate: 165, at: date(60))
         )
         #expect(above.watts == 220)
         #expect(above.low == 220)
@@ -145,22 +145,22 @@ struct ThresholdEstimateTests {
     @Test("Without a line, an LTHR or a narrow band only the floor is left")
     func sr_06d79c86_ak_yd6f_floorOnly() {
         let floor = ThresholdEstimate.Current(watts: 193, low: 193, high: 193, floorWatts: 193)
-        #expect(ThresholdEstimate.current(rides: [], floorWatts: 193, thresholdHeartRate: 163, at: date(60)) == floor)
+        #expect(ThresholdEstimate.current(rides: [], floorWatts: 193, thresholdHeartRate: 165, at: date(60)) == floor)
         #expect(
             ThresholdEstimate.current(rides: rides(), floorWatts: 193, thresholdHeartRate: nil, at: date(60)) == floor
         )
         #expect(
-            ThresholdEstimate.current(rides: rides(noise: 20), floorWatts: 193, thresholdHeartRate: 163, at: date(60))
+            ThresholdEstimate.current(rides: rides(noise: 20), floorWatts: 193, thresholdHeartRate: 165, at: date(60))
                 == floor
         )
-        #expect(ThresholdEstimate.current(rides: [], floorWatts: nil, thresholdHeartRate: 163, at: date(60)) == nil)
+        #expect(ThresholdEstimate.current(rides: [], floorWatts: nil, thresholdHeartRate: 165, at: date(60)) == nil)
     }
 
     @Test("Issue #736: over a gap the last estimate is carried, its band widening each week")
     func sr_a79c4d45_ak_mtbd_carried() throws {
         // The six rides end on day 45; by day 115 only two lie in the window.
         let carried = try #require(
-            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 163, at: date(115))
+            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 165, at: date(115))
         )
         #expect(carried.carriedFrom == date(45))
         #expect(carried.watts == 206)
@@ -171,30 +171,30 @@ struct ThresholdEstimateTests {
         #expect(carried.high == Int((206 + band).rounded()))
         // A floor above the carried value wins.
         let above = try #require(
-            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 240, thresholdHeartRate: 163, at: date(115))
+            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 240, thresholdHeartRate: 165, at: date(115))
         )
         #expect(above.watts == 240)
         #expect(above.low == 240)
         // Issue #758: after 181 days it is still carried, faded like a past day's estimate; after
         // two years only the floor is left.
-        let base = try #require(ThresholdEstimate.fromHeartRate(rides(noise: 4), thresholdHeartRate: 163, at: date(45)))
+        let base = try #require(ThresholdEstimate.fromHeartRate(rides(noise: 4), thresholdHeartRate: 165, at: date(45)))
         let faded = try #require(
-            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 163, at: date(45 + 181))
+            ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 165, at: date(45 + 181))
         )
         #expect(faded.carriedFrom == date(45))
         #expect(faded.watts == Int((base.watts * PowerProfileTimeline.fade(ageDays: 181)).rounded()))
         #expect(faded.watts < carried.watts)
         #expect(faded.low == 180)
         let late = ThresholdEstimate.current(
-            rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 163, at: date(45 + 731)
+            rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 165, at: date(45 + 731)
         )
         #expect(late == ThresholdEstimate.Current(watts: 180, low: 180, high: 180, floorWatts: 180))
         // A fresh estimate isn't carried.
-        let fresh = ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 163, at: date(60))
+        let fresh = ThresholdEstimate.current(rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 165, at: date(60))
         #expect(fresh?.carriedFrom == nil)
         // A carried estimate never lowers the FTP.
         let earlier = ThresholdEstimate.current(
-            rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 163, at: date(101)
+            rides: rides(noise: 4), floorWatts: 180, thresholdHeartRate: 165, at: date(101)
         )
         #expect(earlier?.carriedFrom != nil)
         #expect(ThresholdEstimate.proposal(entered: 300, now: carried, earlier: earlier) == nil)
@@ -215,7 +215,7 @@ struct ThresholdEstimateTests {
                 // Hard but more than five years before (issue #758).
                 .init(date: date(-1_900), twentyMinutePower: 200, twentyMinuteHeartRate: 185)
             ],
-            current: PowerProfile(thresholdWatts: 200, maxHeartRate: 183), currentSince: date(-400)
+            current: PowerProfile(thresholdWatts: 200, maxHeartRate: 185), currentSince: date(-400)
         )
         let learned = try #require(timeline.hardRideThresholdHeartRate(at: date(130)))
         #expect(learned.heartRate == 162)
@@ -223,28 +223,28 @@ struct ThresholdEstimateTests {
         #expect(timeline.hardRideThresholdHeartRate(at: date(90)) == nil)
 
         let reading = try #require(
-            ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183), learned: learned)
+            ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185), learned: learned)
         )
         #expect(reading.heartRate == 162)
         #expect(reading.source == .learned(date(100)))
-        let assumed = try #require(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183), learned: nil))
-        #expect(assumed.heartRate == 163)
+        let assumed = try #require(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185), learned: nil))
+        #expect(assumed.heartRate == 165)
         #expect(assumed.source == .assumed)
         let entered = try #require(
-            ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183, thresholdHeartRate: 165), learned: learned)
+            ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185, thresholdHeartRate: 168), learned: learned)
         )
-        #expect(entered.heartRate == 165)
+        #expect(entered.heartRate == 168)
         #expect(entered.source == .entered)
         // Below 85 % of the maximum it is no LTHR: the rides were only hard against their own FTP.
         let easy = PowerProfileTimeline.HardRideHeartRate(heartRate: 124, date: date(100))
-        let fallback = try #require(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183), learned: easy))
+        let fallback = try #require(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185), learned: easy))
         #expect(fallback.source == .assumed)
         #expect(ThresholdEstimate.thresholdHeartRate(nil, learned: easy)?.source == .learned(date(100)))
     }
 
     @Test("A proposal needs the range to clear the entered FTP by a step, now and two weeks ago")
     func sr_8bef63d8_ak_vnxx_proposal() {
-        let estimate = ThresholdEstimate.FromHeartRate(watts: 206, band: 9, rides: 6, thresholdHeartRate: 163)
+        let estimate = ThresholdEstimate.FromHeartRate(watts: 206, band: 9, rides: 6, thresholdHeartRate: 165)
         let now = ThresholdEstimate.Current(watts: 206, low: 197, high: 215, floorWatts: 193, fromHeartRate: estimate)
         let before = ThresholdEstimate.Current(watts: 204, low: 196, high: 212, floorWatts: 193, fromHeartRate: estimate)
         #expect(ThresholdEstimate.proposal(entered: 190, now: now, earlier: before)?.proposed == 195)
@@ -261,19 +261,19 @@ struct ThresholdEstimateTests {
 
     @Test("The LTHR is the entered one, else 89 % of the maximum; the aerobic power is read at 80 % of it")
     func sr_06d79c86_ak_yd6f_heartRates() {
-        #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183, thresholdHeartRate: 165)) == 165)
-        #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183)) == 163)
-        #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 183, thresholdHeartRate: 0)) == 163)
+        #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185, thresholdHeartRate: 168)) == 168)
+        #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185)) == 165)
+        #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(maxHeartRate: 185, thresholdHeartRate: 0)) == 165)
         #expect(ThresholdEstimate.thresholdHeartRate(PowerProfile(thresholdWatts: 190)) == nil)
         #expect(ThresholdEstimate.thresholdHeartRate(nil) == nil)
-        #expect(ThresholdEstimate.aerobicHeartRate(thresholdHeartRate: 163) == 130)
+        #expect(ThresholdEstimate.aerobicHeartRate(thresholdHeartRate: 165) == 132)
     }
 
     @Test("Over time: a point per ride day once the line stands")
     func sr_8bef63d8_ak_vghv_overTime() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        let points = ThresholdEstimate.series(rides(), thresholdHeartRate: 163, calendar: calendar)
+        let points = ThresholdEstimate.series(rides(), thresholdHeartRate: 165, calendar: calendar)
         #expect(points.map(\.date) == [date(38), date(45)])
         let last = try #require(points.last)
         #expect(last.aerobicWatts == 140)
@@ -286,10 +286,10 @@ struct ThresholdEstimateTests {
     @MainActor
     func sr_8bef63d8_ak_vghv_record() throws {
         let all = rides(noise: 4) + [ride(-60)]
-        let current = ThresholdEstimate.current(rides: all, floorWatts: 193, thresholdHeartRate: 163, at: date(60))
-        var standing = ThresholdEstimate.Standing(current: current, thresholdHeartRate: 163)
+        let current = ThresholdEstimate.current(rides: all, floorWatts: 193, thresholdHeartRate: 165, at: date(60))
+        var standing = ThresholdEstimate.Standing(current: current, thresholdHeartRate: 165)
         standing.assumesThresholdHeartRate = true
-        standing.aerobicHeartRate = 130
+        standing.aerobicHeartRate = 132
         standing.aerobicWatts = 140
         standing.rides = all
         let record = try #require(InterchangeExport.ThresholdEstimateRecord(standing, now: date(60)))
@@ -300,7 +300,7 @@ struct ThresholdEstimateTests {
         #expect(record.heartRateWatts == 206)
         #expect(record.heartRateBand == 9)
         #expect(record.rides == 6)
-        #expect(record.thresholdHeartRate == 163)
+        #expect(record.thresholdHeartRate == 165)
         #expect(record.thresholdHeartRateAssumed == true)
         #expect(record.aerobicWatts == 140)
         #expect(record.proposedWatts == nil)

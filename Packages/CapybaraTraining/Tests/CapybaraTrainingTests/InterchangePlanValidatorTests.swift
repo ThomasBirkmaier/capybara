@@ -196,6 +196,26 @@ struct InterchangePlanValidatorTests {
         return InterchangePlan.Day(date: date, sessionType: "cycling", cycling: threshold)
     }
 
+    @Test("A day before 1990 or more than two years ahead is refused (#891)")
+    func sr_44e39916_ak_sfzk_dateWindow() throws {
+        var plan = try Self.fixture()
+        let last = try #require(plan.weeks.last?.days.last?.date)
+        let farAhead = try #require(Self.calendar.date(byAdding: .year, value: 3, to: last))
+        plan.weeks.append(InterchangePlan.Week(
+            name: "W9", days: [InterchangePlan.Day(date: farAhead, sessionType: "cycling", cycling: Self.threshold)]
+        ))
+        #expect(Self.errorCodes(plan).contains(.dateOutOfRange))
+
+        plan = try Self.fixture()
+        let ancient = Date(timeIntervalSince1970: -62_135_596_800)  // year 0001
+        plan.weeks.insert(InterchangePlan.Week(
+            name: "W0", days: [InterchangePlan.Day(date: ancient, sessionType: "cycling", cycling: Self.threshold)]
+        ), at: 0)
+        #expect(Self.errorCodes(plan).contains(.dateOutOfRange))
+
+        #expect(!Self.errorCodes(try Self.fixture()).contains(.dateOutOfRange))
+    }
+
     @Test("A ride needs no training weekday and may share a date with a strength day")
     func sr_9ee19a30_ak_v3f2_rideTrack() throws {
         var plan = try Self.fixture()
@@ -274,6 +294,57 @@ struct InterchangePlanValidatorTests {
             .init("Tempo", seconds: 900, power: RelativePowerTarget(.threshold, 80, 85))
         ]
     )
+
+    @Test("Segments over 6 h, rides over 24 h and targets beyond 3,000 W, 250 rpm or 250 bpm are refused (#891)")
+    func sr_9ee19a30_ak_msrn_valuesNobodyRides() throws {
+        func codes(_ change: (inout InterchangeCyclingSession) -> Void) throws -> Set<InterchangePlanIssue.Code> {
+            var plan = try Self.fixture()
+            var day = Self.ride(daysAfterStart: 5, plan: plan)
+            var session = try #require(day.cycling)
+            change(&session)
+            day.cycling = session
+            plan.weeks[0].days.append(day)
+            return Self.errorCodes(plan)
+        }
+        #expect(try codes { _ in }.isEmpty)
+        #expect(try codes { $0.segments[0].seconds = Int.max } == [.invalidRide])
+        #expect(try codes { $0.segments[0].seconds = 6 * 3_600 + 1 } == [.invalidRide])
+        #expect(try codes { $0.segments[0].seconds = 6 * 3_600 }.isEmpty)
+        #expect(try codes { session in
+            session.segments = Array(repeating: session.segments[0], count: 5)
+            for index in session.segments.indices { session.segments[index].seconds = 5 * 3_600 }
+        } == [.invalidRide])
+        #expect(try codes { $0.segments[1].power = [1e30, 1e30] } == [.invalidRide])
+        #expect(try codes { $0.segments[1].power = [250, 3_001] } == [.invalidRide])
+        #expect(try codes { $0.segments[1].cadence = [90, 251] } == [.invalidRide])
+        #expect(try codes { $0.segments[1].heartRate = [150, 251] } == [.invalidRide])
+        #expect(try codes { $0.segments[1].ergWatts = 3_001 } == [.invalidRide])
+        #expect(try codes { $0.segments[1].ergWatts = 3_000 }.isEmpty)
+
+        var plan = try Self.fixture()
+        var template = Self.tempoTemplate
+        template.segments[0].seconds = 6 * 3_600 + 1
+        plan.rideTemplates = [template]
+        #expect(Self.errorCodes(plan) == [.invalidRideTemplate])
+    }
+
+    @Test("A new ride template over 24 hours or above 250 rpm is refused")
+    func sr_9ee19a30_ak_cfzj_templateLimits() throws {
+        func codes(_ change: (inout RideTemplate) -> Void) throws -> Set<InterchangePlanIssue.Code> {
+            var plan = try Self.fixture()
+            var template = Self.tempoTemplate
+            change(&template)
+            plan.rideTemplates = [template]
+            return Self.errorCodes(plan)
+        }
+        #expect(try codes { _ in }.isEmpty)
+        #expect(try codes { template in
+            template.segments = Array(repeating: template.segments[0], count: 5)
+            for index in template.segments.indices { template.segments[index].seconds = 5 * 3_600 }
+        } == [.invalidRideTemplate])
+        #expect(try codes { $0.segments[0].cadence = TargetCorridor.Range(90, 251) } == [.invalidRideTemplate])
+        #expect(try codes { $0.segments[0].cadence = TargetCorridor.Range(85, 95) }.isEmpty)
+    }
 
     @Test("A library ride names a known template, carries no segments and scales within −20…+10 %")
     func sr_9ee19a30_ak_q7vf_libraryRideRules() throws {
@@ -589,6 +660,20 @@ struct InterchangePlanValidatorTests {
         #expect(Self.errorCodes(try Self.withSet(0, 0, 0, 0) { $0.weight = 140 }) == [.weightNotAllowed])
         // The new variation (paused squat) as well.
         #expect(Self.errorCodes(try Self.withSet(0, 1, 0, 0) { $0.weight = 120 }) == [.weightNotAllowed])
+    }
+
+    @Test("A weight above 1,000 kg, a hold above an hour and a start 1RM above 1,000 kg are refused (#891)")
+    func sr_01ce7268_ak_zkkg_valuesNobodyReaches() throws {
+        #expect(Self.errorCodes(try Self.withSet(0, 1, 1, 0) { $0.weight = 1e19 }) == [.valueTooLarge])
+        #expect(Self.errorCodes(try Self.withSet(0, 1, 1, 0) { $0.weight = 1_001 }) == [.valueTooLarge])
+        #expect(Self.errorCodes(try Self.withSet(0, 1, 1, 0) { $0.weight = 1_000 }).isEmpty)
+        #expect(Self.errorCodes(try Self.withSet(0, 0, 2, 0) { $0.durationSeconds = 1e19 }) == [.valueTooLarge])
+        #expect(Self.errorCodes(try Self.withSet(0, 0, 2, 0) { $0.durationSeconds = 3_601 }) == [.valueTooLarge])
+        #expect(Self.errorCodes(try Self.withSet(0, 0, 2, 0) { $0.durationSeconds = 3_600 }).isEmpty)
+
+        var plan = try Self.fixture()
+        plan.block.startOneRepMaxes?[0].valueKg = 1e19
+        #expect(Self.errorCodes(plan) == [.invalidStartOneRepMax])
     }
 
     @Test("Loaded accessories need a weight ≥ 0; bodyweight + weight may omit it")

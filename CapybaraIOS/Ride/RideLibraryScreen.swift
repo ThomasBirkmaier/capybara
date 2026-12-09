@@ -16,6 +16,8 @@ struct RideLibraryScreen: View {
             .padding(.vertical, CapyTheme.space12)
         }
         .background(CapyTheme.background)
+        // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Interval library")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -48,7 +48,8 @@ struct ClaudeExchangeScreen: View {
                     Capybara writes capybara-context.json (for planning) into this folder after every \
                     change, and capybara-history.json (all data) when you leave the app. Recommended: \
                     iCloud Drive › Capybara-Claude — Claude reads them there on the Mac; on iPhone, \
-                    share the context file into the Claude app.
+                    share the context file into the Claude app. Claude is Anthropic's AI assistant; \
+                    Capybara never sends anything to it, you decide what Claude reads.
                     """
                 )
             }

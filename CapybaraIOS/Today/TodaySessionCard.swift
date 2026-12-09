@@ -15,6 +15,8 @@ struct TodaySessionCard: View {
     /// Shown above the title when the session isn't today ("Next · Thu, 26 Nov").
     var eyebrow: String?
     var onStart: (() -> Void)?
+    /// Review L31: set while no 1-rep max is known and a weight is missing; leads to the 1RMs.
+    var onEnterOneRepMax: (() -> Void)?
 
     var body: some View {
         CapyCard {
@@ -26,6 +28,9 @@ struct TodaySessionCard: View {
                 }
                 TodaySessionHeader(day: day)
                 TodayPlanContent(day: day, lines: lines, segmentLimit: 5)
+                if let onEnterOneRepMax {
+                    oneRepMaxHint(action: onEnterOneRepMax)
+                }
                 startButton
             }
         }
@@ -37,6 +42,26 @@ struct TodaySessionCard: View {
         if let actionTitle, let onStart {
             pillButton(actionTitle, symbol: symbol, action: onStart)
         }
+    }
+
+    /// "–" alone doesn't say where weights come from: one tappable line to the 1-rep maxes.
+    private func oneRepMaxHint(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: CapyTheme.space8) {
+                Text("Enter your 1-rep maxes to get suggested weights.")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(CapyTheme.accent)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

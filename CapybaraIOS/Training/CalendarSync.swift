@@ -37,22 +37,13 @@ import CapybaraTraining
     /// The scope of a sync asked for but not run yet — waiting for the debounce or for an open
     /// session to close (performance review H2).
     @ObservationIgnored private var waitingScope: CalendarSyncScope?
-    /// `nonisolated(unsafe)` only so `deinit` can unregister it; written once, in `init`.
-    @ObservationIgnored nonisolated(unsafe) private var saveObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var saveObserver: MainQueueObserver?
 
     /// `nil` means the app's shared container; resolved in the body because a default argument is
     /// evaluated outside the main actor.
     init(container: ModelContainer? = nil) {
         self.container = container ?? PersistenceController.shared.container
-        saveObserver = NotificationCenter.default.addObserver(
-            forName: ModelContext.didSave, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleSync(.recent) }
-        }
-    }
-
-    deinit {
-        if let saveObserver { NotificationCenter.default.removeObserver(saveObserver) }
+        saveObserver = MainQueueObserver(ModelContext.didSave) { [weak self] in self?.scheduleSync(.recent) }
     }
 
     // MARK: - Access
@@ -171,12 +162,10 @@ import CapybaraTraining
             descriptor = FetchDescriptor(predicate: #Predicate { $0.calendarEventIdentifier != nil })
         }
         guard let days = try? container.mainContext.fetch(descriptor), !days.isEmpty else { return }
-        let travel = Self.travelMinutes
         var changed = false
         for day in days {
             guard let id = day.calendarEventIdentifier, let event = store.event(withIdentifier: id) else { continue }
-            guard let next = CalendarSessionSync.updated(event.syncContent, for: session(day), travelMinutes: travel)
-            else { continue }
+            guard let next = CalendarSessionSync.updated(event.syncContent, for: session(day)) else { continue }
             event.apply(next)
             do {
                 try store.save(event, span: .thisEvent, commit: false)
@@ -198,10 +187,6 @@ import CapybaraTraining
 
     func session(_ day: TrainingDay) -> CalendarSessionSync.Session {
         CalendarSessionSync.session(for: day, unit: Self.unit)
-    }
-
-    static var travelMinutes: Int {
-        Int(UserDefaults.standard.double(forKey: TrainingSettingsScreen.travelTimeStorageKey))
     }
 
     private static var unit: UnitSystem {

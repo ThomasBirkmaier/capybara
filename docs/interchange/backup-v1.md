@@ -20,7 +20,10 @@ cleanup). App: `CapybaraIOS/Backup/` and `CapybaraIOS/Settings/BackupScreen.swif
 The app reads the store in steps of a few hundred entries and lets the screen run in between
 (performance review H5). If anything saves meanwhile, it stops reading, because what it has read no
 longer fits together, and tries again after two seconds (up to three times in a row, then at the next
-occasion). While a backup is being read or written, restoring is locked.
+occasion). Before writing, it checks the backup as a restore would (issue #895): when a change that
+wasn't saved yet left a link pointing at an entry it didn't read, that backup couldn't be restored, so
+it isn't written; the app reads again the same way and shows the error once the retries ran out.
+While a backup is being read or written, restoring is locked.
 
 After a reinstall no folder is chosen yet, so nothing is written. If the newly chosen folder already
 holds backups, the app pauses automatic backups until the athlete restores or chooses "Keep this
@@ -36,7 +39,9 @@ apart by the first byte. `formatVersion` stays 1, because the JSON itself is unc
 the name is UTC, so the order holds across time zones and daylight saving changes; the app shows it in
 local time.
 
-The app keeps the 3 newest files plus the newest of each of the last 14 days. It deletes older backup
+The app keeps the 3 newest files, the newest of each of the last 14 days and the largest file, however
+old (issue #895): if most data was lost by mistake, two weeks of small backups would otherwise push out
+every backup that still held it. It deletes older backup
 files, but only those this installation wrote itself: backups of another iPhone or an earlier
 installation stay until the athlete deletes them. It never touches other files in the folder.
 
@@ -59,6 +64,7 @@ whole backup fail.
 {
   "format": "capybara.backup",
   "formatVersion": 1,
+  "schemaVersion": 1,
   "createdAt": 785664000.5,
   "appVersion": "1.4 (52)",
   "profiles": [ … ],
@@ -103,7 +109,8 @@ their figures. They hang on no other entry. Backups from before #592 don't have 
 `unitSystem` (`kg`/`lb`), `weightStepKg`, `weightStepLb`, `restTimerSound`, `restDurations` (remembered
 rest times per exercise), `calendarTravelTimeMinutes`, `calendarStrengthStartMinute`,
 `calendarRideStartMinute`, `freeRideLastErgWatts`. A restore takes every value present and leaves the
-others as they are.
+others as they are. `calendarTravelTimeMinutes` is still written and restored, but since issue #913 the
+app has no travel time and reads it nowhere.
 
 `appliedDataFixes` (issue #637) names the one-time data fixes (their `UserDefaults` flags) that have
 already run on the file's data. After a restore, the app sets its flags to exactly this state and runs
@@ -155,7 +162,7 @@ Second `n` is the `n`th second after the start by the clock, so pauses are gaps.
 ## Restoring
 
 The app reads the chosen file and checks it before it changes anything: the right `format`, no newer
-`formatVersion`, at least the own profile (one without `isCoachedAthlete: true`), no duplicate `id`s,
+`formatVersion` or `schemaVersion`, at least the own profile (one without `isCoachedAthlete: true`), no duplicate `id`s,
 every link points to an entry of the file. After confirmation it deletes all data and creates the
 backup's, both in a single save. If that fails, the old data stays.
 
@@ -190,6 +197,16 @@ above). Locked while a session or ride is open or a backup is being written.
 Every new stored property of a model goes into the matching entry as an optional field
 (`TrainingBackup`, builder, restorer, this table). `TrainingBackupTests` compares the fields with the
 SwiftData schema and fails until that is done. Older backups without the field still read, and the
-field gets the model's default value. A breaking change to the format raises `formatVersion`. A
+field gets the model's default value. A breaking change to the format raises `formatVersion`.
+
+`schemaVersion` (issue #895) says which stored data the writing app knew; backups from app 2.6 and
+before have none and always read. Every new stored property or backup field raises it
+(`TrainingBackup.currentSchemaVersion`), and an app refuses a backup with a higher one ("Update the app
+first"), since restoring it would silently drop the fields it doesn't know. The test
+`StoredDataSnapshotTests` holds the schema and the backup's fields to
+`Tests/CapybaraTrainingTests/Fixtures/stored-data-snapshot.txt`: nothing may be removed, renamed or
+retyped, a new property needs a default or must be optional, and each addition goes into a new
+version section there. `FrozenBackupTests` restores a backup as each release wrote it
+(`Fixtures/Backups/`). A
 property that is only derived from others and comes back after a restore stays out; it is then listed
 above under "What is not included" and in `TrainingBackupFixture.derived`.

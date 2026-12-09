@@ -1,0 +1,184 @@
+# The stored data of every released Capybara (issue #895), checked by StoredDataSnapshotTests.
+#
+# A store on the phone holds years of training and there is no schema migrator, so an update may
+# only add to what it stores. Each line is one stored property of a SwiftData model
+# ("Entity.property: Type", "?" when optional; "Entity.relationship -> Entity (to-one|to-many)")
+# or one field of the backup file ("Backup.field", "Backup.settings.field").
+#
+# Never change or delete a line here. When the test names a new property or field, add it under a
+# new "## Version N" section, and raise TrainingBackup.currentSchemaVersion to N, so an older app
+# refuses a backup holding data it would drop. A property renamed with
+# @Attribute(originalName:) gets a line "renamed: Entity.old -> Entity.new" in its new section.
+
+## Version 1 (app 2.6; the backup's schemaVersion from issue #895)
+AthleteProfile.blocks -> TrainingBlock (to-many)
+AthleteProfile.categories -> ExerciseCategory (to-many)
+AthleteProfile.createdAt: Date
+AthleteProfile.customRideTemplatesData: Data?
+AthleteProfile.exercises -> Exercise (to-many)
+AthleteProfile.exportAccentRaw: String
+AthleteProfile.focusHistoryData: Data?
+AthleteProfile.id: UUID
+AthleteProfile.isCoachedAthlete: Bool
+AthleteProfile.name: String
+AthleteProfile.powerProfileData: Data?
+AthleteProfile.powerProfileHistoryData: Data?
+AthleteProfile.sortOrder: Int
+AthleteProfile.strengthSnapshots -> StrengthSnapshot (to-many)
+AthleteProfile.trainingRootCategoryId: UUID?
+Backup.activities
+Backup.appVersion
+Backup.appliedDataFixes
+Backup.blocks
+Backup.categories
+Backup.createdAt
+Backup.cycles
+Backup.days
+Backup.exercises
+Backup.format
+Backup.formatVersion
+Backup.loggedSets
+Backup.plannedExercises
+Backup.profiles
+Backup.schemaVersion
+Backup.settings
+Backup.settings.calendarRideStartMinute
+Backup.settings.calendarStrengthStartMinute
+Backup.settings.calendarTravelTimeMinutes
+Backup.settings.freeRideLastErgWatts
+Backup.settings.restDurations
+Backup.settings.restTimerSound
+Backup.settings.unitSystem
+Backup.settings.weightStepKg
+Backup.settings.weightStepLb
+Backup.strengthSnapshots
+Exercise.catalogKey: String?
+Exercise.category -> ExerciseCategory (to-one)
+Exercise.id: UUID
+Exercise.kindRaw: String
+Exercise.loadModeRaw: String?
+Exercise.measurementTargetRaw: String?
+Exercise.muscleSharesData: Data?
+Exercise.name: String
+Exercise.oneRMBaseExerciseId: UUID?
+Exercise.oneRMFactor: Double?
+Exercise.plannedSlots -> PlannedExercise (to-many)
+Exercise.profile -> AthleteProfile (to-one)
+Exercise.sortOrder: Int
+Exercise.strainFactor: Double?
+Exercise.substitutedSlots -> PlannedExercise (to-many)
+Exercise.weightStepKg: Double?
+ExerciseCategory.children -> ExerciseCategory (to-many)
+ExerciseCategory.colorHex: String
+ExerciseCategory.exercises -> Exercise (to-many)
+ExerciseCategory.id: UUID
+ExerciseCategory.name: String
+ExerciseCategory.parent -> ExerciseCategory (to-one)
+ExerciseCategory.profile -> AthleteProfile (to-one)
+ExerciseCategory.sortOrder: Int
+ExternalActivity.ascentMeters: Double?
+ExternalActivity.averageCadence: Int?
+ExternalActivity.averageHeartRate: Int?
+ExternalActivity.averagePower: Int?
+ExternalActivity.calories: Int?
+ExternalActivity.distanceMeters: Double?
+ExternalActivity.elapsedSeconds: Double
+ExternalActivity.externalID: String
+ExternalActivity.fileFormatRaw: String
+ExternalActivity.fingerprintData: Data?
+ExternalActivity.id: UUID
+ExternalActivity.importedAt: Date
+ExternalActivity.maxHeartRate: Int?
+ExternalActivity.maxPower: Int?
+ExternalActivity.movingSeconds: Double?
+ExternalActivity.name: String
+ExternalActivity.notes: String
+ExternalActivity.seriesData: Data?
+ExternalActivity.seriesMissing: Bool
+ExternalActivity.sourceFileName: String
+ExternalActivity.sourceRaw: String
+ExternalActivity.sportRaw: String
+ExternalActivity.startDate: Date
+LoggedSet.completedAt: Date?
+LoggedSet.durationSeconds: Double?
+LoggedSet.exercise -> PlannedExercise (to-one)
+LoggedSet.id: UUID
+LoggedSet.reps: Int
+LoggedSet.rpe: Double?
+LoggedSet.setIndex: Int
+LoggedSet.weight: Double
+PlannedExercise.dailyFormDecisionRawValue: String?
+PlannedExercise.day -> TrainingDay (to-one)
+PlannedExercise.exercise -> Exercise (to-one)
+PlannedExercise.exerciseNameSnapshot: String
+PlannedExercise.id: UUID
+PlannedExercise.loggedExercise -> Exercise (to-one)
+PlannedExercise.loggedSets -> LoggedSet (to-many)
+PlannedExercise.note: String
+PlannedExercise.plannedDurationManual: Double?
+PlannedExercise.plannedReps: Int
+PlannedExercise.plannedSets: Int
+PlannedExercise.plannedWeightManual: Double?
+PlannedExercise.setPlansData: Data?
+PlannedExercise.sortOrder: Int
+PlannedExercise.statusRawValue: String
+PlannedExercise.targetRPE: Double
+StrengthSnapshot.effectiveDate: Date
+StrengthSnapshot.id: UUID
+StrengthSnapshot.oneRMSourcesData: Data?
+StrengthSnapshot.oneRepMaxesData: Data?
+StrengthSnapshot.profile -> AthleteProfile (to-one)
+TrainingBlock.createdAt: Date
+TrainingBlock.cycles -> TrainingCycle (to-many)
+TrainingBlock.defaultTrainingWeekdaysRawValue: String
+TrainingBlock.holdsFreeRides: Bool
+TrainingBlock.id: UUID
+TrainingBlock.isArchived: Bool
+TrainingBlock.isClosed: Bool?
+TrainingBlock.isPlanningFinished: Bool
+TrainingBlock.name: String
+TrainingBlock.plannedOneRepMaxesData: Data?
+TrainingBlock.profile -> AthleteProfile (to-one)
+TrainingBlock.repeatedFromBlockId: UUID?
+TrainingBlock.sortOrder: Int
+TrainingBlock.startDate: Date
+TrainingCycle.accessoryProgressionData: Data?
+TrainingCycle.accessoryProgressionRawValue: String?
+TrainingCycle.block -> TrainingBlock (to-one)
+TrainingCycle.days -> TrainingDay (to-many)
+TrainingCycle.deloadPlanData: Data?
+TrainingCycle.generatedFromCycleId: UUID?
+TrainingCycle.id: UUID
+TrainingCycle.isDeload: Bool?
+TrainingCycle.isRoot: Bool
+TrainingCycle.iterations: Int
+TrainingCycle.name: String
+TrainingCycle.progressionData: Data
+TrainingCycle.progressionRawValue: String
+TrainingCycle.rideScalePercent: Int?
+TrainingCycle.sortOrder: Int
+TrainingDay.averageSetGapSeconds: Double?
+TrainingDay.calendarEventIdentifier: String?
+TrainingDay.cycle -> TrainingCycle (to-one)
+TrainingDay.date: Date
+TrainingDay.durationSeconds: Double?
+TrainingDay.exercises -> PlannedExercise (to-many)
+TrainingDay.fitSharedAt: Date?
+TrainingDay.id: UUID
+TrainingDay.iterationIndex: Int
+TrainingDay.note: String
+TrainingDay.rideFormChangesData: Data?
+TrainingDay.rideName: String
+TrainingDay.rideOriginRaw: String?
+TrainingDay.ridePlanPercent: Int?
+TrainingDay.rideResultData: Data?
+TrainingDay.rideSamplesData: Data?
+TrainingDay.rideScalingData: Data?
+TrainingDay.rideSegmentsData: Data?
+TrainingDay.rideTemplateId: String?
+TrainingDay.sessionTypeRaw: String
+TrainingDay.setGapSampleCount: Int?
+TrainingDay.sortOrder: Int
+TrainingDay.startedAt: Date?
+TrainingDay.statusRawValue: String
+TrainingDay.timeToFirstSetSeconds: Double?

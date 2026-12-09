@@ -403,6 +403,35 @@ struct PlanToolsReplacementTests {
         return folder
     }
 
+    /// Issue #919: the planned block's day after a mere look into its session: the app laid out one
+    /// row per planned set, with the plan's reps but no weight, time or check-off.
+    private func folderWithOpenedPlannedBlock() throws -> URL {
+        let folder = try folderWithPlannedBlock()
+        let file = ExchangeFixture.contextFile(in: folder)
+        let text = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(
+            of: #""plan":[[5,7,null,null,0]]}]}]}]}"#,
+            with: #""plan":[[5,7,null,null,0]],"log":[[0,5,null,null,null,null,1]]}]}]}]}"#
+        )
+        try Data(text.utf8).write(to: file)
+        return folder
+    }
+
+    @Test("A block whose session was only opened stays replaceable, and its day is not marked logged")
+    func sr_70600e98_ak_qmjc_openedDayIsNotLogged() throws {
+        let tools = ExchangeFixture.tools(folder: try folderWithOpenedPlannedBlock())
+        let replaced = try tools.call("validate_plan", arguments: ["plan": try plan(replacing: Self.plannedBlockID)])
+        #expect(replaced["valid"]?.boolValue == true)
+        #expect(codes(replaced).isEmpty)
+
+        let week = try tools.call("week_details", arguments: ["block": "B10C0002", "week": "W1"])
+        guard case .array(let days)? = week["days"], let day = days.first else {
+            Issue.record("no days")
+            return
+        }
+        #expect(day["dayId"]?.stringValue == "DA100002-0000-4000-8000-000000000001")
+        #expect(day["logged"] == nil)
+    }
+
     /// The fixture's valid block plan with `replacesBlockId`.
     private func plan(replacing id: String) throws -> JSONValue {
         let text = ExchangeFixture.validBlockPlan.encodedString()

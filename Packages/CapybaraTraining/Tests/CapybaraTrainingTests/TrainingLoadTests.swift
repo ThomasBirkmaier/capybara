@@ -93,6 +93,18 @@ struct TrainingLoadTests {
         #expect(TrainingLoad.days([session(5, .ride, load: 10)], now: date(1), calendar: calendar).isEmpty)
     }
 
+    @Test("A session dated before 1990 stays out of the curves")
+    func sr_39b87bbb_ak_hyz9_typoDate() throws {
+        var typo = session(0, .strength, load: 500)
+        typo.date = Date(timeIntervalSince1970: -55_000_000_000) // a year around 0227
+        let days = TrainingLoad.days([typo, session(0, .ride, load: 84)], now: date(1), calendar: calendar)
+        #expect(days.count == 2)
+        let first = try #require(days.first)
+        #expect(first.strength == 0)
+        #expect(first.ride == 84)
+        #expect(TrainingLoad.days([typo], now: date(1), calendar: calendar).isEmpty)
+    }
+
     @Test("weeks start on Monday and split strength from ride")
     func sr_39b87bbb_ak_d7x0_weeks() throws {
         let sessions = [

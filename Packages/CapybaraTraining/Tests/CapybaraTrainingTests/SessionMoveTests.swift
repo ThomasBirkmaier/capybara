@@ -173,6 +173,9 @@ struct SessionMoveTests {
         let set = LoggedSet()
         set.exercise = exercise
         fixture.context.insert(set)
+        // Issue #919: an empty row (a session only opened) doesn't hold the day; a weight does.
+        #expect(fixture.friday.canMoveInPlan)
+        set.weight = 60
         #expect(!fixture.friday.canMoveInPlan)
         #expect(!fixture.friday.moveInPlan(
             to: date(12, 5), sessionDayIDs: [nil, nil], today: today, calendar: calendar

@@ -19,6 +19,7 @@ struct PlanBlockScreen: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
+    @Environment(CalendarSync.self) private var calendarSync
     @Query private var blocks: [TrainingBlock]
 
     @State private var cycleToDelete: TrainingCycle?
@@ -160,8 +161,8 @@ struct PlanBlockScreen: View {
         }
     }
 
-    /// A strength day: status, weekday and date. Rides carry the bicycle, so a strength day
-    /// needs no label of its own (issue #707).
+    /// A strength day: status, weekday with its main lifts (issue #903), and date. Rides carry the
+    /// bicycle, so a strength day needs no "Strength" label of its own (issue #707).
     private func dayRow(_ day: TrainingDay) -> some View {
         Button {
             open(day)
@@ -171,7 +172,8 @@ struct PlanBlockScreen: View {
                     .foregroundStyle(day.status == .completed
                         ? AnyShapeStyle(CapyTheme.accent) : AnyShapeStyle(.secondary))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
+                    Text(verbatim: Self.strengthTitle(day))
+                        .capySingleLine()
                     Text(day.date.formatted(date: .abbreviated, time: .omitted))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -183,6 +185,14 @@ struct PlanBlockScreen: View {
         // Plain, or the borderless list style tints the whole label —
         // hierarchical .primary/.secondary then resolve INSIDE the tint.
         .buttonStyle(.plain)
+    }
+
+    /// "Fri · Squat · Bench Press" like a ride's "Fri · Threshold 3 × 8"; the weekday alone
+    /// for a day without exercises.
+    private static func strengthTitle(_ day: TrainingDay) -> String {
+        let weekday = day.date.formatted(.dateTime.weekday(.abbreviated))
+        let summary = day.strengthSummary
+        return summary.isEmpty ? weekday : "\(weekday) · \(summary)"
     }
 
     /// "Copy rides" (the selected week's rides into the next one) and "Add week".
@@ -225,7 +235,8 @@ struct PlanBlockScreen: View {
 
     private func delete(_ cycle: TrainingCycle) {
         guard let block else { return }
-        BlockPlanner.deleteCycle(cycle, from: block, context: modelContext)
+        let events = BlockPlanner.deleteCycle(cycle, from: block, context: modelContext)
+        events.forEach { calendarSync.removeEvent(identifier: $0) }
         cycleToDelete = nil
     }
 }

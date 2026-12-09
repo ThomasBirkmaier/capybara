@@ -7,8 +7,18 @@ import CapybaraTraining
 /// athlete's say-so (see CLAUDE.md), such as the backup folder they chose (issue #558).
 @main
 struct CapybaraIOSApp: App {
+    /// Issue #894: the store failed to open; cleared when "Try again" opens it.
+    @State private var storeFailed: Bool
+
     init() {
+        _storeFailed = State(initialValue: PersistenceController.shared.storageError != nil)
         guard PersistenceController.shared.storageError == nil else { return }
+        Self.prepareStore()
+    }
+
+    /// What the launch does with an opened store: the profile, the catalog, the one-time fixes,
+    /// the starter block and a ride iOS ended. Also after the error screen's "Try again".
+    private static func prepareStore() {
         let context = PersistenceController.shared.container.mainContext
         #if DEBUG
         DemoSeed.seedIfRequested(context: context)
@@ -30,6 +40,7 @@ struct CapybaraIOSApp: App {
         // Issue #840: also when iOS launches the app in the background (a sensor, a refresh).
         RestTimerController.installNotificationDelegate()
         Task { await InstallExpiryReminderScheduler.refresh() }
+        Task.detached(priority: .background) { InboxCopies.removeStale() }
     }
 
     /// Review R-8: a ride whose stopwatch still runs was ended by iOS, not by the rider. Its
@@ -52,6 +63,12 @@ struct CapybaraIOSApp: App {
         profile.name = String(localized: "Athlete")
         context.insert(profile)
         context.saveChanges()
+        // Review L32: a new install weighs in the region's unit; one chosen before stays.
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: WeightUnitPreference.unitStorageKey) == nil {
+            let unit = UnitSystem.startingUnit(for: Locale.current.measurementSystem)
+            defaults.set(unit.rawValue, forKey: WeightUnitPreference.unitStorageKey)
+        }
     }
 
     /// The `UserDefaults` key the first-launch date is stashed under, so the starter block's
@@ -82,21 +99,22 @@ struct CapybaraIOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if PersistenceController.shared.storageError == nil {
+            if !storeFailed {
                 // Issue #641: the icon's line draws itself over Today on a cold start. DEBUG:
                 // `-skipIntro` (and every `-open…`/`-start…` argument) leaves it out.
                 LaunchIntroHost {
                     RootTabView()
                 }
+                // On the view, not the scene: after "Try again" it is the reopened store's.
+                .modelContainer(PersistenceController.shared.container)
             } else {
-                StorageErrorView(error: PersistenceController.shared.storageError)
+                StorageErrorView(error: PersistenceController.shared.storageError) {
+                    guard PersistenceController.retryOpening() else { return false }
+                    Self.prepareStore()
+                    storeFailed = false
+                    return true
+                }
             }
-        }
-        .modelContainer(PersistenceController.shared.container)
-        // Issue #840: a renewed install doesn't launch the app, so a background refresh before
-        // each reminder moves the reminders of a profile that was renewed in the meantime.
-        .backgroundTask(.appRefresh(InstallExpiryReminderScheduler.refreshTaskID)) {
-            await InstallExpiryReminderScheduler.refresh()
         }
     }
 }

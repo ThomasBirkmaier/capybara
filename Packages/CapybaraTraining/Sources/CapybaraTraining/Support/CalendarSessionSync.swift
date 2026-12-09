@@ -2,8 +2,9 @@ import Foundation
 
 /// The calendar entry of a training session (issue #519), as plain values: what "Add week to
 /// calendar" writes for a planned session, and how an existing entry follows its day — moved in
-/// the app, it moves by whole days and keeps its time; finished, it covers the real training time
-/// plus the travel time and lists what was done; skipped, it is marked, never deleted. Pure — no
+/// the app, it moves by whole days and keeps its time; finished, it covers exactly the real
+/// training time (issue #913: from Start to the last logged set) and lists what
+/// was done; skipped, it is marked, never deleted. Pure — no
 /// `EventKit`, no SwiftData — so the app's EventKit side only copies `Event` in and out.
 ///
 /// Like `CalendarEventContent` (issue #321), the texts are plain English literals.
@@ -72,13 +73,10 @@ nonisolated public enum CalendarSessionSync {
     nonisolated public struct Times: Equatable, Sendable {
         public var strengthStartMinute: Int?
         public var rideStartMinute: Int?
-        /// Added before and after a timed entry ("Travel time").
-        public var travelMinutes: Int
 
-        public init(strengthStartMinute: Int?, rideStartMinute: Int?, travelMinutes: Int) {
+        public init(strengthStartMinute: Int?, rideStartMinute: Int?) {
             self.strengthStartMinute = strengthStartMinute
             self.rideStartMinute = rideStartMinute
-            self.travelMinutes = travelMinutes
         }
     }
 
@@ -88,10 +86,10 @@ nonisolated public enum CalendarSessionSync {
     // MARK: - New entry
 
     /// The entry "Add week to calendar" (or "Add to Calendar") creates: a finished session covers
-    /// its real time; anything else lands on its day at the chosen time, or all day.
+    /// exactly its real time; anything else lands on its day at the chosen time for its planned
+    /// length, or all day.
     public static func newEvent(for session: Session, times: Times, calendar: Calendar = .current) -> Event {
-        let travel = TimeInterval(max(times.travelMinutes, 0) * 60)
-        if session.status == .completed, let window = actualWindow(session, travel: travel) {
+        if session.status == .completed, let window = actualWindow(session) {
             return Event(
                 title: title(session), notes: notes(session), start: window.start, end: window.end, isAllDay: false
             )
@@ -103,10 +101,9 @@ nonisolated public enum CalendarSessionSync {
             return Event(title: title(session), notes: notes(session), start: day, end: end, isAllDay: true)
         }
         let length = TimeInterval(session.plannedSeconds.flatMap { $0 > 0 ? $0 : nil } ?? defaultStrengthSeconds)
-        let start = day.addingTimeInterval(TimeInterval(minute * 60) - travel)
+        let start = day.addingTimeInterval(TimeInterval(minute * 60))
         return Event(
-            title: title(session), notes: notes(session), start: start, end: start + travel + length + travel,
-            isAllDay: false
+            title: title(session), notes: notes(session), start: start, end: start + length, isAllDay: false
         )
     }
 
@@ -116,13 +113,12 @@ nonisolated public enum CalendarSessionSync {
     /// real time (when one resolves); otherwise the entry moves by whole days onto the session's
     /// day and keeps its time of day and length — a time changed in the Calendar app stays.
     public static func updated(
-        _ event: Event, for session: Session, travelMinutes: Int, calendar: Calendar = .current
+        _ event: Event, for session: Session, calendar: Calendar = .current
     ) -> Event? {
         var next = event
         next.title = title(session)
         next.notes = notes(session)
-        let travel = TimeInterval(max(travelMinutes, 0) * 60)
-        if session.status == .completed, let window = actualWindow(session, travel: travel) {
+        if session.status == .completed, let window = actualWindow(session) {
             next.start = window.start
             next.end = window.end
             next.isAllDay = false
@@ -168,13 +164,15 @@ nonisolated public enum CalendarSessionSync {
 
     // MARK: - Helpers
 
-    private static func actualWindow(_ session: Session, travel: TimeInterval) -> CalendarEventWindow.Times? {
+    /// A finished session's real time (issue #913): from Start to the last logged set, or the
+    /// recorded ride — never a planned or estimated length.
+    private static func actualWindow(_ session: Session) -> CalendarEventWindow.Times? {
         if let start = session.rideStartedAt, let end = session.rideFinishedAt, end >= start {
-            return CalendarEventWindow.Times(start: start - travel, end: end + travel)
+            return CalendarEventWindow.Times(start: start, end: end)
         }
         return CalendarEventWindow.times(
             startedAt: session.startedAt, latestCompletedAt: session.latestCompletedAt,
-            durationSeconds: session.durationSeconds, preBuffer: travel, postBuffer: travel
+            durationSeconds: session.durationSeconds
         )
     }
 }
@@ -198,10 +196,10 @@ extension CalendarSessionSync {
         guard day.isCycling else { return CalendarEventContent.notes(for: day, unit: unit) }
         guard let result = day.rideResult else { return "" }
         var lines = ["Duration: \(IOSFormat.stopwatch(result.durationSeconds))"]
-        if let power = result.avgPower { lines.append("Avg power: \(Int(power.rounded())) W") }
-        if let normalized = result.normalizedPower { lines.append("NP: \(Int(normalized.rounded())) W") }
-        if let heartRate = result.avgHeartRate { lines.append("Avg HR: \(Int(heartRate.rounded())) bpm") }
-        if let kilojoules = result.kilojoules { lines.append("Work: \(Int(kilojoules.rounded())) kJ") }
+        if let power = result.avgPower { lines.append("Avg power: \(Int(clampingRounded: power)) W") }
+        if let normalized = result.normalizedPower { lines.append("NP: \(Int(clampingRounded: normalized)) W") }
+        if let heartRate = result.avgHeartRate { lines.append("Avg HR: \(Int(clampingRounded: heartRate)) bpm") }
+        if let kilojoules = result.kilojoules { lines.append("Work: \(Int(clampingRounded: kilojoules)) kJ") }
         if let rpe = result.rpe { lines.append("RPE: \(IOSFormat.rpe(rpe))") }
         return lines.joined(separator: "\n")
     }

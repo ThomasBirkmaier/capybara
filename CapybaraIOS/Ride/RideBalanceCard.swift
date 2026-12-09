@@ -199,6 +199,11 @@ struct RideBalanceChart: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Left share of the power over the ride"))
+        .accessibilityChartDescriptor(LineChartAudioDescriptor(
+            title: String(localized: "Left share of the power over the ride"),
+            yTitle: String(localized: "Left share in percent"),
+            series: [.init(name: String(localized: "Left"), points: LineChartAudioDescriptor.points(trace, step: 10))]
+        ))
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeOut(duration: 1.4)) { progress = 1 }

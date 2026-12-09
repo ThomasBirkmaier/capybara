@@ -206,8 +206,8 @@ struct PowerProfileTimelineTests {
     }
 
     /// Issue #743: an FTP of 200 W from day 0, an LTHR entered later (day 1000), one hard ride
-    /// (195 W, 172 bpm) on day 10, easy rides after it, one of them with a high heart rate.
-    private func easyWeeksTimeline(hardHeartRate: Int = 172, currentSince: Int = 1_000) -> PowerProfileTimeline {
+    /// (195 W, 174 bpm) on day 10, easy rides after it, one of them with a high heart rate.
+    private func easyWeeksTimeline(hardHeartRate: Int = 174, currentSince: Int = 1_000) -> PowerProfileTimeline {
         var evidence = [
             PowerProfileTimeline.Evidence(date: date(10), twentyMinutePower: 195, twentyMinuteHeartRate: hardHeartRate)
         ]
@@ -227,24 +227,24 @@ struct PowerProfileTimelineTests {
     @Test("Issues #743, #756, #758: easy weeks keep the LTHR of the last hard ride; it fades a beat a year after one")
     func sr_fc6b9058_ak_ssb7_thresholdHeartRateFromHardRides() {
         let timeline = easyWeeksTimeline(currentSince: 3_000)
-        // 95 % of 172 (163.4); neither the easy rides (140 bpm) nor the easy one at 185 bpm count.
+        // 95 % of 174 (165.3); neither the easy rides (140 bpm) nor the easy one at 185 bpm count.
         let resolved = timeline.profile(at: date(150))
-        #expect(resolved.profile.value(.thresholdHeartRate) == 163)
+        #expect(resolved.profile.value(.thresholdHeartRate) == 165)
         #expect(resolved.isEstimated(.thresholdHeartRate))
         #expect(!resolved.isBorrowed(.thresholdHeartRate))
         let curve = timeline.estimates(of: .thresholdHeartRate)
         #expect(curve.count == 20)
-        #expect(curve.allSatisfy { $0.amount == 163 })
+        #expect(curve.allSatisfy { $0.amount == 165 })
         // A year after the hard ride it still holds, then loses a beat over the second year.
         let yearLater = timeline.profile(at: date(380))
-        #expect(yearLater.profile.value(.thresholdHeartRate) == 163)
+        #expect(yearLater.profile.value(.thresholdHeartRate) == 165)
         #expect(!yearLater.isBorrowed(.thresholdHeartRate))
-        #expect(timeline.profile(at: date(739)).profile.value(.thresholdHeartRate) == 162)   // 163.4 − 364/365
+        #expect(timeline.profile(at: date(739)).profile.value(.thresholdHeartRate) == 164)   // 165.3 − 364/365
         // Issue #758: two years after it no cliff, it goes on sinking a beat a year.
         let twoYears = timeline.profile(at: date(741))
-        #expect(twoYears.profile.value(.thresholdHeartRate) == 162)
+        #expect(twoYears.profile.value(.thresholdHeartRate) == 164)
         #expect(!twoYears.isBorrowed(.thresholdHeartRate))
-        #expect(timeline.profile(at: date(1_835)).profile.value(.thresholdHeartRate) == 159)  // 163.4 − 4
+        #expect(timeline.profile(at: date(1_835)).profile.value(.thresholdHeartRate) == 161)  // 165.3 − 4
         // Five years after it: today's value, borrowed.
         let later = timeline.profile(at: date(1_837))
         #expect(later.profile.value(.thresholdHeartRate) == 170)
@@ -257,7 +257,7 @@ struct PowerProfileTimelineTests {
             history: PowerProfileHistory(entries: [entry(0, PowerProfile(thresholdWatts: 200))]),
             rideStarts: [],
             evidence: [
-                .init(date: date(10), twentyMinutePower: 210, twentyMinuteHeartRate: 172),
+                .init(date: date(10), twentyMinutePower: 210, twentyMinuteHeartRate: 174),
                 // Hard against the FTP, but not all-out: 164 bpm.
                 .init(date: date(420), twentyMinutePower: 195, twentyMinuteHeartRate: 164),
                 .init(date: date(600), twentyMinutePower: 212, twentyMinuteHeartRate: 175)
@@ -265,8 +265,8 @@ struct PowerProfileTimelineTests {
             current: PowerProfile(thresholdWatts: 200, maxHeartRate: 185, thresholdHeartRate: 170),
             currentSince: date(1_000, hour: 0), calendar: calendar
         )
-        // Day 450: 163.4 − 75/365 of the first ride, not 156 of the second.
-        #expect(timeline.profile(at: date(450)).profile.value(.thresholdHeartRate) == 163)
+        // Day 450: 165.3 − 75/365 of the first ride, not 156 of the second.
+        #expect(timeline.profile(at: date(450)).profile.value(.thresholdHeartRate) == 165)
         let learned = timeline.hardRideThresholdHeartRate(at: date(450))
         #expect(learned?.date == date(10))
         // Day 600: 95 % of 175.
@@ -318,13 +318,13 @@ struct PowerProfileTimelineTests {
 
     // MARK: - Issue #746: estimates held through easy phases
 
-    /// Two easy rides, a test ride at 221 W (172 bpm) on day 0, then eight months of weekly easy
+    /// Two easy rides, a test ride at 221 W (174 bpm) on day 0, then eight months of weekly easy
     /// rides at 130–150 W with a higher 20-minute heart rate (175 bpm); no FTP entered for that time.
     private func easyPhaseEvidence() -> [PowerProfileTimeline.Evidence] {
         var evidence = [
             PowerProfileTimeline.Evidence(date: date(-2), twentyMinutePower: 140),
             PowerProfileTimeline.Evidence(date: date(-1), twentyMinutePower: 140),
-            PowerProfileTimeline.Evidence(date: date(0), twentyMinutePower: 221, twentyMinuteHeartRate: 172)
+            PowerProfileTimeline.Evidence(date: date(0), twentyMinutePower: 221, twentyMinuteHeartRate: 174)
         ]
         evidence += stride(from: 7, to: 245, by: 7).map {
             PowerProfileTimeline.Evidence(date: date($0), twentyMinutePower: 130 + $0 % 21, twentyMinuteHeartRate: 175)
@@ -356,11 +356,11 @@ struct PowerProfileTimelineTests {
                 #expect(Double(previous - watts) <= 0.01 * Double(previous) + 0.5)
             }
             previous = watts
-            // The test ride alone is hard: an easy ride at 175 bpm would raise the LTHR above 163.
+            // The test ride alone is hard: an easy ride at 175 bpm would raise the LTHR above 165.
             let learned = try #require(timeline.hardRideThresholdHeartRate(at: ride.date))
             #expect(learned.date == date(0))
-            #expect(learned.heartRate == 163)                                      // 95 % of 172
-            #expect(resolved.profile.value(.thresholdHeartRate) == 163)
+            #expect(learned.heartRate == 165)                                      // 95 % of 174
+            #expect(resolved.profile.value(.thresholdHeartRate) == 165)
         }
         // The chart shows the same held curve.
         let curve = timeline.estimates(of: .threshold)
@@ -411,8 +411,8 @@ struct PowerProfileTimelineTests {
 
     @Test("Issues #746, #758: the maximum heart rate holds over a year change, then sinks a beat a year")
     func sr_a79c4d45_ak_f6kv_maxHeartRateOverYears() {
-        // 2020-07-09: a held 183; from 2021-01-04 only easy rides, 150–160 bpm, weekly.
-        var evidence = [PowerProfileTimeline.Evidence(date: date(190), maxHeartRate: 183)]
+        // 2020-07-09: a held 185; from 2021-01-04 only easy rides, 150–160 bpm, weekly.
+        var evidence = [PowerProfileTimeline.Evidence(date: date(190), maxHeartRate: 185)]
         evidence += (0..<120).map {
             PowerProfileTimeline.Evidence(date: date(369 + $0 * 7), maxHeartRate: 150 + $0 % 11)
         }
@@ -421,12 +421,12 @@ struct PowerProfileTimelineTests {
             current: PowerProfile(thresholdWatts: 250), currentSince: date(3_000, hour: 0), calendar: calendar
         )
         let january = timeline.profile(at: date(375))                              // 2021-01-10
-        #expect(january.profile.value(.maxHeartRate) == 183)
+        #expect(january.profile.value(.maxHeartRate) == 185)
         #expect(january.isEstimated(.maxHeartRate) && !january.isBorrowed(.maxHeartRate))
-        #expect(timeline.profile(at: date(588)).profile.value(.maxHeartRate) == 183)   // 2021-08-11
+        #expect(timeline.profile(at: date(588)).profile.value(.maxHeartRate) == 185)   // 2021-08-11
         // 2022-08-11: 763 days on, a beat less, not the easy rides' 160.
-        #expect(timeline.profile(at: date(953)).profile.value(.maxHeartRate) == 182)
-        #expect(timeline.profile(at: date(2_010)).profile.value(.maxHeartRate) == 179)
+        #expect(timeline.profile(at: date(953)).profile.value(.maxHeartRate) == 184)
+        #expect(timeline.profile(at: date(2_010)).profile.value(.maxHeartRate) == 181)
         // More than five years on: only the easy rides of the span, faded too.
         #expect(timeline.profile(at: date(2_020)).profile.value(.maxHeartRate) == 159)
     }
@@ -465,12 +465,12 @@ struct PowerProfileTimelineTests {
         #expect(TrainingZones.heartRateZones(profile: nil).isEmpty)
     }
 
-    @Test("With an LTHR of 163 bpm, zones 2 to 5 start at 113, 137, 155 and 173 bpm (Coggan)")
+    @Test("With an LTHR of 165 bpm, zones 2 to 5 start at 114, 139, 157 and 175 bpm (Coggan)")
     func sr_36fa9862_ak_fj8h_cogganZonesFromThreshold() {
-        // #849: 69, 84, 95 and 106 % of 163 bpm are 112.47, 136.92, 154.85 and 172.78 bpm.
-        let profile = PowerProfile(maxHeartRate: 183, thresholdHeartRate: 163)
+        // #849: 69, 84, 95 and 106 % of 165 bpm are 113.85, 138.6, 156.75 and 174.9 bpm.
+        let profile = PowerProfile(maxHeartRate: 185, thresholdHeartRate: 165)
         let cases: [(Double, Int)] = [
-            (112, 1), (113, 2), (136, 2), (137, 3), (154, 3), (155, 4), (172, 4), (173, 5), (190, 5)
+            (113, 1), (114, 2), (138, 2), (139, 3), (156, 3), (157, 4), (174, 4), (175, 5), (190, 5)
         ]
         for (bpm, zone) in cases {
             #expect(TrainingZones.heartRateZone(for: bpm, profile: profile)?.number == zone, "\(bpm) bpm")

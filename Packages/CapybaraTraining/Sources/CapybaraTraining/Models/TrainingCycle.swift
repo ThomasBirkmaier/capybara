@@ -89,7 +89,9 @@ public final class TrainingCycle {
     /// Whether the week is marked as a deload (`isDeload`, nil = no).
     public var isDeloadWeek: Bool { isDeload ?? false }
 
+    /// The days in their order, ties broken by id as the export orders them, so the printed
+    /// weekly sheet, the export and its check (issue #919) number the days alike.
     public var sortedDays: [TrainingDay] {
-        days.sorted { $0.sortOrder < $1.sortOrder }
+        days.sorted { ($0.sortOrder, $0.id.uuidString) < ($1.sortOrder, $1.id.uuidString) }
     }
 }

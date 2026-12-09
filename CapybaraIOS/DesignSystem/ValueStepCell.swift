@@ -198,7 +198,8 @@ struct ValueStepCell: View {
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(isEnabled ? .secondary : .tertiary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 3)
+                // Review L40: a little taller to hit, without crowding the value between them.
+                .padding(.vertical, 6)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

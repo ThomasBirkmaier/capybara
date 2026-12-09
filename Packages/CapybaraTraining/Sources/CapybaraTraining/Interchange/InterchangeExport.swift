@@ -320,5 +320,11 @@ extension InterchangeExport {
         public var completedAt: Date?
         /// Not performed: the set's measured value (weight / duration / reps) is 0.
         public var isSkipped: Bool
+
+        /// The model's `LoggedSet.holdsRecordedValue`: checked off, or carrying a weight or a held
+        /// duration. A row the session only laid out for a planned set holds none (issue #919).
+        public var holdsRecordedValue: Bool {
+            completedAt != nil || weight > 0 || (durationSeconds ?? 0) > 0
+        }
     }
 }

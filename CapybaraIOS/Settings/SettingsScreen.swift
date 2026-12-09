@@ -4,7 +4,7 @@ import CapybaraTraining
 
 /// Settings root, shown as a sheet from the gear (issue #515): one category row per topic (round
 /// icon badge, title, current value), each pushing its own sub-screen. Since issue #523 it holds
-/// only preferences and devices: library, training (unit, weight step, rest sound, travel time),
+/// only preferences and devices: library, training (unit, weight step, rest sound),
 /// power profile, devices, Claude exchange, then Backup (issue #558) on its own, the activity
 /// import (issue #592), and About.
 struct SettingsScreen: View {

@@ -17,14 +17,14 @@ enum RideFormat {
 
     /// "50 min" — a whole ride.
     static func minutes(_ seconds: Int) -> String {
-        String(localized: "\(Int((Double(seconds) / 60).rounded())) min")
+        String(localized: "\(Int(clampingRounded: Double(seconds) / 60)) min")
     }
 
     /// "250–270 W" / "Free" — a segment's power target for lists.
     static func range(_ range: TargetCorridor.Range?, unit: String, none: String) -> String {
         guard let range else { return none }
-        let lower = Int(range.lower.rounded())
-        let upper = Int(range.upper.rounded())
+        let lower = Int(clampingRounded: range.lower)
+        let upper = Int(clampingRounded: range.upper)
         let value = lower == upper ? "\(lower)" : "\(lower)–\(upper)"
         return unit.isEmpty ? value : "\(value) \(unit)"
     }

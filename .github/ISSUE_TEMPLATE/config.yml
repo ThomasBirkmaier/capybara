@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://thomasbirkmaier.github.io/capybara-web/docs/
+    about: Planning a block, logging sets, riding on a smart trainer, the Claude exchange, backups and compatible devices.
+  - name: Report a security problem
+    url: https://github.com/ThomasBirkmaier/capybara/security/advisories/new
+    about: Please report a vulnerability privately, not as a public issue.

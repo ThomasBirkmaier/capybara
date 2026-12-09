@@ -12,9 +12,8 @@ extension BlockPlanner {
 
     /// Cycles whose `iterations` were not (fully) rolled out. A block finished like this would
     /// silently train only the existing weeks and then move to History (issue #499). Only the
-    /// LAST authored cycle counts: "Add cycle" copies the previous cycle's `iterations` into every
-    /// hand-added week, so an earlier authored cycle's count means nothing, and rolling it out
-    /// would also put new weeks on the dates of the authored weeks after it.
+    /// LAST authored cycle counts: a week added by hand ends the pattern (it is one week), and
+    /// rolling out an earlier cycle would put new weeks on the dates of the authored weeks after it.
     public static func cyclesWithPendingIterations(in block: TrainingBlock) -> [TrainingCycle] {
         guard let last = block.sortedCycles.last(where: { $0.generatedFromCycleId == nil }) else { return [] }
         return missingIterations(of: last, in: block) > 0 ? [last] : []

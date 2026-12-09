@@ -254,7 +254,7 @@ struct InterchangeExerciseAdjustmentsTests {
     @Test("A plan file without exerciseAdjustments still decodes and changes no factor")
     func sr_16ebe5d9_ak_c54w_oldFilesStillValid() throws {
         let graph = try makeGraph()
-        let data = try InterchangePlanDecoder.encode(blockPlan(graph, adjustments: nil))
+        let data = try InterchangePlanDecoder.encode(blockPlan(graph, adjustments: nil), timeZone: Self.calendar.timeZone)
         #expect(!String(decoding: data, as: UTF8.self).contains("exerciseAdjustments"))
         let validation = InterchangePlanValidator.validate(
             data: data, library: try graph.library(), now: Self.date(0), calendar: Self.calendar

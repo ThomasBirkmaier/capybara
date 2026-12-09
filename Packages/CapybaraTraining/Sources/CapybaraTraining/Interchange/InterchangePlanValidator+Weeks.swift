@@ -48,6 +48,23 @@ extension InterchangePlanValidator.Run {
         }
     }
 
+    /// Issue #891: every day lies between 1990 and `Plausible.maxPlanYearsAhead` years from now, so
+    /// a typo in a year can't stretch the block (and every curve that runs to its end) across
+    /// centuries.
+    nonisolated mutating func checkDateRange(now: Date) {
+        let latest = calendar.date(byAdding: .year, value: Plausible.maxPlanYearsAhead, to: now) ?? now
+        for (weekIndex, week) in plan.weeks.enumerated() {
+            for day in week.days where day.date < Plausible.earliestDate || day.date > latest {
+                let weekPath = InterchangePlanValidator.weekName(week, index: weekIndex)
+                let label = InterchangePlanValidator.dayLabel(day.date, calendar: calendar)
+                error(
+                    .dateOutOfRange, InterchangePlanPath.join(weekPath, label),
+                    "A plan day must lie between 1990 and \(Plausible.maxPlanYearsAhead) years from today."
+                )
+            }
+        }
+    }
+
     /// A week's days lie within seven calendar days, so a cycle stays a week (review L5, as for
     /// history files).
     nonisolated private mutating func checkWeekSpan(_ week: InterchangePlan.Week, path: String) {
@@ -201,6 +218,8 @@ extension InterchangePlanValidator.Run {
             if let duration = set.durationSeconds {
                 if !duration.isFinite || duration <= 0 {
                     error(.durationMissing, path, "\"durationSeconds\" must be greater than 0.")
+                } else if duration > Plausible.maxHoldSeconds {
+                    error(.valueTooLarge, path, "\"durationSeconds\" is at most \(Int(Plausible.maxHoldSeconds)).")
                 }
             } else {
                 error(.durationMissing, path, "A timed exercise needs \"durationSeconds\".")
@@ -229,6 +248,10 @@ extension InterchangePlanValidator.Run {
     ) {
         if let weight, !weight.isFinite || weight < 0 {
             error(.weightNegative, path, "The weight must be 0 kg or more.")
+            return
+        }
+        if let weight, weight > Plausible.maxKilograms {
+            error(.valueTooLarge, path, "The weight is at most \(Int(Plausible.maxKilograms)) kg.")
             return
         }
         if exercise.plansAgainstOneRepMax {

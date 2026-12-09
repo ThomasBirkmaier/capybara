@@ -1,7 +1,12 @@
 # Capybara
 
 An iOS app to plan, train and review strength training and indoor cycling. No account, no server,
-no AI inside the app.
+no AI inside the app. Free on the App Store for iPhone with iOS 26.
+
+<a href="https://apps.apple.com/app/id6844118108"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/app-store-badge-white.svg">
+  <img src="docs/assets/app-store-badge-black.svg" height="40" alt="Download on the App Store">
+</picture></a>
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ThomasBirkmaier/capybara/badge)](https://scorecard.dev/viewer/?uri=github.com/ThomasBirkmaier/capybara)
 
@@ -116,3 +121,7 @@ Fork it and make it yours. [MIT](LICENSE) © 2026 Thomas Birkmaier
 The MIT license covers the code and docs. The name Capybara, the logo and the app icon
 (`docs/assets/logo-*`, `hero-banner.png`, `social-preview.png`, `CapybaraIOS/Assets.xcassets/AppIcon.appiconset/`)
 are not covered: they stay mine, so a fork needs its own name, logo and icon.
+
+Apple, the Apple logo and App Store are trademarks of Apple Inc., registered in the U.S. and other
+countries. The App Store badge (`docs/assets/app-store-badge-*.svg`) is Apple's artwork, used as Apple's
+marketing guidelines allow, and not covered by the MIT license either.

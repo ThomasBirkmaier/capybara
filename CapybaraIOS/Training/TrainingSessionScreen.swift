@@ -121,6 +121,8 @@ struct TrainingSessionScreen: View {
         let id = UUID()
         let setID: UUID
         let exerciseID: UUID
+        /// The end notification's text (issue #918).
+        let exerciseName: String
         let countdown: HoldCountdown
     }
 
@@ -377,17 +379,8 @@ struct TrainingSessionScreen: View {
                     .padding(.bottom, Self.bannerClearance)
             }
         }
-        // Issue #514 / #403: the end of a hold gives the same signal as the end of a rest.
-        .task(id: activeHold?.id) {
-            guard let hold = activeHold else { return }
-            let left = hold.countdown.remaining(at: Date())
-            guard left > 0 else { return }
-            try? await Task.sleep(for: .seconds(left))
-            guard !Task.isCancelled, activeHold?.id == hold.id else { return }
-            RestTimerController.shared.playEndSignal(
-                endingAt: hold.countdown.startedAt.addingTimeInterval(hold.countdown.target)
-            )
-        }
+        // Issue #514 / #403 / #918: the end of a hold signals like the end of a rest (`runActiveHold`).
+        .task(id: activeHold?.id) { await runActiveHold() }
         .overlay {
             // Confirm always dismisses the log sheet first (see `confirmLog`), so by the time a
             // queued 1RM celebration can render, `loggingSet` is already nil and this overlay sits
@@ -552,9 +545,10 @@ struct TrainingSessionScreen: View {
             for: set, exercise: exercise, suggestion: rowSuggestion
         ).durationSeconds ?? 0
         guard target > 0 else { return }
-        activeHold = ActiveHold(setID: set.id, exerciseID: exercise.id, countdown: HoldCountdown(
-            target: target, startedAt: Date()
-        ))
+        activeHold = ActiveHold(
+            setID: set.id, exerciseID: exercise.id, exerciseName: exercise.displayName ?? "",
+            countdown: HoldCountdown(target: target, startedAt: Date())
+        )
     }
 
     /// How far the "Set logged · Undo" banner sits above the bottom edge: clear of the live

@@ -3,7 +3,7 @@ import SwiftUI
 /// The app icon's capybara line as SwiftUI shapes (issue #641), for the launch intro. Every shape
 /// maps `CapybaraMarkGeometry.viewBox` onto the largest centred square of its rect, so shapes
 /// stacked in one frame line up and a gradient over that frame runs across the whole mark.
-private struct MarkMapping {
+private nonisolated struct MarkMapping {
     let scale: CGFloat
     let origin: CGPoint
 
@@ -25,7 +25,7 @@ private struct MarkMapping {
 
 /// The open outline, from the first bar's foot round the body to the third bar's foot. Drawn in
 /// with `.trim(from: 0, to:)`.
-struct CapybaraOutlineShape: Shape {
+nonisolated struct CapybaraOutlineShape: Shape {
     func path(in rect: CGRect) -> Path {
         let map = MarkMapping(rect)
         var path = Path()
@@ -60,7 +60,7 @@ struct CapybaraOutlineShape: Shape {
 }
 
 /// The closed eye.
-struct CapybaraEyeShape: Shape {
+nonisolated struct CapybaraEyeShape: Shape {
     func path(in rect: CGRect) -> Path {
         let map = MarkMapping(rect)
         var path = Path()
@@ -74,7 +74,7 @@ struct CapybaraEyeShape: Shape {
 }
 
 /// The nose, a turned ellipse; filled, not stroked.
-struct CapybaraNoseShape: Shape {
+nonisolated struct CapybaraNoseShape: Shape {
     func path(in rect: CGRect) -> Path {
         let map = MarkMapping(rect)
         let radii = CapybaraMarkGeometry.noseRadii
@@ -92,7 +92,7 @@ struct CapybaraNoseShape: Shape {
 /// One bar growing out of the ground line. `progress` (0…1) is the share of its full height and
 /// animates as the path itself, so the line keeps its width while the bar grows (no scale).
 /// Bars two and three start with the short stroke from the previous bar's foot, as in the icon.
-struct CapybaraBarShape: Shape {
+nonisolated struct CapybaraBarShape: Shape {
     let index: Int
     var progress: CGFloat
 

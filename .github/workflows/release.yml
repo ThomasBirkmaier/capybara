@@ -1,0 +1,43 @@
+# GitHub release for each mirrored version of the public repository. This file lives in the private
+# repository under scripts/publish/public/ and reaches the public one only through publish.sh with
+# each release, so it is never edited there. The release workflow of the private repository pushes
+# the snapshot commit and its tag `v<version>`; this workflow then creates the release for that tag
+# with the notes in docs/releases/<version>.md of the same commit. A release that exists already
+# keeps its notes in step with the file.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    name: Create the release
+    runs-on: ubuntu-latest
+    permissions:
+      # Create the release for the pushed tag.
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          notes="docs/releases/$version.md"
+          if [ ! -s "$notes" ]; then
+            notes="$RUNNER_TEMP/notes.md"
+            printf 'Capybara %s.\n' "$version" >"$notes"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$notes"
+          else
+            gh release create "$TAG" --verify-tag --title "Capybara $version" --notes-file "$notes" --latest
+          fi

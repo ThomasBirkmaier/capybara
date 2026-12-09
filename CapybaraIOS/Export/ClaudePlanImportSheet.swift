@@ -29,6 +29,9 @@ struct ClaudePlanImportSheet: View {
     /// Issue #762: called with the block a revision is about to change and the days it touches, so
     /// the block's screens and those days' close first — but not a session running on another day.
     var onWillRevise: (UUID, Set<UUID>) -> Void = { _, _ in }
+    /// Issue #919: called with the days a weekly sheet is about to fill, so their screens close
+    /// first: the import removes the empty set rows an opened session laid out.
+    var onWillLog: (Set<UUID>) -> Void = { _ in }
 
     @Environment(ClaudeExchangeController.self) private var exchange
     @Environment(\.dismiss) private var dismiss
@@ -181,19 +184,13 @@ struct ClaudePlanImportSheet: View {
             }
         case .logReady:
             ToolbarItem(placement: .cancellationAction) {
+                // The log goes ahead once the day screens closed; Discard can't stop it then.
                 Button("Discard") { dismiss() }
+                    .disabled(isReplacing)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Log sheet") {
-                    guard let log = currentLog else { return }
-                    let records = recordOffers.filter { adoptedRecords.contains($0.id) }
-                    if let blockID = exchange.logPendingSheet(
-                        log, adopting: records, incrementKg: prefs.effectiveStepKg
-                    ) {
-                        onImported(blockID)
-                        dismiss()
-                    }
-                }
+                Button("Log sheet") { logSheet() }
+                    .disabled(isReplacing)
             }
         case .focusReady:
             ToolbarItem(placement: .cancellationAction) {
@@ -581,6 +578,24 @@ extension ClaudePlanImportSheet {
             try? await Task.sleep(for: .milliseconds(600))
             isReplacing = false
             if let blockID = exchange.applyPendingRevision(pending.id) {
+                onImported(blockID)
+                dismiss()
+            }
+        }
+    }
+
+    /// "Log sheet" (issue #589). Issue #919: as for "Apply", the screens of the days the sheet fills
+    /// close first, since the import removes the empty set rows a session opened there laid out and
+    /// a screen still showing them would read deleted rows; a moment later the sheet is logged.
+    private func logSheet() {
+        guard let log = currentLog, !isReplacing else { return }
+        let records = recordOffers.filter { adoptedRecords.contains($0.id) }
+        isReplacing = true
+        onWillLog(Set(log.days.map(\.dayId)))
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            isReplacing = false
+            if let blockID = exchange.logPendingSheet(log, adopting: records, incrementKg: prefs.effectiveStepKg) {
                 onImported(blockID)
                 dismiss()
             }

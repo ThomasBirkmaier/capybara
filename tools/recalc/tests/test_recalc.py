@@ -409,7 +409,7 @@ class ProfileOfTheDay(unittest.TestCase):
         130-150 W; no FTP entered for that time."""
         profile = {"createdAt": stamp(0), "maxHeartRate": 185, "thresholdHeartRate": 170,
                    "power": {"thresholdWatts": 250, "testedAt": stamp(1000)}}
-        rides_ = [self.ride(-2, best20=140), self.ride(-1, best20=140), self.ride(0, best20=221, hr20=172)]
+        rides_ = [self.ride(-2, best20=140), self.ride(-1, best20=140), self.ride(0, best20=221, hr20=174)]
         rides_ += [self.ride(day, best20=130 + day % 21, hr20=150) for day in range(7, 245, 7)]
         timeline = self.timeline(profile, rides_)
         test = rides_[2]
@@ -419,29 +419,29 @@ class ProfileOfTheDay(unittest.TestCase):
             day = timeline.at(ride["start"])
             fade = 1 if age <= 90 else 1 - 0.005 * (age - 90) / 7
             self.assertGreaterEqual(day["thresholdWatts"], round(0.95 * 221 * fade))
-            self.assertEqual(day["thresholdHeartRate"], 163)     # 95 % of the test's 172
+            self.assertEqual(day["thresholdHeartRate"], 165)     # 95 % of the test's 174
             if previous:
                 self.assertLessEqual(previous - day["thresholdWatts"], 0.01 * previous + 0.5)
             previous = day["thresholdWatts"]
-        self.assertEqual(timeline.hard_heart_rates, [None, None, 172] + [None] * len(rides_[3:]))
+        self.assertEqual(timeline.hard_heart_rates, [None, None, 174] + [None] * len(rides_[3:]))
 
     def test_the_max_heart_rate_reaches_two_years_back(self):
         profile = {"createdAt": stamp(0), "power": {"thresholdWatts": 250, "testedAt": stamp(2000)}}
         july = datetime(2026, 7, 10, 10, tzinfo=UTC)
-        rides_ = [{"start": july, "hr5s": 183}]
+        rides_ = [{"start": july, "hr5s": 185}]
         rides_ += [{"start": datetime(2027, 1, 4, 10, tzinfo=UTC) + timedelta(days=7 * week), "hr5s": 150 + week % 11}
                    for week in range(0, 120)]
         timeline = self.timeline(profile, rides_)
-        self.assertEqual(timeline.at(datetime(2027, 1, 10, tzinfo=UTC))["maxHeartRate"], 183)
-        self.assertEqual(timeline.at(datetime(2027, 8, 10, tzinfo=UTC))["maxHeartRate"], 183)
+        self.assertEqual(timeline.at(datetime(2027, 1, 10, tzinfo=UTC))["maxHeartRate"], 185)
+        self.assertEqual(timeline.at(datetime(2027, 8, 10, tzinfo=UTC))["maxHeartRate"], 185)
         # Issue #758: two years on a beat less, not the easy rides' 160; before it, 160.
-        self.assertEqual(timeline.at(datetime(2028, 8, 10, tzinfo=UTC))["maxHeartRate"], 182)
+        self.assertEqual(timeline.at(datetime(2028, 8, 10, tzinfo=UTC))["maxHeartRate"], 184)
         before = self.timeline(profile, rides_, rules_version=8)
         self.assertEqual(before.at(datetime(2028, 8, 10, tzinfo=UTC))["maxHeartRate"], 160)
         older = self.timeline(profile, rides_, rules_version=4)
         self.assertEqual(older.at(datetime(2027, 1, 10, tzinfo=UTC))["maxHeartRate"], 160)  # the year only
 
-    def easy_weeks(self, hard_heart_rate: int = 172, rules_version: int | None = None) -> Timeline:
+    def easy_weeks(self, hard_heart_rate: int = 174, rules_version: int | None = None) -> Timeline:
         """Issue #743: FTP 200 W, LTHR entered later; one hard ride on day 10, easy ones after it."""
         profile = {"createdAt": stamp(0), "maxHeartRate": 185, "thresholdHeartRate": 170,
                    "power": {"thresholdWatts": 200, "testedAt": stamp(1000)}}
@@ -452,15 +452,15 @@ class ProfileOfTheDay(unittest.TestCase):
     def test_the_lthr_comes_from_hard_rides_of_the_year_before(self):
         timeline = self.easy_weeks()
         day = timeline.at(self.ride(150)["start"])
-        self.assertEqual(day["thresholdHeartRate"], 163)           # 95 % of 172, not the easy 185
+        self.assertEqual(day["thresholdHeartRate"], 165)           # 95 % of 174, not the easy 185
         self.assertIn("thresholdHeartRate", day["estimated"])
         year_on = timeline.at(self.ride(380)["start"])             # a year on: still held
-        self.assertEqual(year_on["thresholdHeartRate"], 163)
-        faded = timeline.at(self.ride(739)["start"])               # 163.4 − 364/365
-        self.assertEqual(faded["thresholdHeartRate"], 162)
+        self.assertEqual(year_on["thresholdHeartRate"], 165)
+        faded = timeline.at(self.ride(739)["start"])               # 165.3 − 364/365
+        self.assertEqual(faded["thresholdHeartRate"], 164)
         later = timeline.at(self.ride(741)["start"])               # #758: two years on, still sinking
-        self.assertEqual(later["thresholdHeartRate"], 162)
-        self.assertEqual(timeline.at(self.ride(999)["start"])["thresholdHeartRate"], 162)   # 163.4 − 624/365
+        self.assertEqual(later["thresholdHeartRate"], 164)
+        self.assertEqual(timeline.at(self.ride(999)["start"])["thresholdHeartRate"], 164)   # 165.3 − 624/365
         two_years = self.easy_weeks(rules_version=8).at(self.ride(741)["start"])
         self.assertEqual(two_years["thresholdHeartRate"], 170)     # before #758: today's value
         older = self.easy_weeks(rules_version=7).at(self.ride(380)["start"])
@@ -614,13 +614,13 @@ class ThresholdEstimate(unittest.TestCase):
 
     @staticmethod
     def segments(noise: float = 0.0) -> list[dict]:
-        """Six rides on the line 60 + 0.5 x W, every second one `noise` beats above it."""
+        """Six rides on the line 62 + 0.5 x W, every second one `noise` beats above it."""
         found = []
         for index in range(6):
             offset = noise if index % 2 == 0 else -noise
             start = datetime(2026, 1, 5, 10, tzinfo=UTC) + timedelta(days=10 + index * 7)
             for watts in (120.0, 190.0):
-                found.append({"date": start, "seconds": 600, "watts": watts, "heartRate": 60 + 0.5 * watts + offset})
+                found.append({"date": start, "seconds": 600, "watts": watts, "heartRate": 62 + 0.5 * watts + offset})
         return found
 
     def test_a_step_in_power_splits_the_ride_into_two_segments(self):
@@ -641,46 +641,46 @@ class ThresholdEstimate(unittest.TestCase):
         self.assertEqual(threshold.counted([segment(600, 100.0, 150.0)]), [])
 
     def test_the_estimate_and_its_band(self):
-        exact = threshold.estimate(self.segments(), 193, 163, self.NOW)
+        exact = threshold.estimate(self.segments(), 193, 165, self.NOW)
         self.assertEqual((exact["watts"], exact["low"], exact["high"]), (206, 206, 206))
-        self.assertEqual((exact["aerobicHeartRate"], exact["aerobicWatts"]), (130, 140))
-        noisy = threshold.estimate(self.segments(4), 193, 163, self.NOW)
+        self.assertEqual((exact["aerobicHeartRate"], exact["aerobicWatts"]), (132, 140))
+        noisy = threshold.estimate(self.segments(4), 193, 165, self.NOW)
         self.assertEqual((noisy["watts"], noisy["low"], noisy["high"]), (206, 197, 215))
         self.assertEqual((noisy["heartRateWatts"], noisy["heartRateBand"], noisy["rides"]), (206.0, 9.0, 6))
-        wide = threshold.estimate(self.segments(20), 193, 163, self.NOW)
+        wide = threshold.estimate(self.segments(20), 193, 165, self.NOW)
         self.assertEqual((wide["watts"], wide["low"], wide["high"]), (193, 193, 193))
         self.assertNotIn("heartRateWatts", wide)
         self.assertEqual(wide["aerobicWatts"], 140)
-        self.assertIsNone(threshold.estimate(self.segments()[:8], None, 163, self.NOW))
-        self.assertEqual(threshold.threshold_heart_rate({"maxHeartRate": 183}), 163)
-        self.assertEqual(threshold.threshold_heart_rate({"maxHeartRate": 183, "thresholdHeartRate": 165}), 165)
+        self.assertIsNone(threshold.estimate(self.segments()[:8], None, 165, self.NOW))
+        self.assertEqual(threshold.threshold_heart_rate({"maxHeartRate": 185}), 165)
+        self.assertEqual(threshold.threshold_heart_rate({"maxHeartRate": 185, "thresholdHeartRate": 168}), 168)
 
     def test_a_gap_carries_the_last_estimate_with_a_widening_band(self):
         later = self.NOW + timedelta(days=55)                      # ten weeks after the last ride
-        carried = threshold.estimate(self.segments(4), 180, 163, later)
+        carried = threshold.estimate(self.segments(4), 180, 165, later)
         last = datetime(2026, 1, 5, 10, tzinfo=UTC) + timedelta(days=45)
         self.assertEqual(carried["carriedFrom"], last)
         self.assertEqual(carried["watts"], 206)
         self.assertAlmostEqual(carried["heartRateBand"], 9.0 + 0.01 * 206 * 10, delta=0.1)
         self.assertEqual(carried["low"], 180)
-        above = threshold.estimate(self.segments(4), 240, 163, later)
+        above = threshold.estimate(self.segments(4), 240, 165, later)
         self.assertEqual((above["watts"], above["low"]), (240, 240))
         # Issue #758 (rulesVersion 9): 181 days on still carried, faded by 6.5 %; two years on, the floor.
-        faded = threshold.estimate(self.segments(4), 180, 163, last + timedelta(days=181))
+        faded = threshold.estimate(self.segments(4), 180, 165, last + timedelta(days=181))
         self.assertEqual(faded["carriedFrom"], last)
         self.assertEqual((faded["watts"], faded["low"], faded["high"]), (193, 180, 250))
-        late = threshold.estimate(self.segments(4), 180, 163, last + timedelta(days=731))
+        late = threshold.estimate(self.segments(4), 180, 165, last + timedelta(days=731))
         self.assertEqual((late["watts"], late["low"], late["high"]), (180, 180, 180))
         self.assertNotIn("carriedFrom", late)
-        before = threshold.estimate(self.segments(4), 180, 163, last + timedelta(days=181), rules_version=8)
+        before = threshold.estimate(self.segments(4), 180, 165, last + timedelta(days=181), rules_version=8)
         self.assertEqual((before["watts"], before["low"], before["high"]), (180, 180, 180))
 
     def test_the_profile_section_against_the_recalculation(self):
         stated = {"watts": 206, "low": 197, "high": 215, "floorWatts": 193, "heartRateWatts": 206.0,
-                  "heartRateBand": 9.0, "rides": 6, "thresholdHeartRate": 163, "thresholdHeartRateAssumed": True,
-                  "aerobicHeartRate": 130, "aerobicWatts": 140,
+                  "heartRateBand": 9.0, "rides": 6, "thresholdHeartRate": 165, "thresholdHeartRateAssumed": True,
+                  "aerobicHeartRate": 132, "aerobicWatts": 140,
                   "segments": [{**segment, "date": segment["date"].isoformat()} for segment in self.segments(4)]}
-        export = make_export([], profile={"maxHeartRate": 183, "thresholdEstimate": stated})
+        export = make_export([], profile={"maxHeartRate": 185, "thresholdEstimate": stated})
         estimate_check, segments_check = checks.check_threshold_estimate(export, {})
         self.assertEqual(estimate_check.deviations, [])
         self.assertGreater(estimate_check.compared, 5)
@@ -700,7 +700,7 @@ class BikeStanding(unittest.TestCase):
         stated = {"floorWatts": floor, "segments": [{**segment, "date": segment["date"].isoformat()}
                                                     for segment in segments]}
         focus = {"standing": [{"name": "Bike", "unit": "W", **entry}], "weeks": []}
-        return make_export([], exportedAt=stamp(day), profile={"maxHeartRate": 183, "thresholdEstimate": stated},
+        return make_export([], exportedAt=stamp(day), profile={"maxHeartRate": 185, "thresholdEstimate": stated},
                            focus=focus, weeklySeries={"rulesVersion": rules_version})
 
     @staticmethod
@@ -709,7 +709,7 @@ class BikeStanding(unittest.TestCase):
 
     def test_now_is_the_estimate_as_twenty_minutes(self):
         segments = ThresholdEstimate.segments(4)
-        found = threshold.estimate(segments, 193, 163, ThresholdEstimate.NOW)
+        found = threshold.estimate(segments, 193, 165, ThresholdEstimate.NOW)
         ride_now = threshold.focus_now(found, segments, ThresholdEstimate.NOW)
         # 206 W with 197-215 W: 216.8 W for 20 minutes, +-9.5 W, from the six rides, dated to the last.
         self.assertAlmostEqual(ride_now["watts"], 206 / 0.95)
@@ -724,7 +724,7 @@ class BikeStanding(unittest.TestCase):
     def test_a_carried_estimate_is_dated_to_its_day_and_not_recent(self):
         later = ThresholdEstimate.NOW + timedelta(days=55)
         segments = ThresholdEstimate.segments(4)
-        ride_now = threshold.focus_now(threshold.estimate(segments, 180, 163, later), segments, later)
+        ride_now = threshold.focus_now(threshold.estimate(segments, 180, 165, later), segments, later)
         self.assertEqual((ride_now["day"], ride_now["recent"], ride_now["sessions"]), (self.LAST_RIDE, False, 6))
         entry = {"now": round(ride_now["watts"], 1), "nowBand": round(ride_now["band"], 1), "nowSessions": 6,
                  "nowDate": self.LAST_RIDE.isoformat(), "nowRecent": False, "recent": None}
@@ -735,7 +735,7 @@ class BikeStanding(unittest.TestCase):
     def test_without_the_heart_rate_now_keeps_the_old_rule(self):
         # Too wide a band: only the floor, which is no estimate of the form.
         segments = ThresholdEstimate.segments(20)
-        self.assertIsNone(threshold.focus_now(threshold.estimate(segments, 193, 163, ThresholdEstimate.NOW),
+        self.assertIsNone(threshold.focus_now(threshold.estimate(segments, 193, 165, ThresholdEstimate.NOW),
                                               segments, ThresholdEstimate.NOW))
         self.assertEqual(self._deviations(self._export(20, 193, recent=None)), [])
         self.assertEqual(self._deviations(self._export(20, 193, recent=None, now=203.2, nowBand=1.0)),

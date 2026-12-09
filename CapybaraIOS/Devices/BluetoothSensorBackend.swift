@@ -22,6 +22,12 @@ import CapybaraTraining
 /// launch picks the ride up (`SensorHub.resumeRideAtLaunch`) and creates this backend again, and
 /// `willRestoreState` hands back the peripherals with their control points.
 ///
+/// Issue #896: the scan for paired devices the phone doesn't know ends after
+/// `MissingSensorSearch.timeout` and reports them not found; the hub recognises a device found
+/// under a new identifier by its name (`PairedSensors.recognized`). Review L2: Bluetooth going
+/// off drops every connection at once; L3: devices no longer wanted are let go; L5: a discovery
+/// that never answers is started over; L6: a search also offers devices another app holds.
+///
 /// The central runs on the main queue, so every delegate callback arrives on the main actor.
 final class BluetoothSensorBackend: NSObject, SensorBackend {
     var onEvent: ((SensorEvent) -> Void)?
@@ -40,13 +46,17 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
     /// The peripherals a ride wants; reconnected after every drop.
     private var wanted: Set<UUID> = []
     private var wantsScan = false
-    /// Wanted peripherals `retrievePeripherals` didn't know, looked for with a scan.
-    private var missing: Set<UUID> = []
-    private var isSearchingWanted: Bool { !missing.isEmpty }
+    /// Wanted peripherals `retrievePeripherals` didn't know, looked for with a scan (#896).
+    private var search = MissingSensorSearch()
+    private var isSearchingWanted: Bool { search.isSearching }
     /// Each connected trainer's control point, once discovered.
     private var controlPoints: [UUID: CBCharacteristic] = [:]
     /// Connected peripherals whose services are still being discovered, with the services left.
     private var discovering: [UUID: Set<CBUUID>] = [:]
+    /// Review L5: counts each peripheral's discoveries, so a late timeout leaves a newer one alone.
+    private var discoveryRuns: [UUID: Int] = [:]
+    /// Review L5: how long a connected device may take to show its services.
+    private static let discoveryTimeout: Duration = .seconds(10)
 
     private static let services = [
         BLEProfile.fitnessMachineService, BLEProfile.cyclingPowerService, BLEProfile.heartRateService
@@ -57,6 +67,9 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
     private static let controlPoint = CBUUID(string: BLEProfile.fitnessMachineControlPoint)
     private static let machineStatus = CBUUID(string: BLEProfile.fitnessMachineStatus)
     private static let powerRange = CBUUID(string: BLEProfile.supportedPowerRange)
+    private static let resistanceRange = CBUUID(string: BLEProfile.supportedResistanceLevelRange)
+    /// The trainer's ranges, read once on connecting (review R-6, Fable review B5).
+    private static let ranges = [powerRange, resistanceRange]
 
     override init() {
         super.init()
@@ -69,6 +82,27 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
         central.scanForPeripherals(
             withServices: Self.services, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
         )
+        offerConnectedElsewhere()
+    }
+
+    /// Review L6: a device another app on this phone is connected to often stops advertising, so
+    /// a scan never sees it; the system hands it out per service instead.
+    private func offerConnectedElsewhere() {
+        var roles: [UUID: Set<PairedSensors.Role>] = [:]
+        var found: [UUID: CBPeripheral] = [:]
+        for role in PairedSensors.Role.allCases {
+            for peripheral in central.retrieveConnectedPeripherals(withServices: [CBUUID(string: role.serviceUUID)]) {
+                roles[peripheral.identifier, default: []].insert(role)
+                found[peripheral.identifier] = peripheral
+            }
+        }
+        for (id, peripheral) in found {
+            peripherals[id] = peripheral
+            onEvent?(.discovered(SensorHub.Discovered(
+                id: id, name: peripheral.name ?? String(localized: "Unnamed device"), roles: roles[id] ?? [],
+                rssi: 0, isNamed: peripheral.name != nil
+            )))
+        }
     }
 
     func stopScan() {
@@ -79,6 +113,12 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
     func connect(_ ids: [UUID]) {
         wanted = Set(ids)
         guard central.state == .poweredOn else { return }
+        // Review L3: a device forgotten or replaced meanwhile (or one iOS restored that is no longer
+        // paired) is let go instead of staying connected unused.
+        for (id, peripheral) in peripherals where !wanted.contains(id)
+            && (peripheral.state == .connected || peripheral.state == .connecting) {
+            central.cancelPeripheralConnection(peripheral)
+        }
         let known = central.retrievePeripherals(withIdentifiers: ids)
         for peripheral in known {
             peripherals[peripheral.identifier] = peripheral
@@ -92,11 +132,30 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
                 central.connect(peripheral)
             }
         }
-        missing = wanted.subtracting(known.map(\.identifier))
+        let unknown = wanted.subtracting(known.map(\.identifier))
+        for id in unknown { onEvent?(.unknownToPhone(id)) }
+        search.look(for: unknown, at: Self.now)
         if isSearchingWanted {
             central.scanForPeripherals(withServices: Self.services)
+            scheduleSearchEnd()
         } else {
             endWantedSearch()
+        }
+    }
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Issue #896: once the search's time is up, the devices it didn't find are reported.
+    private func scheduleSearchEnd() {
+        guard let endsAt = search.endsAt else { return }
+        let wait = max(0, endsAt - Self.now)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self else { return }
+            let notFound = self.search.expired(at: Self.now)
+            guard !notFound.isEmpty else { return }
+            for id in notFound where self.wanted.contains(id) { self.onEvent?(.notFound(id)) }
+            self.endWantedSearch()
         }
     }
 
@@ -116,7 +175,7 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
     }
 
     private func endWantedSearch() {
-        missing = []
+        search.stop()
         guard central.state == .poweredOn else { return }
         if wantsScan {
             startScan()
@@ -156,10 +215,11 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
             if let controlPoint = characteristics.first(where: { $0.uuid == Self.controlPoint }) {
                 controlPoints[id] = controlPoint
             }
-            // The hub dropped the trainer's power range with the old process: read it again.
-            if peripheral.state == .connected,
-               let range = characteristics.first(where: { $0.uuid == Self.powerRange }) {
-                peripheral.readValue(for: range)
+            // The hub dropped the trainer's ranges with the old process: read them again.
+            if peripheral.state == .connected {
+                for range in characteristics where Self.ranges.contains(range.uuid) {
+                    peripheral.readValue(for: range)
+                }
             }
             if peripheral.state == .connected, characteristics.isEmpty {
                 discovering[id] = []
@@ -171,7 +231,13 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         onEvent?(.availability(Self.availability(central.state)))
         guard central.state == .poweredOn else {
-            missing = []
+            search.stop()
+            // Review L2: with Bluetooth off or resetting every connection is gone, but iOS
+            // doesn't report each one; the hub and the trainer controller must hear it, so the
+            // reconnect asks for control again at once.
+            controlPoints = [:]
+            discovering = [:]
+            for id in wanted { onEvent?(.disconnected(id)) }
             return
         }
         if wantsScan { startScan() }
@@ -183,26 +249,37 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
         advertisementData: [String: Any], rssi RSSI: NSNumber
     ) {
         peripherals[peripheral.identifier] = peripheral
-        if missing.contains(peripheral.identifier) {
-            missing.remove(peripheral.identifier)
+        if search.missing.contains(peripheral.identifier) {
+            search.found(peripheral.identifier)
             peripheral.delegate = self
             central.connect(peripheral)
-            if missing.isEmpty { endWantedSearch() }
+            if !isSearchingWanted { endWantedSearch() }
         }
         let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        let name = peripheral.name ?? localName ?? String(localized: "Unnamed device")
+        let name = peripheral.name ?? localName
         onEvent?(.discovered(SensorHub.Discovered(
-            id: peripheral.identifier, name: name, roles: Self.roles(advertised: advertised),
-            rssi: RSSI.intValue
+            id: peripheral.identifier, name: name ?? String(localized: "Unnamed device"),
+            roles: Self.roles(advertised: advertised), rssi: RSSI.intValue, isNamed: name != nil
         )))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         // Reported as connected once discovery is done (review R-10).
-        discovering[peripheral.identifier] = []
+        let id = peripheral.identifier
+        discovering[id] = []
         peripheral.delegate = self
         peripheral.discoverServices(Self.services)
+        // Review L5: a device that never answers the discovery is connected but useless; dropping
+        // it lets the reconnect start over instead of showing "connecting" for ever.
+        let run = (discoveryRuns[id] ?? 0) &+ 1
+        discoveryRuns[id] = run
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.discoveryTimeout)
+            guard let self, self.discoveryRuns[id] == run, self.discovering[id] != nil,
+                  let stuck = self.peripherals[id] else { return }
+            self.dropBroken(stuck)
+        }
     }
 
     func centralManager(
@@ -264,7 +341,7 @@ extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
         discovering[peripheral.identifier] = Set(services.map(\.uuid))
         for service in services {
             peripheral.discoverCharacteristics(
-                Self.measurements + [Self.controlPoint, Self.machineStatus, Self.powerRange], for: service
+                Self.measurements + [Self.controlPoint, Self.machineStatus] + Self.ranges, for: service
             )
         }
         // A device without any of the ride's services is connected, but has nothing to say.
@@ -287,7 +364,7 @@ extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
                 controlPoints[peripheral.identifier] = characteristic
                 discovering[peripheral.identifier]?.insert(Self.controlPoint)
                 peripheral.setNotifyValue(true, for: characteristic)
-            } else if characteristic.uuid == Self.powerRange {
+            } else if Self.ranges.contains(characteristic.uuid) {
                 peripheral.readValue(for: characteristic)
             }
         }
@@ -334,6 +411,8 @@ extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
             FitnessMachineStatus.parse(data).map { .machineStatus(id, $0) }
         case powerRange:
             SupportedPowerRange.parse(data).map { .powerRange(id, $0) }
+        case resistanceRange:
+            ResistanceLevelRange.parse(data).map { .resistanceRange(id, $0) }
         default:
             nil
         }

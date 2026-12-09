@@ -348,7 +348,8 @@ private struct TimeBars: View {
             }
         }
         .statsChartMotion()
-        .accessibilityElement()
+        // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Training time per period"))
         .accessibilityValue(Text(verbatim: buckets.filter { !$0.isFuture }.map {
             "\(TimeText.barLabel(summary.scale, $0)) \(TimeText.duration($0.totals.totalSeconds))"
@@ -466,7 +467,7 @@ enum TimeText {
     /// "12 h", "6.1 h", "45 min", "0 h".
     static func duration(_ seconds: Double) -> String {
         if seconds <= 0 { return String(localized: "0 h") }
-        if seconds < 3_600 { return String(localized: "\(Int((seconds / 60).rounded())) min") }
+        if seconds < 3_600 { return String(localized: "\(Int(clampingRounded: seconds / 60)) min") }
         let hours = seconds / 3_600
         let text = hours >= 10
             ? hours.formatted(.number.precision(.fractionLength(0)))
@@ -475,7 +476,7 @@ enum TimeText {
     }
 
     static func distance(_ meters: Double) -> String {
-        String(localized: "\(Int((meters / 1_000).rounded()).formatted()) km")
+        String(localized: "\(Int(clampingRounded: meters / 1_000).formatted()) km")
     }
 
     /// Under a bar: "152", "1.2k".
@@ -483,7 +484,7 @@ enum TimeText {
         let kilometers = meters / 1_000
         return kilometers >= 1_000
             ? "\((kilometers / 1_000).formatted(.number.precision(.fractionLength(1))))k"
-            : Int(kilometers.rounded()).formatted()
+            : Int(clampingRounded: kilometers).formatted()
     }
 
     /// "▲ 12 h", "▼ 26 min", "± 0".

@@ -88,6 +88,10 @@ struct SetLogSheet: View {
         // At the accessibility sizes the editor doesn't fit the smaller detent (#698).
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.65), .large])
         .presentationDragIndicator(.visible)
+        // Issue #909: a wheel resting on its first row is a scroll view at its top edge, and by
+        // default iOS hands an upward drag there to the sheet (resize), so the wheel stuck. Drags
+        // in the content always turn the wheels; the grabber still resizes the sheet.
+        .presentationContentInteraction(.scrolls)
     }
 
     // MARK: - Editor

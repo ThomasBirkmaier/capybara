@@ -28,6 +28,39 @@ extension View {
     }
 }
 
+extension View {
+    /// Review L44: digits roll to a new value; under Reduce Motion they change in place.
+    func capyNumericText(value: Double? = nil, countsDown: Bool = false) -> some View {
+        modifier(CapyNumericText(value: value, countsDown: countsDown))
+    }
+
+    /// Review L44: `animation` for changes of `value`, none under Reduce Motion.
+    func capyAnimation<Value: Equatable>(_ animation: Animation?, value: Value) -> some View {
+        modifier(CapyReducibleAnimation(animation: animation, value: value))
+    }
+}
+
+private struct CapyNumericText: ViewModifier {
+    let value: Double?
+    let countsDown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let rolling: ContentTransition = value.map { .numericText(value: $0) } ?? .numericText(countsDown: countsDown)
+        return content.contentTransition(reduceMotion ? .identity : rolling)
+    }
+}
+
+private struct CapyReducibleAnimation<Value: Equatable>: ViewModifier {
+    let animation: Animation?
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : animation, value: value)
+    }
+}
+
 extension AnyTransition {
     /// Hint bands slide in from the top and fade; Reduce Motion keeps only the fade.
     static func capyHint(reduceMotion: Bool) -> AnyTransition {

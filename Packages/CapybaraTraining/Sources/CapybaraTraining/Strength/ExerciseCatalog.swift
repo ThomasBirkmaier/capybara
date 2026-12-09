@@ -236,10 +236,13 @@ nonisolated public enum ExerciseCatalog {
             if let key = metric.catalogKey { metricByKey[key] = metric; idByKey[key] = metric.id }
         }
 
+        // Issue #894 (review F3): a duplicated id (never seen, not enforced by the store) keeps
+        // the first instead of stopping the app at every launch.
         var clusterById = Dictionary(
-            uniqueKeysWithValues: identities.categories
+            identities.categories
                 .filter { owned($0.profile) }
-                .map { ($0.id, $0) }
+                .map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
         )
 
         // Categories the catalog owns: today's groups plus any earlier layout's slugs. A built-in

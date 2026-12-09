@@ -167,6 +167,30 @@ struct InterchangeTrainingLogTests {
         #expect(InterchangeSheetCode.parse("7F3C-B10C0A-W0") == nil)
     }
 
+    @Test("A sheet printed before its week's strength days changed is refused; an old code without check reads")
+    func sr_81b42f66_ak_pzp0_sheetPrintedBeforeAChange() throws {
+        let graph = try makeGraph()
+        let printed = InterchangeSheetCode(
+            profileID: graph.profile.id, blockID: graph.block.id, weekNumber: 1, weekID: graph.week.id,
+            strengthDayIDs: [graph.monday.id, graph.wednesday.id, graph.saturday.id]
+        )
+        #expect(printed.text.split(separator: "-").count == 4)
+        #expect(InterchangeSheetCode.parse(printed.text) == printed)
+        let entry = mondayEntry(graph)
+        #expect(try graph.validate(graph.log([entry], sheetCode: printed.text)).errors.isEmpty)
+
+        // A strength day moved before Monday: "Day 1" on the sheet now means another session.
+        // (A revision renumbers the days by date, as here.)
+        graph.saturday.date = Self.date(-1, hour: 10)
+        graph.saturday.sortOrder = -1
+        try graph.context.save()
+        let changed = try graph.validate(graph.log([entry], sheetCode: printed.text))
+        #expect(codes(changed) == [.logSheetCodeMismatch])
+
+        let old = InterchangeSheetCode(profileID: graph.profile.id, blockID: graph.block.id, weekNumber: 1)
+        #expect(try graph.validate(graph.log([entry], sheetCode: old.text)).errors.isEmpty)
+    }
+
     // MARK: - Validation and import
 
     @Test("A valid log fills Monday, skips Wednesday, adds the extra exercise and appends the note")
@@ -230,6 +254,20 @@ struct InterchangeTrainingLogTests {
         let early = try other.validate(other.log([mondayEntry(other, date: Self.date(-1, hour: 12))]))
         #expect(early.errors.isEmpty)
         #expect(early.validatedLog?.warnings.map(\.code).contains(.logDateOutsideWeek) == true)
+    }
+
+    @Test("A training date more than four weeks from the planned day, or before 1990, is refused")
+    func sr_81b42f66_ak_x8j7_dateFarFromPlanIsRefused() throws {
+        let graph = try makeGraph()
+        let wrongYear = try graph.validate(graph.log([mondayEntry(graph, date: Self.date(-29, hour: 12))]))
+        #expect(wrongYear.errors.map(\.code) == [.logDateFarFromPlan])
+
+        let ancient = try graph.validate(graph.log([mondayEntry(graph, date: Date(timeIntervalSince1970: 0))]))
+        #expect(ancient.errors.map(\.code).contains(.logDateFarFromPlan))
+
+        let fourWeeks = try graph.validate(graph.log([mondayEntry(graph, date: Self.date(-28, hour: 12))]))
+        #expect(fourWeeks.errors.isEmpty)
+        #expect(fourWeeks.validatedLog?.warnings.map(\.code).contains(.logDateOutsideWeek) == true)
     }
 
     @Test("Pre-created empty rows are replaced by the written sets")

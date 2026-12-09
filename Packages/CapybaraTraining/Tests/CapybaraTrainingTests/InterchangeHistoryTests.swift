@@ -120,6 +120,19 @@ struct InterchangeHistoryTests {
         #expect(Self.codes(Self.validate(plan)).contains(.historyDayNotPast))
     }
 
+    @Test("A history day before 1990 is refused (#891)")
+    func sr_db73248b_ak_zgs1_dayBefore1990() throws {
+        var plan = try Self.fixture()
+        // A year 224 date as a mistyped file decodes it (the ISO parser refuses such a year).
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        plan.blocks[0].weeks[0].days[0].date = try #require(
+            calendar.date(from: DateComponents(year: 224, month: 3, day: 5))
+        )
+        #expect(Self.codes(Self.validate(plan)).contains(.dateOutOfRange))
+        #expect(!Self.codes(Self.validate(try Self.fixture())).contains(.dateOutOfRange))
+    }
+
     @Test("Days ascend within a block, one per date")
     func sr_db73248b_ak_kx8f_dateOrder() throws {
         var plan = try Self.fixture()

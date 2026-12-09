@@ -114,6 +114,23 @@ struct AthleteRosterTests {
         #expect(anna.name == "Anna B.")
     }
 
+    @Test("The own profile is renamed like a coached athlete: trimmed, never empty")
+    func sr_499635c6_ak_zk9b_ownProfileRenamed() throws {
+        let (container, own) = try makeStore()
+        let context = container.mainContext
+        own.name = "Athlete"
+        context.saveChanges()
+
+        try AthleteRoster.rename(own, to: "  Alex ", context: context)
+        #expect(own.name == "Alex")
+        #expect(!context.hasChanges)
+        #expect(throws: AthleteRoster.RosterError.emptyName) {
+            try AthleteRoster.rename(own, to: "  ", context: context)
+        }
+        #expect(own.name == "Alex")
+        #expect(try context.fetch(FetchDescriptor<AthleteProfile>()).map(\.name) == ["Alex"])
+    }
+
     @Test("Deleting a coached athlete removes all of theirs and leaves the own profile untouched")
     func sr_499635c6_ak_nxd3_deleteRemovesOnlyTheCoachedAthlete() throws {
         let (container, own) = try makeStore()

@@ -70,8 +70,7 @@ public final class TrainingSessionModel {
 
     /// Issue #415: the session-flow predicate — an exercise no longer blocks progress once it is
     /// either fully logged OR explicitly skipped. Distinct from `isExerciseDone`, which stays
-    /// "fully logged" only (still used for the #391 completed-exercise visibility, which a
-    /// skipped card is deliberately exempt from).
+    /// "fully logged" only.
     public static func isExerciseResolved(_ exercise: PlannedExercise) -> Bool {
         exercise.status == .skipped || isExerciseDone(exercise)
     }
@@ -173,16 +172,6 @@ public final class TrainingSessionModel {
     @ObservationIgnored
     private var lastHolds: [UUID: (exerciseID: UUID?, seconds: Double?)] = [:]
 
-    public func stepWeight(
-        _ delta: Int, set: LoggedSet, exercise: PlannedExercise,
-        suggestion: WeightSuggestion.Range?, stepKg: Double
-    ) {
-        var values = pendingValues(for: set, exercise: exercise, suggestion: suggestion)
-        values.weight = Self.steppedWeight(from: values.weight ?? 0, delta: delta, stepKg: stepKg)
-        pending[set.id] = values
-        touched.insert(set.id)
-    }
-
     /// Steps a weight along the plate grid (multiples of `stepKg`, anchored at 0 — the same grid
     /// `WeightSuggestion.rounded` uses). An off-grid value — e.g. an exact figure typed via the
     /// keypad — snaps onto the grid in the swipe direction on the first step (10.75 with a 2.5
@@ -259,16 +248,6 @@ public final class TrainingSessionModel {
             setWeight(weight, set: set, exercise: exercise, suggestion: suggestion(set))
         }
         dailyFormResolved.insert(exercise.id)
-    }
-
-    public func stepReps(
-        _ delta: Int, set: LoggedSet, exercise: PlannedExercise,
-        suggestion: WeightSuggestion.Range?
-    ) {
-        var values = pendingValues(for: set, exercise: exercise, suggestion: suggestion)
-        values.reps = max(0, values.reps + delta)
-        pending[set.id] = values
-        touched.insert(set.id)
     }
 
     /// Issue #606: the reps wheel in the log sheet sets the value directly. Clamped ≥ 0.

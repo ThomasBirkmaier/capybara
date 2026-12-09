@@ -341,6 +341,11 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
 
 - the file is not JSON, `format` ≠ `capybara.plan`, `formatVersion` ≠ 1, a required field is
   missing or has the wrong type (message with the JSON path, e.g. `weeks[1].days[0].date`)
+- the file is larger than 16 MB (refused before it is read; a folder file goes to `Rejected/`), or
+  it holds more than 10,000 days, a day more than 50 exercises or an exercise more than 50 sets,
+  or more than 500 `newExercises`, 200 `rideTemplates`, 1,000 `exerciseAdjustments` or a ride or
+  template more than 300 segments (`tooManyEntries`, every kind of plan including a week plan, #892); nothing else is
+  checked then
 - `athleteId` is missing for a coached athlete or names another athlete (#579)
 - `replacesBlockId` names no block of the athlete (`replaceUnknownBlock`), one that has begun
   (`replaceBlockStarted`) or a closed one (`replaceBlockClosed`) (#720)
@@ -351,14 +356,16 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
   within a week
 - unknown `sessionType`; `cycling` on a strength day
 - ride day: `cycling` missing, name empty, `exercises` present, no segments; a segment with an
-  empty name, `seconds` ≤ 0, a range not exactly `[min, max]` with 0 < min ≤ max, `erg` without
-  `power`, `ergWatts` ≤ 0 (path e.g. `W1 › 2026-12-12 › Threshold › segments[1].power`)
+  empty name, `seconds` ≤ 0 or above 6 hours, a range not exactly `[min, max]` with 0 < min ≤ max,
+  a range value above 3,000 W, 250 rpm or 250 bpm, `erg` without `power`, `ergWatts` ≤ 0 or above
+  3,000; a ride longer than 24 hours (path e.g. `W1 › 2026-12-12 › Threshold › segments[1].power`)
 - ride day from the library: unknown `templateId`, `segments` next to `templateId`, `scalePercent`
   outside −20 to +10 or without `templateId`
 - `weeks[].rideScalePercent` outside −20 to +10 (path `W2 › rideScalePercent`)
 - ride days or `rideTemplates` in a coached athlete's plan (strength only)
 - new ride template: id empty, duplicated or a built-in id, name empty, no segments, a segment with
-  `seconds` ≤ 0, a percentage outside 1–400, `erg` without `power`
+  `seconds` ≤ 0 or above 6 hours, a percentage outside 1–400, `erg` without `power`, a cadence above
+  250 rpm, a template longer than 24 hours
 - `basedOn` of a new ride template (#856): an id that is neither a built-in nor an own template nor
   one of this plan's, the template's own id, or a chain of `basedOn` that comes back to it or runs
   longer than 8 templates (`invalidRideTemplateBase`); a `basedOn` that differs from the one an own
@@ -368,7 +375,7 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
   existing exercise's id — reference that one instead), time + weight (`time` with `loaded` or
   `bodyweightPlus`, which the exercise editor blocks too), invalid muscle shares, a variation
   without a valid base main lift or without a factor of 0.3–1.5, base/factor on a non-variation
-- starting 1RM: on a non-main lift, ≤ 0, duplicated
+- starting 1RM: on a non-main lift, ≤ 0 or above 1,000 kg, duplicated
 - new exercise (#862): `systemicLoad` outside 0.05–1.0 or on a movement kind (`invalidSystemicLoad`)
 - exercise adjustment (#603, #862): unknown id, none of the three values (`adjustmentEmpty`), a factor
   on an exercise that is not a variation with a base, factor outside 0.3–1.5, systemic load outside
@@ -377,9 +384,11 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
 - a planned main lift (or the main-lift base of a planned variation) has **no 1RM at all** —
   neither a starting 1RM nor a value in Settings: "no weights can be suggested". This always applies
   to a new main lift without a starting 1RM
-- set: no sets, reps missing or outside 1–50, RPE outside 6–10 or not in steps of 0.5, weight < 0,
-  kg on a main lift or variation, weight missing for `loaded`, weight on `bodyweight`, duration
-  missing or ≤ 0 for `time`, duration for `reps`, reps for `time`, AMRAP for `time`
+- set: no sets, reps missing or outside 1–50, RPE outside 6–10 or not in steps of 0.5, weight < 0
+  or above 1,000 kg (`valueTooLarge`), kg on a main lift or variation, weight missing for `loaded`,
+  weight on `bodyweight`, duration missing or ≤ 0 for `time`, duration above 3,600 seconds
+  (`valueTooLarge`), duration for `reps`, reps for `time`, AMRAP for `time`
+- a day before 1990 or more than two years from today (`dateOutOfRange`, #891)
 
 **Warnings** (the plan stays importable, the preview shows them):
 
@@ -448,7 +457,8 @@ The **whole** plan is rejected if any of these applies:
 - an invalid exercise adjustment (as for the block plan)
 - a day is no longer planned (trained or skipped), was started, has logged sets or a ride
 - the checksum no longer matches: the day changed on the iPhone since the export (date, status,
-  note, exercises, plan, log or ride). Then export again and plan again.
+  note, exercises, plan, log or ride; since #919 merely opening the session doesn't count). Then
+  export again and plan again.
 - the new date leaves the day's Monday-to-Sunday week or lies in the past (a day that stays where it
   is and only gets a new note may be today)
 - a day contains `exercises` or `cycling`: content is changed by a revision (see "Adjusting the
@@ -529,7 +539,8 @@ The **whole** plan is rejected if any of these applies:
   its session is running (`revisionSessionRunning`); the checksum no longer matches
 - `remove` together with other fields or without `dayId` (`revisionRemoveWithChanges`); a day
   would change its kind, strength ↔ ride (`revisionKindChange`); a new day without week, date or
-  content (`revisionNewDayIncomplete`); an unknown week (`revisionUnknownWeek`)
+  content (`revisionNewDayIncomplete`); an unknown week (`revisionUnknownWeek`); a moved or new day more
+  than two years from today (`dateOutOfRange`, #891)
 - a new week without `key` or with a duplicated `key` (`revisionInvalidNewWeek`) or, in the end,
   without days (`emptyWeek`)
 - afterwards, the days of a week span more than 7 days or lie before those of the previous week; a
@@ -613,7 +624,7 @@ Code: `InterchangeHistoryPlan` (value types), `InterchangeHistoryValidator` (che
 | `blocks[].name` | String | block name |
 | `blocks[].note` | String? | goal or remark → note of the first day |
 | `blocks[].weeks[]` | Array | weeks: `name` (empty → `W1`, `W2`, …), `deload`?, `days[]` |
-| `days[].date` | Date | training day, **before today**; preferably plain `yyyy-MM-dd`, the written date counts (see "Ground rules") |
+| `days[].date` | Date | training day, **before today** and in 1990 or later (#891); preferably plain `yyyy-MM-dd`, the written date counts (see "Ground rules") |
 | `days[].note` | String? | note for the day |
 | `days[].skipped` | Bool? | `true` = planned but missed; then without `exercises` |
 | `days[].exercises[]` | Array | exercises in order: `exerciseId` or `newExerciseKey`, `note`?, `sets[]` |
@@ -728,9 +739,13 @@ reads no handwriting.
 Code: `InterchangeTrainingLog` (value types + check), `InterchangeTrainingLogImporter` (applying,
 possible new 1RMs), `InterchangeSheetCode` (the code on the sheet).
 
-**The code on the sheet.** Every weekly sheet of the blank form carries `Capybara 7F3C-B10C0A-W2`
+**The code on the sheet.** Every weekly sheet of the blank form carries `Capybara 7F3C-B10C0A-W2-A7`
 at the top right: the first 4 hex digits of the athlete's `profile.id`, the first 6 of the block
-`id` and the number of the week within the block (1 = first cycle in `cycles[]`). With it Claude
+`id`, the number of the week within the block (1 = first cycle in `cycles[]`) and, since #919, two
+hex digits that check the week and its strength days in order (sheets printed earlier lack them and
+still read). When the block changed after printing (a week removed before this one, a strength day
+added or moved in it), the check no longer matches and a log with that `sheetCode` is refused:
+then match the days by the dates on the sheet and leave `sheetCode` out. With it Claude
 finds the folder (main folder or `Athletes/<Name>/`, whose `profile.id` begins like this), the block
 and the week in the context file; "Day 1", "Day 2" … on the sheet are the week's strength days in
 order (ride days are not on the sheet). If the code is unreadable, Claude asks.
@@ -745,7 +760,7 @@ order (ride days are not on the sheet). If the code is unreadable, Claude asks.
 | `blockId`, `weekId` | UUID | `id` of the block and the cycle from the context file |
 | `note` | String? | e.g. what Claude couldn't read; shown in the preview, not stored |
 | `days[].dayId` | UUID | `id` of the day from the context file |
-| `days[].date` | Date? | only if the training was on another day; the day moves there (its time stays). Missing = planned date. Never after today |
+| `days[].date` | Date? | only if the training was on another day; the day moves there (its time stays). Missing = planned date. Never after today, and since #919 at most 28 days before or after the planned date |
 | `days[].note` | String? | what the sheet says for the day; **appended** to the day's note |
 | `days[].skipped` | Bool? | `true` = missed; then without `exercises` |
 | `days[].exercises[]` | Array | exercises as on the sheet: `exerciseId` (from the library), `note`?, `sets[]` |

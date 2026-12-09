@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CapybaraTraining
 
@@ -51,5 +52,14 @@ struct UnitSystemTests {
     func sr_3357b654_ak_b6ct_oneRMIncrementValues() {
         #expect(UnitSystem.kg.oneRMIncrementKg == 0.5)
         #expect(abs(UnitSystem.lb.oneRMIncrementKg - 2.5 * 0.45359237) < 0.00000001)
+    }
+
+    @Test("A new install starts in pounds only where the region measures in US customary units")
+    func sr_3357b654_ak_s24c_startingUnitFromRegion() {
+        #expect(UnitSystem.startingUnit(for: .us) == .lb)
+        #expect(UnitSystem.startingUnit(for: .metric) == .kg)
+        #expect(UnitSystem.startingUnit(for: .uk) == .kg)
+        #expect(UnitSystem.startingUnit(for: Locale(identifier: "en_US").measurementSystem) == .lb)
+        #expect(UnitSystem.startingUnit(for: Locale(identifier: "de_DE").measurementSystem) == .kg)
     }
 }

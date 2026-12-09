@@ -42,16 +42,25 @@ struct OneRepMaxCelebrationView: View {
             CapyTheme.scrim
                 .ignoresSafeArea()
                 .onTapGesture { onDismiss() }
+                .accessibilityHidden(true)
 
             card
                 .padding(.horizontal, CapyTheme.space32)
                 .scaleEffect(appeared || reduceMotion ? 1 : 0.96)
                 .opacity(appeared || reduceMotion ? 1 : 0)
         }
+        // Review L41: VoiceOver stays on the card, hears it arrive and can leave it with the
+        // escape gesture, as "Not now".
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onDismiss)
         .onAppear {
             withAnimation(CapyTheme.Motion.celebrate(reduceMotion: reduceMotion)) {
                 appeared = true
             }
+            let value = "\(IOSFormat.weight(newValue, unit: prefs.unit)) \(prefs.unit.unitLabel)"
+            AccessibilityNotification.Announcement(
+                String(localized: "Estimated new max for \(exerciseName): \(value)")
+            ).post()
         }
         .sensoryFeedback(.success, trigger: appeared)
     }

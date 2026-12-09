@@ -165,6 +165,17 @@ nonisolated public enum PowerCurve {
         return low...max(high, low)
     }
 
+    /// The detail page's y-axis for `axisWatts`: 15 % below the lowest value, but not below 10 W,
+    /// to 8 % above the highest, and always at least 1 W tall. 100–1,000 W without a ride. Issue
+    /// #893: with every best below 10 W the floor of 10 W once lay above the top and the page
+    /// stopped the app.
+    public static func axisDomain(_ axisWatts: ClosedRange<Int>?) -> ClosedRange<Double> {
+        let low = Double(axisWatts?.lowerBound ?? 100)
+        let high = Double(axisWatts?.upperBound ?? 1_000)
+        let lower = max(10, low * 0.85)
+        return lower...max(high * 1.08, lower + 1)
+    }
+
     /// The anchor `count` periods of `scale` away from `anchor` (today for nil); nil again once
     /// that period holds `now`, so a page left open follows today.
     public static func anchor(

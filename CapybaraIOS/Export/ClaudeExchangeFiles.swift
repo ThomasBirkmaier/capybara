@@ -115,18 +115,24 @@ nonisolated enum ClaudeExchangeFiles {
 
     /// Reads `url` (coordinated, which also downloads an iCloud file) inside the security scope of
     /// `scope` — the exchange folder — or, when `nil`, of the file itself (a file opened in the app).
-    static func readPlan(_ url: URL, scope: URL?) throws -> Data {
+    /// A file over `limit` bytes is refused before it is read (`FileLimits`, issue #892).
+    static func readPlan(_ url: URL, scope: URL?, limit: Int) throws -> Data {
         let scoped = scope ?? url
         let accessing = scoped.startAccessingSecurityScopedResource()
         defer { if accessing { scoped.stopAccessingSecurityScopedResource() } }
         var coordinationError: NSError?
         var result: Result<Data, any Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
-            result = Result { try Data(contentsOf: readURL) }
+            result = Result { try FileLimits.read(readURL, limit: limit) }
         }
         if let coordinationError { throw coordinationError }
         guard let result else { throw FileError.fileAccessDenied }
         return try result.get()
+    }
+
+    /// A `.capyplan` file of any kind: `readPlan` with the plan's size limit.
+    static func readPlanFile(_ url: URL, scope: URL?) throws -> Data {
+        try readPlan(url, scope: scope, limit: FileLimits.planBytes)
     }
 
     /// Moves the plan file at `path` (relative to `folder`) into `<subfolder>/` next to it

@@ -174,7 +174,10 @@ enum WeekSheetAssembler {
                     sheetCount: chunks.count,
                     athleteName: athleteName,
                     code: profileID.map {
-                        InterchangeSheetCode(profileID: $0, blockID: block.id, weekNumber: weekIndex + 1).text
+                        InterchangeSheetCode(
+                            profileID: $0, blockID: block.id, weekNumber: weekIndex + 1,
+                            weekID: cycle.id, strengthDayIDs: strengthDays.map(\.id)
+                        ).text
                     },
                     days: Array(days[chunk])
                 ))

@@ -307,6 +307,13 @@ final class AppRouter {
         }
     }
 
+    /// Review L31: the own 1-rep maxes in Progress, from the hint on a Today card.
+    func openOneRepMaxes() {
+        selectedTab = .progress
+        progressAthleteID = nil
+        progressPath = [.oneRepMaxes]
+    }
+
     /// Shows the review of a closed block (issue #521). After "Close block" the confirmation
     /// dialog is still on its way out, and UIKit refuses a sheet while another presentation is
     /// dismissing, so that caller waits a moment first.
@@ -409,7 +416,8 @@ struct RootTabView: View {
             || CommandLine.arguments.contains("-openCoachNotes") {
             .planning
         } else if CommandLine.arguments.contains("-openRideTab")
-            || CommandLine.arguments.contains("-openImportedRide") {
+            || CommandLine.arguments.contains("-openImportedRide")
+            || CommandLine.arguments.contains("-openAllRides") {
             .ride
         } else if CommandLine.arguments.contains("-openProgress") {
             .progress
@@ -452,6 +460,8 @@ struct RootTabView: View {
         // Issue #558: a restore replaces every model, so the tabs are built afresh after it (no
         // screen keeps reading a deleted one); `willReplaceData` below empties the paths first.
         .id(trainingBackup.restoreCount)
+        // Issue #894: a failed save or a backup failing for days shows above every tab.
+        .storageNotices(backup: trainingBackup) { router.isSettingsPresented = true }
         // Issue #515: Settings behind the gear on Today (issue #572). Plain, unbound stack (issue #399,
         // finding 4) — Settings has no session opener and no `.statistics` entry point.
         .sheet(isPresented: $router.isSettingsPresented) {
@@ -482,7 +492,8 @@ struct RootTabView: View {
                 pending: pending,
                 onImported: { rememberImportedBlock($0, from: pending) },
                 onWillReplace: closeScreens(ofBlock:),
-                onWillRevise: closeScreens(ofBlock:days:)
+                onWillRevise: closeScreens(ofBlock:days:),
+                onWillLog: closeScreens(ofDays:)
             )
             .environment(claudeExchange)
         }
@@ -674,6 +685,12 @@ struct RootTabView: View {
     /// the revision may not touch) keeps its screen outside the Plan tab.
     private func closeScreens(ofBlock blockID: UUID, days dayIDs: Set<UUID>) {
         router.popPlanning(belowBlock: blockID)
+        for dayID in dayIDs { router.closeScreens(ofDay: dayID) }
+    }
+
+    /// Issue #919: before a weekly sheet fills its days, their screens close, so none reads the
+    /// empty set rows the import removes.
+    private func closeScreens(ofDays dayIDs: Set<UUID>) {
         for dayID in dayIDs { router.closeScreens(ofDay: dayID) }
     }
 

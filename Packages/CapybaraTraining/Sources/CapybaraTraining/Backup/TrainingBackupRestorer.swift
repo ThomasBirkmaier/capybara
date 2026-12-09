@@ -50,6 +50,7 @@ public enum TrainingBackupRestorer {
         try links(backup.profiles.flatMap(\.categoryIds), in: categories, "profile categories")
         try links(backup.categories.map(\.profileId), in: profiles, "category profile")
         try links(backup.categories.map(\.parentId), in: categories, "category parent")
+        try acyclic(backup.categories)
         try links(backup.exercises.map(\.profileId), in: profiles, "exercise profile")
         try links(backup.exercises.map(\.categoryId), in: categories, "exercise category")
         try links(backup.strengthSnapshots.map(\.profileId), in: profiles, "snapshot profile")
@@ -334,6 +335,19 @@ public enum TrainingBackupRestorer {
     }
 
     // MARK: - Checks
+
+    /// Issue #891: no category is its own ancestor; a loop would hang every walk up the tree.
+    private static func acyclic(_ categories: [TrainingBackup.Category]) throws {
+        let parents = Dictionary(categories.map { ($0.id, $0.parentId) }) { first, _ in first }
+        for category in categories {
+            var seen: Set<UUID> = [category.id]
+            var parent = category.parentId
+            while let current = parent {
+                guard seen.insert(current).inserted else { throw RestoreError.brokenLink("category parent") }
+                parent = parents[current].flatMap { $0 }
+            }
+        }
+    }
 
     private static func ids(_ list: [UUID], _ kind: String) throws -> Set<UUID> {
         let set = Set(list)

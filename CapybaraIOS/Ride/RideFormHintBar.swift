@@ -89,7 +89,7 @@ enum RideFormText {
     /// The result's lines for the changes taken during the ride: each form change, and the
     /// heart-rate brake once per segment (issue #852).
     static func lines(_ changes: [RideFormChange]) -> [String] {
-        let form = changes.filter { !$0.isBrakeStep }.map(change)
+        let form = changes.filter { !$0.isBrakeStep }.map { change($0) }
         let brake = HeartRateBrake.summaries(changes).compactMap { summary -> String? in
             guard summary.lowestWatts < 0 else { return nil }
             let lowest = signedWatts(summary.lowestWatts), last = signedWatts(summary.lastWatts)

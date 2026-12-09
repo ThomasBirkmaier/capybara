@@ -79,8 +79,7 @@ nonisolated public enum BlockProgress {
         days: [DayCandidate], currentDayID: UUID?, calendar: Calendar = .current
     ) -> WeekLayout {
         guard !days.isEmpty else { return WeekLayout(weeks: [], rowCount: 0) }
-        var mondayCalendar = calendar
-        mondayCalendar.firstWeekday = 2
+        let mondayCalendar = calendar.mondayFirst
 
         let weekStarts = days.map { weekStart(of: $0.date, calendar: mondayCalendar) }
         guard let firstWeek = weekStarts.min(), let lastWeek = weekStarts.max() else {

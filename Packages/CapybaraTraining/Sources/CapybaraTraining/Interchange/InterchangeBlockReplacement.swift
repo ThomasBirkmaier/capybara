@@ -174,7 +174,7 @@ extension InterchangePlanLibrary.ExistingBlock {
     @MainActor
     static func content(of block: TrainingBlock) -> InterchangePlanLibrary.BlockContent {
         let weeks = block.sortedCycles.map { cycle in
-            InterchangePlanSummary.WeekLine(name: cycle.name, days: cycle.sortedDays.map(dayLine))
+            InterchangePlanSummary.WeekLine(name: cycle.name, days: cycle.sortedDays.map { dayLine($0) })
         }
         return InterchangePlanLibrary.BlockContent(weeks: weeks, oneRepMaxes: block.plannedOneRepMaxes)
     }
@@ -185,7 +185,7 @@ extension InterchangePlanLibrary.ExistingBlock {
         guard day.isCycling else {
             return InterchangePlanSummary.DayLine(
                 date: day.date, note: day.note.trimmingCharacters(in: .whitespacesAndNewlines),
-                exercises: day.sortedExercises.map(exerciseLine), ride: nil
+                exercises: day.sortedExercises.map { exerciseLine($0) }, ride: nil
             )
         }
         let name = day.rideName.trimmingCharacters(in: .whitespacesAndNewlines)

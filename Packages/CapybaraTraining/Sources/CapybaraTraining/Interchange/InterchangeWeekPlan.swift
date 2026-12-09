@@ -161,6 +161,14 @@ nonisolated public struct InterchangeWeekPlanState: Equatable, Sendable {
         /// Issue #762: what the day plans, in the preview's terms — the old side of a revised day.
         /// Only the app fills it; without it a revision's preview shows no differences.
         public var content: InterchangePlanSummary.DayLine?
+        /// Issue #919: the fingerprint an export from before that change carried for this day,
+        /// when it differs (empty rows of an opened session); nil otherwise.
+        public var legacyChecksum: String?
+
+        /// Whether `sent` is this day's fingerprint, now or as an older export wrote it.
+        public func matches(checksum sent: String?) -> Bool {
+            sent == checksum || (sent != nil && sent == legacyChecksum)
+        }
 
         /// Nothing of it is trained: still planned (not skipped or done), not started, nothing logged.
         public var isOpen: Bool { status == .planned && !isStarted && !hasLog }
@@ -260,6 +268,21 @@ nonisolated public enum InterchangeWeekPlanValidator {
 
     public static func validate(
         _ plan: InterchangeWeekPlan, state: InterchangeWeekPlanState, now: Date, calendar: Calendar = .current
+    ) -> InterchangeWeekPlanValidation {
+        // Final review: the entry limits hold for every kind of plan (#892, L28), so a hand-made
+        // week can't hang the checks in `validateEntries` either.
+        if let issue = InterchangePlanLimits.oversized(
+            plan.days.map { ($0.exercises ?? []).map(\.sets.count) },
+            adjustments: plan.exerciseAdjustments?.count ?? 0,
+            segments: plan.days.compactMap { $0.cycling?.segments.count }
+        ) {
+            return .invalid(errors: [issue], warnings: [])
+        }
+        return validateEntries(plan, state: state, now: now, calendar: calendar)
+    }
+
+    private static func validateEntries(
+        _ plan: InterchangeWeekPlan, state: InterchangeWeekPlanState, now: Date, calendar: Calendar
     ) -> InterchangeWeekPlanValidation {
         // Before the early returns below, so every finding comes back in one round trip.
         let adjustments = adjustmentOutcome(plan, state: state)
@@ -377,7 +400,7 @@ nonisolated public enum InterchangeWeekPlanValidator {
                 .weekDayLocked, path: label, "This day is already trained, skipped or started; it can't move."
             ))
         }
-        if planned.checksum != day.checksum {
+        if !day.matches(checksum: planned.checksum) {
             errors.append(.error(
                 .weekDayChanged, path: label,
                 "This day changed on the phone after the export. Export again and plan from the new file."

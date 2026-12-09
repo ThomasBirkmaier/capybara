@@ -14,6 +14,7 @@ struct EarlierBlockScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(AppRouter.self) private var router
+    @Environment(CalendarSync.self) private var calendarSync
     @State private var showReopenConfirmation = false
     @State private var showDeleteConfirmation = false
     @State private var showRepeat = false
@@ -132,8 +133,6 @@ struct EarlierBlockScreen: View {
     /// may sit under a pushed statistics or session screen, and none may outlive it.
     private func delete() {
         guard let block else { return }
-        router.popPlanning(belowBlock: block.id)
-        modelContext.delete(block)
-        modelContext.saveChanges()
+        router.delete(block, context: modelContext, calendarSync: calendarSync)
     }
 }

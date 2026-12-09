@@ -4,7 +4,9 @@ import Foundation
 
 // Compiled into both the app and the Live Activity widget extension (issue #514): the widget
 // draws `RestActivityAttributes` and offers the intents as buttons; the intents themselves run
-// in the app's process, where `RestTimerController` applies them.
+// in the app's process, where `RestTimerController` applies them. Each intent returns only once
+// the change's notification and Live Activity update are out (`settled`, issue #918): iOS may
+// suspend the app right after a Lock Screen button's intent returns.
 
 /// The rest timer's Live Activity: one per training session, updated after each logged set and
 /// ended with the session.
@@ -32,6 +34,7 @@ nonisolated struct ShortenRestIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if !WIDGET_EXTENSION
         await RestTimerController.shared.adjust(by: -15)
+        await RestTimerController.shared.settled()
         #endif
         return .result()
     }
@@ -45,6 +48,7 @@ nonisolated struct LengthenRestIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if !WIDGET_EXTENSION
         await RestTimerController.shared.adjust(by: 15)
+        await RestTimerController.shared.settled()
         #endif
         return .result()
     }
@@ -58,6 +62,7 @@ nonisolated struct SkipRestIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if !WIDGET_EXTENSION
         await RestTimerController.shared.skip()
+        await RestTimerController.shared.settled()
         #endif
         return .result()
     }

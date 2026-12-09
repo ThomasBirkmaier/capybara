@@ -14,9 +14,11 @@ acceptance-criteria:
   - key: pw8v
     text: Given a typed weight "62,5", "+5" or with spaces, when it is read, then it is taken as a number; anything else is refused; typed hold times read "1:30" and bare seconds.
   - key: yjp7
-    text: Given a set, when its weight, reps, RPE or time is stepped, then it stays on its grid, never goes below 0, RPE stays between 6 and 10, and the set is marked as touched.
+    text: Given a set, when its weight or reps are set from the wheels or its RPE or time is stepped, then the weight keeps two decimals, RPE and time stay on their grid, nothing goes below 0, RPE stays between 6 and 10, and the set is marked as touched.
   - key: pr39
     text: Given a set's own target weight is stepped, when it changes, then only that set changes, never another set or the plan, and never below 0.
+  - key: nzf9
+    text: Given a wheel in the set sheet turned hard to its first row, when the athlete drags it the other way, then the wheel turns to another value instead of the sheet changing its height.
 packages:
   - { id: 517ffd01-1331-4312-b758-e159745dcf07, version: n2:fb0ec387d004d0c9, title: Strength session }
 verification-method: test
