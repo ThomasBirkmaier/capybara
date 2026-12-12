@@ -177,7 +177,9 @@ struct RiddenRidePage: View {
                     }
                 }
                 // Issue #468: form changes taken during the ride.
-                ForEach(Array(RideFormText.lines(day.rideFormChanges).enumerated()), id: \.offset) { _, line in
+                ForEach(Array(RideFormText.lines(
+                    day.rideFormChanges, planned: day.rideSegmentsBeforeBrake
+                ).enumerated()), id: \.offset) { _, line in
                     Text(verbatim: line)
                         .font(.capyCaption)
                         .foregroundStyle(.secondary)

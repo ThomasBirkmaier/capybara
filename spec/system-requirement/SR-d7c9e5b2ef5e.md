@@ -9,8 +9,6 @@ acceptance-criteria:
     text: Given a recording, when it becomes a page, then it carries over second by second, speed sums up to a distance, and without speed there is no distance.
   - key: jjb7
     text: Given a ridden day or a manual log, when its page is shown, then it is measured like an imported ride from its stored values, and a manual log has only what was typed.
-  - key: qztz
-    text: Given the live graph of the last minutes, when it is drawn, then it has 60 points of 5-second means, empty before the start and for seconds not yet recorded, and a scale that covers points and corridor, never below zero.
 packages:
   - { id: 55562e9f-240c-4413-9116-884509fc357f, version: n2:352b0960cc093d52, title: Reviewing rides }
 verification-method: test

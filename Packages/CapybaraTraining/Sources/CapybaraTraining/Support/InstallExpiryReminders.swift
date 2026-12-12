@@ -1,9 +1,8 @@
 import Foundation
 
 /// Issue #840: an app installed from Xcode with a free developer profile stops opening once the
-/// profile runs out (7 days). The Mac's auto-install script renews it in time, but only while the
-/// Mac is awake and the iPhone unlocked, so the app itself reminds the athlete two days and one
-/// day before. Pure: reading the profile's expiry and working out the reminder times; the app
+/// profile runs out (7 days). Nothing renews such an install on its own, so the app itself
+/// reminds the athlete two days and one day before. Pure: reading the profile's expiry and working out the reminder times; the app
 /// shell hands the result to `UNUserNotificationCenter`.
 nonisolated public enum InstallExpiryReminders {
 

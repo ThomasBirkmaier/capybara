@@ -35,11 +35,15 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
         /// in every template from before.
         public var heartRateReference: PowerProfile.HeartRateReference?
         public var note: String?
+        /// Issue #936: the trainer holds the heart rate in `heartRatePercent` of the LTHR instead
+        /// of the watts; `power` is the start target. nil (or false in a plan) for every other segment.
+        public var heartRateHold: Bool?
 
         public init(
             _ name: String, seconds: Int, mode: RideSegment.Mode = .erg, power: RelativePowerTarget? = nil,
             cadence: TargetCorridor.Range? = nil, heartRatePercent: TargetCorridor.Range? = nil,
-            heartRateReference: PowerProfile.HeartRateReference? = nil, note: String? = nil
+            heartRateReference: PowerProfile.HeartRateReference? = nil, note: String? = nil,
+            heartRateHold: Bool? = nil
         ) {
             self.name = name
             self.seconds = seconds
@@ -49,6 +53,7 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
             self.heartRatePercent = heartRatePercent
             self.heartRateReference = heartRateReference
             self.note = note
+            self.heartRateHold = heartRateHold == true ? true : nil
         }
     }
 
@@ -128,6 +133,9 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
     nonisolated public struct Resolution: Equatable, Sendable {
         public var segments: [RideSegment]
         public var unresolved: [Int]
+        /// Issue #936: segments marked to hold the heart rate that got no heart-rate target (no
+        /// LTHR in the profile); they ride their start target.
+        public var unheld: [Int] = []
     }
 
     /// Absolute segments for a ride: profile × (1 + planPercent) × the day's form, rounded to
@@ -153,6 +161,21 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
                     unresolved.append(index)
                 }
             }
+            var heartRate = segment.heartRatePercent.flatMap {
+                profile?.resolveHeartRate(
+                    lowerPercent: $0.lower, upperPercent: $0.upper,
+                    of: segment.heartRateReference ?? .maxHeartRate
+                )
+            }
+            // Issue #936: a hold segment (only against the LTHR, and with watts to start from)
+            // gets a band of at least 8 bpm and a start target on the 5-W grid the hold steps on.
+            let holds = segment.heartRateHold == true && segment.heartRateReference == .thresholdHeartRate
+                && power != nil
+            var ergWatts: Int?
+            if holds {
+                heartRate = heartRate.map(HeartRateHold.widenedBand)
+                ergWatts = power.map { PowerProfile.roundedToFive($0.midpoint) }
+            }
             // Every segment rides as planned (ERG by default, also short ones — Thomas' call);
             // only a segment without resolvable watts has nothing for ERG to hold.
             return RideSegment(
@@ -160,17 +183,15 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
                 seconds: segment.seconds,
                 mode: segment.mode == .erg && power != nil ? .erg : .free,
                 power: power,
+                ergWatts: ergWatts,
                 cadence: segment.cadence,
-                heartRate: segment.heartRatePercent.flatMap {
-                    profile?.resolveHeartRate(
-                        lowerPercent: $0.lower, upperPercent: $0.upper,
-                        of: segment.heartRateReference ?? .maxHeartRate
-                    )
-                },
-                note: segment.note
+                heartRate: heartRate,
+                note: segment.note,
+                heartRateHold: holds ? true : nil
             )
         }
-        return Resolution(segments: resolved, unresolved: unresolved)
+        let unheld = segments.indices.filter { segments[$0].heartRateHold == true && !resolved[$0].holdsHeartRate }
+        return Resolution(segments: resolved, unresolved: unresolved, unheld: unheld)
     }
 
     // MARK: - Structure strip
@@ -247,7 +268,10 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
                 },
                 heartRateReference: segment.heartRate != nil && heartRateBase != nil
                     && heartRateReference == .thresholdHeartRate ? .thresholdHeartRate : nil,
-                note: segment.note
+                note: segment.note,
+                // Issue #936: the mark only goes along where the target is relative to the LTHR.
+                heartRateHold: segment.holdsHeartRate && heartRateReference == .thresholdHeartRate
+                    && heartRateBase != nil ? true : nil
             )
         }
         return RideTemplate(id: id, name: name, category: .custom, segments: relative)
@@ -257,7 +281,7 @@ nonisolated public struct RideTemplate: Codable, Equatable, Identifiable, Sendab
 // The segment's coding lives here, so `CodingKeys` stays within SwiftLint's nesting depth.
 nonisolated extension RideTemplate.Segment {
     private enum CodingKeys: String, CodingKey {
-        case name, seconds, mode, power, cadence, heartRatePercent, heartRateReference, note
+        case name, seconds, mode, power, cadence, heartRatePercent, heartRateReference, note, heartRateHold
     }
 
     /// Tolerant decoding: a segment Claude writes may leave out `mode` (ERG by default).
@@ -274,5 +298,7 @@ nonisolated extension RideTemplate.Segment {
             PowerProfile.HeartRateReference.self, forKey: .heartRateReference
         )
         note = try container.decodeIfPresent(String.self, forKey: .note)
+        // Issue #936: `false` counts as no mark.
+        heartRateHold = try container.decodeIfPresent(Bool.self, forKey: .heartRateHold) == true ? true : nil
     }
 }

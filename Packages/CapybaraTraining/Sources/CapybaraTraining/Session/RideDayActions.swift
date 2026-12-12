@@ -166,8 +166,9 @@ public enum RideDayActions {
         context.saveChanges()
     }
 
-    /// Issue #852: a step of the heart-rate brake: segment `segment`'s targets move by `watts`,
-    /// taken at ride second `second`. Only while the ride is under way.
+    /// Issue #852: a step of the heart-rate brake (or, #936, of the heart-rate hold): segment
+    /// `segment`'s targets move by `watts`, taken at ride second `second`. Only while the ride is
+    /// under way.
     public static func brake(
         by watts: Int, in segment: Int, at second: Int, on day: TrainingDay, context: ModelContext
     ) {
@@ -185,7 +186,7 @@ public enum RideDayActions {
     ) -> (memory: HeartRateBrake.Memory, changed: Bool) {
         guard let action = HeartRateBrake.action(
             at: position, samples: reading.samples, profile: reading.profile, changes: day.rideFormChanges,
-            memory: memory
+            memory: memory, holdSegments: HeartRateControl.holdSegments(day.rideSegmentsBeforeBrake)
         ) else { return (memory, false) }
         var memory = memory
         if action == .floorReached {
@@ -224,6 +225,42 @@ public enum RideDayActions {
         let before = day.rideFormChanges.count
         brake(by: -cut, in: segment, at: second, on: day, context: context)
         return (memory, day.rideFormChanges.count > before)
+    }
+
+    /// Issue #936: one check of the heart-rate hold at `position`, the reading's `gap` seconds of
+    /// clock time after the last check (nil: the first since the screen came up): a step is
+    /// stored on the day, the floor notice is marked as shown. Returns the hold's memory after it
+    /// and whether the targets changed, so the trainer follows at once.
+    public static func checkHold(
+        at position: HeartRateControl.Position,
+        reading: HeartRateHold.Reading,
+        on day: TrainingDay, memory: HeartRateHold.Memory, context: ModelContext
+    ) -> (memory: HeartRateHold.Memory, changed: Bool) {
+        guard HeartRateHold.applies(
+            to: position.planned, mode: position.mode, profile: reading.profile, memory: memory
+        ) else { return (memory, false) }
+        var memory = memory.resuming(after: reading.gap, at: position.second)
+        guard let action = HeartRateHold.action(
+            at: position, samples: reading.samples, profile: reading.profile, changes: day.rideFormChanges,
+            memory: memory
+        ) else { return (memory, false) }
+        if action == .floorReached {
+            memory.floorNoticeShown = true
+            return (memory, false)
+        }
+        let before = day.rideFormChanges.count
+        brake(by: action.watts, in: position.index, at: position.second, on: day, context: context)
+        guard day.rideFormChanges.count > before else { return (memory, false) }
+        memory.lastStepSecond = position.second
+        return (memory, true)
+    }
+
+    /// Issue #936: the athlete switched the hold off for the ride: the running segment keeps the
+    /// target it was held at and no step follows.
+    public static func switchHoldOff(memory: HeartRateHold.Memory) -> HeartRateHold.Memory {
+        var memory = memory
+        memory.isOff = true
+        return memory
     }
 
     /// A library day logged without riding it in the app (issue #463): its watts are written out

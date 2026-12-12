@@ -85,6 +85,14 @@ nonisolated public enum InterchangeRidePlan {
                 path: "\(base).power", message: "An ERG segment needs a power range [min, max]."
             ))
         }
+        // Issue #936: holding the heart rate is planned against the LTHR, which only a template has.
+        if segment.heartRateHold == true {
+            issues.append(Issue(
+                path: "\(base).heartRateHold",
+                message: "\"heartRateHold\" only works in a ride template (\"rideTemplates\") "
+                    + "with \"heartRatePercent\" of the LTHR."
+            ))
+        }
         if let erg = segment.ergWatts, erg <= 0 || erg > Plausible.maxWatts {
             issues.append(Issue(
                 path: "\(base).ergWatts", message: "ERG target must lie between 1 and \(Plausible.maxWatts) W."
@@ -125,7 +133,8 @@ nonisolated public enum InterchangeRidePlan {
                 ergWatts: segment.ergWatts,
                 cadence: range(segment.cadence),
                 heartRate: range(segment.heartRate),
-                note: segment.note
+                note: segment.note,
+                heartRateHold: segment.heartRateHold
             )
         }
     }
@@ -166,7 +175,8 @@ nonisolated public enum InterchangeRidePlan {
                     ergWatts: segment.ergWatts,
                     cadence: segment.cadence.map { [$0.lower, $0.upper] },
                     heartRate: segment.heartRate.map { [$0.lower, $0.upper] },
-                    note: segment.note
+                    note: segment.note,
+                    heartRateHold: segment.heartRateHold == true ? true : nil
                 )
             },
             templateId: day.rideTemplateId,

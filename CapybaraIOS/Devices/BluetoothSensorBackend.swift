@@ -28,6 +28,15 @@ import CapybaraTraining
 /// off drops every connection at once; L3: devices no longer wanted are let go; L5: a discovery
 /// that never answers is started over; L6: a search also offers devices another app holds.
 ///
+/// Issue #928: every connected device's Battery Service is discovered too, outside the rule
+/// above: it never holds a device back from counting as connected, and an error in it never
+/// drops one. Its level is read at once, notified where the device can, and read again on the
+/// hub's request (`readBattery`). Devices read only for their battery (the second Assioma pedal,
+/// a Di2) are not kept connected: `visitBattery` connects, reads the level and lets them go. The
+/// search in Settings scans without a service filter, since a Di2 advertises none and only its
+/// Shimano maker data tells it; the hub sorts what it finds. Shimano's own services are never
+/// touched.
+///
 /// The central runs on the main queue, so every delegate callback arrives on the main actor.
 final class BluetoothSensorBackend: NSObject, SensorBackend {
     var onEvent: ((SensorEvent) -> Void)?
@@ -57,6 +66,16 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
     private var discoveryRuns: [UUID: Int] = [:]
     /// Review L5: how long a connected device may take to show its services.
     private static let discoveryTimeout: Duration = .seconds(10)
+    /// Issue #928: each connected device's Battery Level, once discovered.
+    private var batteryLevels: [UUID: CBCharacteristic] = [:]
+    /// Issue #928: battery-only devices being visited (connect, read, let go).
+    private var visiting: Set<UUID> = []
+    /// Issue #928: counts each device's visits, so a timeout ends only its own visit.
+    private var visitRuns: [UUID: Int] = [:]
+    /// Issue #928: how long a visit may take before it is given up.
+    private static let visitTimeout: Duration = .seconds(15)
+    private static let batteryService = CBUUID(string: BLEProfile.batteryService)
+    private static let batteryLevel = CBUUID(string: BLEProfile.batteryLevel)
 
     private static let services = [
         BLEProfile.fitnessMachineService, BLEProfile.cyclingPowerService, BLEProfile.heartRateService
@@ -79,8 +98,10 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
     func startScan() {
         wantsScan = true
         guard central.state == .poweredOn else { return }
+        // Issue #928: no service filter — a Di2 advertises none. Settings is in front, where an
+        // unfiltered scan is allowed.
         central.scanForPeripherals(
-            withServices: Self.services, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+            withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
         )
         offerConnectedElsewhere()
     }
@@ -115,7 +136,7 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
         guard central.state == .poweredOn else { return }
         // Review L3: a device forgotten or replaced meanwhile (or one iOS restored that is no longer
         // paired) is let go instead of staying connected unused.
-        for (id, peripheral) in peripherals where !wanted.contains(id)
+        for (id, peripheral) in peripherals where !wanted.contains(id) && !visiting.contains(id)
             && (peripheral.state == .connected || peripheral.state == .connecting) {
             central.cancelPeripheralConnection(peripheral)
         }
@@ -123,7 +144,12 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
         for peripheral in known {
             peripherals[peripheral.identifier] = peripheral
             peripheral.delegate = self
-            if peripheral.state == .connected {
+            // Issue #928: a device visited for its battery is wanted now: it becomes a ride device,
+            // whose services are still to be discovered.
+            let wasVisiting = visiting.remove(peripheral.identifier) != nil
+            if peripheral.state == .connected, wasVisiting {
+                startDiscovery(peripheral)
+            } else if peripheral.state == .connected {
                 // Still connected from a ride screen that just went away (its disconnect waits
                 // for the trainer's reset) — no new connect will be reported, so say so here,
                 // unless its discovery is still running and reports it when done.
@@ -174,6 +200,51 @@ final class BluetoothSensorBackend: NSObject, SensorBackend {
         peripheral.writeValue(command.bytes, for: characteristic, type: .withResponse)
     }
 
+    /// Issue #928: reads the battery of the connected devices among `ids` again.
+    func readBattery(_ ids: [UUID]) {
+        for id in ids {
+            guard let peripheral = peripherals[id], peripheral.state == .connected,
+                  let level = batteryLevels[id] else { continue }
+            peripheral.readValue(for: level)
+        }
+    }
+
+    /// Issue #928: connects to each battery-only device among `ids`, reads its level and lets it
+    /// go; a device that doesn't answer within `visitTimeout` (a sleeping Di2) is let go silently.
+    func visitBattery(_ ids: [UUID]) {
+        guard central.state == .poweredOn else { return }
+        let known = central.retrievePeripherals(withIdentifiers: ids.filter { !wanted.contains($0) })
+        for peripheral in known where !visiting.contains(peripheral.identifier) {
+            let id = peripheral.identifier
+            peripherals[id] = peripheral
+            peripheral.delegate = self
+            visiting.insert(id)
+            if peripheral.state == .connected {
+                peripheral.discoverServices([Self.batteryService])
+            } else {
+                central.connect(peripheral)
+            }
+            // Only this visit's timeout ends it, not one left over from an earlier visit.
+            let run = (visitRuns[id] ?? 0) &+ 1
+            visitRuns[id] = run
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.visitTimeout)
+                guard let self, self.visitRuns[id] == run, self.visiting.contains(id),
+                      let stuck = self.peripherals[id] else { return }
+                self.endVisit(stuck)
+            }
+        }
+    }
+
+    /// Lets a visited device go (unless a ride wants it meanwhile).
+    fileprivate func endVisit(_ peripheral: CBPeripheral) {
+        let id = peripheral.identifier
+        visiting.remove(id)
+        batteryLevels[id] = nil
+        guard !wanted.contains(id) else { return }
+        central.cancelPeripheralConnection(peripheral)
+    }
+
     private func endWantedSearch() {
         search.stop()
         guard central.state == .poweredOn else { return }
@@ -215,15 +286,19 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
             if let controlPoint = characteristics.first(where: { $0.uuid == Self.controlPoint }) {
                 controlPoints[id] = controlPoint
             }
-            // The hub dropped the trainer's ranges with the old process: read them again.
+            if let level = characteristics.first(where: { $0.uuid == Self.batteryLevel }) {
+                batteryLevels[id] = level
+            }
+            // The hub dropped the trainer's ranges with the old process: read them again, and
+            // the battery (issue #928).
             if peripheral.state == .connected {
-                for range in characteristics where Self.ranges.contains(range.uuid) {
+                for range in characteristics where Self.ranges.contains(range.uuid) || range.uuid == Self.batteryLevel {
                     peripheral.readValue(for: range)
                 }
             }
             if peripheral.state == .connected, characteristics.isEmpty {
                 discovering[id] = []
-                peripheral.discoverServices(Self.services)
+                peripheral.discoverServices(Self.services + [Self.batteryService])
             }
         }
     }
@@ -232,6 +307,8 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
         onEvent?(.availability(Self.availability(central.state)))
         guard central.state == .poweredOn else {
             search.stop()
+            visiting = []
+            batteryLevels = [:]
             // Review L2: with Bluetooth off or resetting every connection is gone, but iOS
             // doesn't report each one; the hub and the trainer controller must hear it, so the
             // reconnect asks for control again at once.
@@ -258,18 +335,36 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
         let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let name = peripheral.name ?? localName
+        let roles = Self.roles(advertised: advertised)
+        let isShimano = BLEAdvertisement.isShimano(advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)
+        let offersBattery = advertised.contains(Self.batteryService)
+        // Issue #928: the unfiltered scan sees every device nearby; only those Capybara can use
+        // are handed on.
+        guard !roles.isEmpty || isShimano || offersBattery else { return }
         onEvent?(.discovered(SensorHub.Discovered(
             id: peripheral.identifier, name: name ?? String(localized: "Unnamed device"),
-            roles: Self.roles(advertised: advertised), rssi: RSSI.intValue, isNamed: name != nil
+            roles: roles, rssi: RSSI.intValue, isNamed: name != nil,
+            isShimano: isShimano, offersBattery: offersBattery
         )))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         // Reported as connected once discovery is done (review R-10).
         let id = peripheral.identifier
-        discovering[id] = []
         peripheral.delegate = self
-        peripheral.discoverServices(Self.services)
+        // Issue #928: a battery visit looks only at the battery.
+        if visiting.contains(id) {
+            peripheral.discoverServices([Self.batteryService])
+            return
+        }
+        startDiscovery(peripheral)
+    }
+
+    /// Discovers a connected ride device's services; it is reported connected once that is done.
+    fileprivate func startDiscovery(_ peripheral: CBPeripheral) {
+        let id = peripheral.identifier
+        discovering[id] = []
+        peripheral.discoverServices(Self.services + [Self.batteryService])
         // Review L5: a device that never answers the discovery is connected but useless; dropping
         // it lets the reconnect start over instead of showing "connecting" for ever.
         let run = (discoveryRuns[id] ?? 0) &+ 1
@@ -300,6 +395,8 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
     ) {
         controlPoints[peripheral.identifier] = nil
         discovering[peripheral.identifier] = nil
+        batteryLevels[peripheral.identifier] = nil
+        visiting.remove(peripheral.identifier)
         onEvent?(.disconnected(peripheral.identifier))
         reconnectIfWanted(peripheral)
     }
@@ -333,9 +430,20 @@ extension BluetoothSensorBackend: @preconcurrency CBCentralManagerDelegate {
 
 extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
+        if visiting.contains(peripheral.identifier) {
+            guard error == nil,
+                  let battery = peripheral.services?.first(where: { $0.uuid == Self.batteryService })
+            else { return endVisit(peripheral) }
+            peripheral.discoverCharacteristics([Self.batteryLevel], for: battery)
+            return
+        }
         guard error == nil else {
             dropBroken(peripheral)
             return
+        }
+        // Issue #928: the battery is looked at beside the ride's services, never waited for.
+        if let battery = peripheral.services?.first(where: { $0.uuid == Self.batteryService }) {
+            peripheral.discoverCharacteristics([Self.batteryLevel], for: battery)
         }
         let services = (peripheral.services ?? []).filter { Self.services.contains($0.uuid) }
         discovering[peripheral.identifier] = Set(services.map(\.uuid))
@@ -351,6 +459,10 @@ extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
     func peripheral(
         _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?
     ) {
+        if service.uuid == Self.batteryService {
+            discoveredBattery(of: service, on: peripheral, failed: error != nil)
+            return
+        }
         guard error == nil else {
             dropBroken(peripheral)
             return
@@ -390,10 +502,30 @@ extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
     func peripheral(
         _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?
     ) {
+        defer {
+            if characteristic.uuid == Self.batteryLevel, visiting.contains(peripheral.identifier) {
+                endVisit(peripheral)
+            }
+        }
         guard error == nil, let data = characteristic.value,
               let event = Self.event(from: data, of: characteristic.uuid, on: peripheral.identifier)
         else { return }
         onEvent?(event)
+    }
+
+    /// Issue #928: the Battery Level is read once, and notified where the device can. A battery
+    /// service that fails is left alone; the device keeps counting as connected.
+    private func discoveredBattery(of service: CBService, on peripheral: CBPeripheral, failed: Bool) {
+        let id = peripheral.identifier
+        guard !failed, let level = service.characteristics?.first(where: { $0.uuid == Self.batteryLevel }) else {
+            if visiting.contains(id) { endVisit(peripheral) }
+            return
+        }
+        batteryLevels[id] = level
+        peripheral.readValue(for: level)
+        if !visiting.contains(id), level.properties.contains(.notify) {
+            peripheral.setNotifyValue(true, for: level)
+        }
     }
 
     /// The event a characteristic's new value stands for, nil when it can't be read.
@@ -413,6 +545,8 @@ extension BluetoothSensorBackend: @preconcurrency CBPeripheralDelegate {
             SupportedPowerRange.parse(data).map { .powerRange(id, $0) }
         case resistanceRange:
             ResistanceLevelRange.parse(data).map { .resistanceRange(id, $0) }
+        case batteryLevel:
+            BatteryLevel.parse(data).map { .battery(id, $0) }
         default:
             nil
         }

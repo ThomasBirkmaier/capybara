@@ -46,9 +46,16 @@ nonisolated public struct PairedSensors: Codable, Equatable, Sendable {
     }
 
     public var devices: [Role: Device] = [:]
+    /// Issue #928: the electronic shifting (a Shimano Di2), read for its battery only. Kept apart
+    /// from the ride's roles, so an older build reading this pairing simply ignores it.
+    public var shifting: Device?
+    /// Issue #928: the power meter's second pedal (the right Assioma), read for its battery only.
+    public var pedalPartner: Device?
 
-    public init(devices: [Role: Device] = [:]) {
+    public init(devices: [Role: Device] = [:], shifting: Device? = nil, pedalPartner: Device? = nil) {
         self.devices = devices
+        self.shifting = shifting
+        self.pedalPartner = pedalPartner
     }
 
     public subscript(role: Role) -> Device? {
@@ -56,17 +63,51 @@ nonisolated public struct PairedSensors: Codable, Equatable, Sendable {
         set { devices[role] = newValue }
     }
 
-    public var isEmpty: Bool { devices.isEmpty }
+    public var isEmpty: Bool { devices.isEmpty && shifting == nil }
+
+    /// How many devices the athlete paired: the roles and the shifting. The second pedal belongs
+    /// to the power meter and isn't counted on its own.
+    public var pairedCount: Int { devices.count + (shifting == nil ? 0 : 1) }
 
     /// Pairs `device` as `role`. A device holds one role: pairing it again elsewhere moves it.
+    /// Another power meter drops the second pedal of the one before.
     public mutating func pair(_ device: Device, as role: Role) {
+        // Checked before the device leaves its old role, or the same power meter again would
+        // look like another one.
+        let isOtherPowerMeter = role == .powerMeter && devices[.powerMeter]?.id != device.id
         devices = devices.filter { $0.value.id != device.id }
+        if shifting?.id == device.id { shifting = nil }
+        if pedalPartner?.id == device.id || isOtherPowerMeter { pedalPartner = nil }
         devices[role] = device
     }
 
     public mutating func forget(_ role: Role) {
         devices[role] = nil
+        if role == .powerMeter { pedalPartner = nil }
     }
+
+    /// Pairs `device` as the electronic shifting; it leaves any role it held.
+    public mutating func pairShifting(_ device: Device) {
+        devices = devices.filter { $0.value.id != device.id }
+        if pedalPartner?.id == device.id { pedalPartner = nil }
+        shifting = device
+    }
+
+    public mutating func forgetShifting() {
+        shifting = nil
+    }
+
+    /// Pairs `device` as the power meter's second pedal; without a power meter nothing happens.
+    public mutating func pairPedalPartner(_ device: Device) {
+        guard devices[.powerMeter] != nil, role(of: device.id) == nil, shifting?.id != device.id else { return }
+        pedalPartner = device
+    }
+
+    /// Every device a ride connects to for its values (the roles).
+    public var rideDeviceIDs: [UUID] { devices.values.map(\.id) }
+
+    /// The devices read only for their battery: the second pedal and the shifting.
+    public var batteryOnlyDevices: [Device] { [pedalPartner, shifting].compactMap { $0 } }
 
     /// The role `id` is paired as, if any.
     public func role(of id: UUID) -> Role? {

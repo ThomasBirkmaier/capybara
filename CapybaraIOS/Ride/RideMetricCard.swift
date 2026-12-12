@@ -3,14 +3,15 @@ import CapybaraTraining
 
 /// One metric card on the ride screen (issue #466, design spec §11): power, heart rate or
 /// cadence. Header: coloured symbol, name and source, target text. Middle: the number with its
-/// zone chip and status on the left, the last five minutes as a quiet graph with zone bands and
-/// the target corridor on the right. Bottom: the slim target bar from #448.
+/// zone chip and status on the left, a quiet graph on the right (issue #932: power and heart rate
+/// as columns over the whole ride, cadence as the spread of the running segment). Bottom: the
+/// slim target bar from #448.
 ///
-/// Display only: the caller owns the `CorridorTracker` (value, state), the history
-/// (`RideMetricHistory`) and the zones (`TrainingZones`). Without zones (no power profile) the
-/// card shows neither bands nor chip; the graph and the corridor stay. Issue #836: with zones,
-/// the heart rate sits on a fixed scale of all its zones in graph and bar, so nothing but the
-/// marker moves from one segment to the next.
+/// Display only: the caller owns the `CorridorTracker` (value, state), the graph
+/// (`RideCardGraphModel`) and the zones (`TrainingZones`). Without zones (no power profile) the
+/// card shows no chip and its columns in the text colour. Issue #836: with zones, the heart rate's
+/// bar sits on a fixed scale of all its zones, so nothing but the marker moves from one segment
+/// to the next.
 struct RideMetricCard<Accessory: View>: View {
     let metric: TargetCorridor.Metric
     /// "Pedals" / "Trainer"; nil hides the source.
@@ -26,8 +27,8 @@ struct RideMetricCard<Accessory: View>: View {
     var zones: [TrainingZones.Zone] = []
     /// The zone the value is in.
     var zone: TrainingZones.Zone?
-    /// The last five minutes, oldest first (`RideMetricHistory.points`).
-    var history: [Double?] = []
+    /// The graph beside the number (issue #932).
+    var graph: RideCardGraphModel = .empty
     /// Replaces the "On target" status, e.g. "Holding" in ERG.
     var inTargetText: String?
     /// The status without a target, e.g. "82 % LTHR".
@@ -57,11 +58,8 @@ struct RideMetricCard<Accessory: View>: View {
             HStack(alignment: .center, spacing: CapyTheme.space12) {
                 valueColumn
                     .frame(width: 136, alignment: .leading)
-                RideMetricGraph(
-                    metric: metric, history: history, corridor: target, fixedScale: fixedScale,
-                    zones: zones, currentZone: zone?.number
-                )
-                .frame(height: 86)
+                graphView
+                    .frame(height: 86)
             }
             if let fixedScale {
                 RideHeartRateZoneBar(
@@ -81,6 +79,15 @@ struct RideMetricCard<Accessory: View>: View {
         .modifier(AdjustableCard(onAdjust: onAdjust))
         .onChange(of: isOffTarget, initial: true) { _, off in startPulses(off) }
         .onChange(of: reduceMotion) { _, _ in startPulses(isOffTarget) }
+    }
+
+    @ViewBuilder
+    private var graphView: some View {
+        switch graph {
+        case .columns(let model): RideColumnGraph(model: model)
+        case .spread(let model): RideSpreadGraph(model: model)
+        case .empty: Color.clear
+        }
     }
 
     // MARK: - Header
@@ -221,6 +228,7 @@ struct RideMetricCard<Accessory: View>: View {
             parts.append(String(localized: "target \(Int(target.lower.rounded())) to \(Int(target.upper.rounded()))"))
         }
         if let statusText, state != .noSignal { parts.append(statusText) }
+        if let graphText = graph.accessibilityText { parts.append(graphText) }
         return Text(verbatim: parts.joined(separator: ", "))
     }
 }
@@ -248,158 +256,15 @@ extension RideMetricCard where Accessory == EmptyView {
     init(
         metric: TargetCorridor.Metric, source: String? = nil, target: TargetCorridor.Range?,
         targetSuffix: String? = nil, value: Double?, state: TargetCorridor.State,
-        zones: [TrainingZones.Zone] = [], zone: TrainingZones.Zone? = nil, history: [Double?] = [],
+        zones: [TrainingZones.Zone] = [], zone: TrainingZones.Zone? = nil, graph: RideCardGraphModel = .empty,
         inTargetText: String? = nil, noTargetText: String? = nil, isPaused: Bool = false
     ) {
         self.init(
             metric: metric, source: source, target: target, targetSuffix: targetSuffix, value: value,
-            state: state, zones: zones, zone: zone, history: history,
+            state: state, zones: zones, zone: zone, graph: graph,
             inTargetText: inTargetText,
             noTargetText: noTargetText, isPaused: isPaused, accessory: { EmptyView() }
         )
-    }
-}
-
-// MARK: - Graph
-
-/// The card's five-minute graph: zone bands (very faint, the current one breathing), the target
-/// corridor with hairlines, the line and the live dot. No background of its own.
-struct RideMetricGraph: View {
-    let metric: TargetCorridor.Metric
-    let history: [Double?]
-    let corridor: TargetCorridor.Range?
-    /// A scale that stays put (the heart rate's zones, issue #836); nil fits the scale to the
-    /// points and the corridor.
-    let fixedScale: ClosedRange<Double>?
-    let zones: [TrainingZones.Zone]
-    let currentZone: Int?
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var breathe = false
-    @State private var drawn: CGFloat = 0
-    @State private var pulse = false
-
-    private static let slide = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.35)
-
-    var body: some View {
-        let scale = fixedScale
-            ?? RideMetricHistory.scale(points: history, corridor: corridor, minimumSpan: metric.minimumSpan)
-        GeometryReader { proxy in
-            if let scale {
-                let size = proxy.size
-                ZStack(alignment: .topLeading) {
-                    zoneBands(scale: scale, size: size)
-                    if let corridor {
-                        corridorView(corridor, scale: scale, size: size)
-                    }
-                    linePath(scale: scale, size: size)
-                        .trim(from: 0, to: drawn)
-                        .stroke(
-                            RideZoneStyle.graphLine,
-                            style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
-                        )
-                    liveDot(scale: scale, size: size)
-                }
-            }
-        }
-        .accessibilityHidden(true)
-        .onAppear(perform: startMotion)
-        .onChange(of: reduceMotion) { _, _ in startMotion() }
-    }
-
-    private func y(_ value: Double, _ scale: ClosedRange<Double>, _ height: CGFloat) -> CGFloat {
-        height * (1 - RideMetricHistory.fraction(of: value, in: scale))
-    }
-
-    private func zoneBands(scale: ClosedRange<Double>, size: CGSize) -> some View {
-        ForEach(zones, id: \.number) { zone in
-            let top = y(min(zone.upper ?? scale.upperBound, scale.upperBound), scale, size.height)
-            let bottom = y(max(zone.lower, scale.lowerBound), scale, size.height)
-            if bottom > top {
-                let isCurrent = zone.number == currentZone
-                Rectangle()
-                    .fill(RideZoneStyle.color(zone.number).opacity(isCurrent ? 0.13 : 0.06))
-                    .opacity(isCurrent && breathe ? 0.55 : 1)
-                    .frame(width: size.width, height: bottom - top)
-                    .offset(y: top)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: currentZone)
-            }
-        }
-    }
-
-    private func corridorView(_ range: TargetCorridor.Range, scale: ClosedRange<Double>, size: CGSize) -> some View {
-        let top = y(range.upper, scale, size.height)
-        let bottom = y(range.lower, scale, size.height)
-        return ZStack(alignment: .top) {
-            Rectangle().fill(RideZoneStyle.corridorFill)
-            VStack(spacing: 0) {
-                Rectangle().fill(RideZoneStyle.corridorLine).frame(height: 0.5)
-                Spacer(minLength: 0)
-                Rectangle().fill(RideZoneStyle.corridorLine).frame(height: 0.5)
-            }
-        }
-        .frame(width: size.width, height: max(1, bottom - top))
-        .offset(y: top)
-        .animation(reduceMotion ? nil : Self.slide, value: range)
-    }
-
-    /// The line as a soft curve (issue #836): each run of recorded points is drawn with
-    /// quadratic curves through the midpoints between them, so it bends instead of kinking.
-    /// Gaps stay gaps; a lone point draws nothing, the live dot marks the newest.
-    private func linePath(scale: ClosedRange<Double>, size: CGSize) -> Path {
-        var runs: [[CGPoint]] = [[]]
-        if history.count > 1 {
-            let step = size.width / CGFloat(history.count - 1)
-            for (index, value) in history.enumerated() {
-                if let value {
-                    runs[runs.count - 1].append(CGPoint(x: CGFloat(index) * step, y: y(value, scale, size.height)))
-                } else if !runs[runs.count - 1].isEmpty {
-                    runs.append([])
-                }
-            }
-        }
-        return Path { path in
-            for run in runs {
-                guard let first = run.first else { continue }
-                path.move(to: first)
-                for index in run.indices.dropFirst() {
-                    let previous = run[index - 1]
-                    let mid = CGPoint(x: (previous.x + run[index].x) / 2, y: (previous.y + run[index].y) / 2)
-                    path.addQuadCurve(to: mid, control: previous)
-                }
-                if run.count > 1, let last = run.last { path.addLine(to: last) }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func liveDot(scale: ClosedRange<Double>, size: CGSize) -> some View {
-        if let last = history.last, let value = last {
-            let center = CGPoint(x: size.width, y: y(value, scale, size.height))
-            ZStack {
-                Circle()
-                    .stroke(RideZoneStyle.graphLine.opacity(pulse ? 0 : 0.6), lineWidth: 1)
-                    .frame(width: pulse ? 16 : 7, height: pulse ? 16 : 7)
-                Circle()
-                    .fill(RideZoneStyle.graphLine)
-                    .frame(width: 7, height: 7)
-            }
-            .position(center)
-        }
-    }
-
-    private func startMotion() {
-        guard !reduceMotion else {
-            breathe = false
-            pulse = false
-            drawn = 1
-            return
-        }
-        drawn = 0
-        withAnimation(.easeOut(duration: 1.4)) { drawn = 1 }
-        // One breath (out and back in) takes 3.2 s.
-        withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { breathe = true }
-        withAnimation(.easeOut(duration: 2).repeatForever(autoreverses: false)) { pulse = true }
     }
 }
 

@@ -332,8 +332,8 @@ Longer gaps (pauses) stay gaps.
 - **Work values** (since #856, `result.work`): over the same work seconds. The power target of a
   segment is the one ridden: the middle of its power range after the day's form (for a ride
   written in watts only `overallPercent`, rounded to 5 W; a template ride carries it in `segments`
-  already), the `formChanges` from their segment on (rounded to 5 W) and the brake steps in their
-  segment (`export-v1.md` › "Rides"). The work seconds are the recorded seconds of those segments,
+  already), the `formChanges` from their segment on (rounded to 5 W) and the brake steps (and,
+  since #936, the heart-rate hold's steps) in their segment (`export-v1.md` › "Rides"). The work seconds are the recorded seconds of those segments,
   laid back to back by `actualSeconds`. `power` is the mean power of the work seconds that have a
   value (0 W counts), `heartRate` their mean heart rate, `cadence` their mean cadence above 0.
   `wattsPerBeat` (efficiency) is the sum of the power ÷ the sum of the heart rate over the work

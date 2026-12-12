@@ -35,6 +35,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case unknownRideTemplate
         case invalidRideTemplate
         case coachedAthleteRide
+        /// Issue #936: a heart-rate hold segment and no LTHR in the export: it rides its start target.
+        case rideHoldWithoutThreshold
         // A ride template's lineage (issue #856)
         case invalidRideTemplateBase
         case rideTemplateBaseChanged

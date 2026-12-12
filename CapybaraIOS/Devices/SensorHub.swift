@@ -24,6 +24,8 @@ enum SensorEvent {
     case powerRange(UUID, ClosedRange<Int>)
     /// The trainer's resistance level range (Fable review B5).
     case resistanceRange(UUID, ResistanceLevelRange)
+    /// A device's Battery Level in percent (issue #928).
+    case battery(UUID, Int)
 }
 
 /// The device layer behind the hub: CoreBluetooth on a phone, a simulated set of devices in the
@@ -40,6 +42,11 @@ protocol SensorBackend: AnyObject {
     /// Writes `command` to the control point of trainer `id`; dropped when it isn't ready —
     /// the controller writes again after its timeout.
     func write(_ command: TrainerCommand, to id: UUID)
+    /// Issue #928: reads the battery of the connected devices among `ids` again.
+    func readBattery(_ ids: [UUID])
+    /// Issue #928: connects to each of `ids` only to read its battery, then lets it go (the
+    /// second pedal, the shifting, and paired devices while no ride holds them).
+    func visitBattery(_ ids: [UUID])
 }
 
 /// The ride's sensors (issue #449): the paired devices, their connection state, the devices a
@@ -92,6 +99,10 @@ protocol SensorBackend: AnyObject {
         var rssi: Int
         /// False when the device gave no name and `name` is a stand-in.
         var isNamed = true
+        /// Issue #928: Shimano's maker data — offered as electronic shifting.
+        var isShimano = false
+        /// Issue #928: advertises the Battery Service (the right Assioma pedal does, alone).
+        var offersBattery = false
     }
 
     /// Recorded seconds between two saves of the recording file (review R-8: 10 instead of 30,
@@ -121,6 +132,8 @@ protocol SensorBackend: AnyObject {
     private(set) var trainerStatus: TrainerController.Status = .off
     /// The trainer refused a resistance level: Free mode rides on flat road (Fable review B5).
     private(set) var trainerRefusesResistance = false
+    /// Issue #928: every device's last battery read (`SensorHub+Battery`).
+    let batteries: DeviceBatteryStore
 
     // Read on the ride screen's 1 Hz tick, so updates don't need to invalidate views.
     @ObservationIgnored private var fusion = RideSensorFusion()
@@ -159,7 +172,7 @@ protocol SensorBackend: AnyObject {
     /// its screen (`RidePickUp`); the first ride screen takes it over.
     @ObservationIgnored private var pickUp: RidePickUp.Phase?
     /// Everyone who wants the devices connected.
-    private var holds: Int { rideHolds + linkHolds }
+    var holds: Int { rideHolds + linkHolds }
     /// When a notification last advanced the recording (monotonic seconds).
     @ObservationIgnored private var lastNotificationTick: TimeInterval?
     /// Set by `didBecomeActive`, cleared by the next screen tick, which logs the gap.
@@ -171,7 +184,7 @@ protocol SensorBackend: AnyObject {
     /// Issue #897: when a ride idling in the background lets its devices go.
     @ObservationIgnored private var rest = RideDeviceRest()
     /// Issue #897: the devices went while a ride screen still holds them; the front brings them back.
-    @ObservationIgnored private var isResting = false
+    @ObservationIgnored private(set) var isResting = false
 
     init(
         defaults: UserDefaults = .standard,
@@ -183,6 +196,7 @@ protocol SensorBackend: AnyObject {
         flow = RideRecordingFlow(slots: StoredSessionSlots(defaults: defaults))
         self.makeBackend = makeBackend ?? SensorHub.defaultBackend
         paired = PairedSensors.decode(defaults.string(forKey: PairedSensors.storageKey) ?? "")
+        batteries = DeviceBatteryStore(defaults: defaults)
     }
 
     private static func defaultBackend() -> SensorBackend {
@@ -196,7 +210,7 @@ protocol SensorBackend: AnyObject {
         #endif
     }
 
-    private func ensureBackend() -> SensorBackend {
+    func ensureBackend() -> SensorBackend {
         if let backend { return backend }
         let created = makeBackend()
         created.onEvent = { [weak self] event in self?.handle(event) }
@@ -297,6 +311,7 @@ protocol SensorBackend: AnyObject {
         guard holds == 1, !paired.isEmpty else { return }
         for role in paired.devices.keys { links[role] = .connecting }
         ensureBackend().connect(paired.devices.values.map(\.id))
+        pollBatteries()
     }
 
     /// Lets the devices go once nobody holds them. Review L8: always after a short grace, which
@@ -364,6 +379,7 @@ protocol SensorBackend: AnyObject {
         Self.log.notice("Connecting the ride's devices again")
         for role in paired.devices.keys { links[role] = .connecting }
         ensureBackend().connect(paired.devices.values.map(\.id))
+        pollBatteries()
     }
 
     /// The ride screen's once-a-second tick: records like any tick and, after a return to the
@@ -391,6 +407,7 @@ protocol SensorBackend: AnyObject {
             }
         }
         followPickedUpRide()
+        pollBatteries()
         if !isResting, rideHolds > 0, pickUp == nil,
            rest.devicesRest(isRunning: clock?.isRunning == true, at: now) {
             restDevices()
@@ -537,9 +554,7 @@ protocol SensorBackend: AnyObject {
     private func handle(_ event: SensorEvent) {
         switch event {
         case .availability(let availability):
-            self.availability = availability
-            // Without Bluetooth a scan can't run; don't leave it looking busy.
-            if availability != .ready, availability != .unknown { stopScan() }
+            availabilityChanged(availability)
         case .discovered(let device):
             upsertDiscovered(device)
             recognize(device)
@@ -555,6 +570,8 @@ protocol SensorBackend: AnyObject {
             handleReading(reading, from: id)
         case .controlResponse, .machineStatus, .powerRange, .resistanceRange:
             handleTrainerEvent(event)
+        case let .battery(id, level):
+            recordBattery(level, from: id)
         }
     }
 
@@ -644,6 +661,14 @@ extension SensorHub {
         }
     }
 
+    fileprivate func availabilityChanged(_ availability: Availability) {
+        self.availability = availability
+        // Without Bluetooth a scan can't run; don't leave it looking busy.
+        if availability != .ready, availability != .unknown { stopScan() }
+        // Issue #928: the batteries asked for before Bluetooth was ready are read now.
+        if availability == .ready { pollBatteries() }
+    }
+
     func stopScan() {
         guard isScanning else { return }
         isScanning = false
@@ -652,8 +677,10 @@ extension SensorHub {
 
     func pair(_ device: Discovered, as role: PairedSensors.Role) {
         paired.pair(PairedSensors.Device(id: device.id, name: device.name), as: role)
+        if role == .powerMeter { pairPedalPartnerIfOne() }
         save()
         connectChanged()
+        DeviceBatteryAlerts.askOnce()
     }
 
     func forget(_ role: PairedSensors.Role) {
@@ -661,6 +688,37 @@ extension SensorHub {
         links[role] = nil
         save()
         connectChanged()
+    }
+
+    /// Issue #928: the Di2, read for its battery only; read once at once.
+    func pairShifting(_ device: Discovered) {
+        paired.pairShifting(PairedSensors.Device(id: device.id, name: device.name))
+        save()
+        connectChanged()
+        visitBatteryNow(device.id)
+        DeviceBatteryAlerts.askOnce()
+    }
+
+    func forgetShifting() {
+        paired.forgetShifting()
+        save()
+    }
+
+    /// Issue #928: the right pedal of the paired power meter, read for its battery only.
+    func pairPedalPartner(_ device: Discovered) {
+        paired.pairPedalPartner(PairedSensors.Device(id: device.id, name: device.name))
+        save()
+        visitBatteryNow(device.id)
+    }
+
+    /// Pairs the second pedal when the search found exactly one that fits.
+    private func pairPedalPartnerIfOne() {
+        let found = discovered.map {
+            PedalPartnerCandidate(id: $0.id, name: $0.name, offersBattery: $0.offersBattery)
+        }
+        guard let partner = paired.pedalPartner(among: found),
+              let device = discovered.first(where: { $0.id == partner.id }) else { return }
+        pairPedalPartner(device)
     }
 
     /// Review L3: pairing or forgetting takes effect at once while the devices are held, not only
@@ -679,6 +737,8 @@ extension SensorHub {
     /// Code review N-B: only a paired device the phone has no record of; one that is merely
     /// switched off keeps its pairing, even when another device of the same name turns up.
     private func recognize(_ device: Discovered) {
+        // Issue #928: the right pedal turns up in the same search as the left one.
+        if isScanning, paired.pedalPartner == nil, device.offersBattery { pairPedalPartnerIfOne() }
         guard holds > 0 else { return }
         let notConnected = Set(links.filter { link in
             link.value != .connected && paired.devices[link.key].map { unknownToPhone.contains($0.id) } == true
@@ -693,7 +753,7 @@ extension SensorHub {
         connectChanged()
     }
 
-    private func save() {
+    func save() {
         defaults.set(paired.encoded(), forKey: PairedSensors.storageKey)
     }
 }

@@ -30,8 +30,22 @@ enum RideFormat {
     }
 
     /// "8:00 · 250–270 W · 88–95 rpm · 150–165 bpm" — one segment on a single line (PDF export).
-    static func segmentLine(_ segment: RideSegment) -> String {
+    /// A heart-rate hold (#936) reads "40:00 · ♥ hold 76–81 % · 124–132 bpm · start 125 W".
+    static func segmentLine(_ segment: RideSegment, profile: PowerProfile? = nil) -> String {
         var parts = [clock(segment.seconds)]
+        if segment.holdsHeartRate {
+            parts.append(RideHoldText.percentBand(segment, profile: profile).map {
+                String(localized: "\($0) hold")
+            } ?? String(localized: "♥ hold"))
+            parts.append(RideHoldText.bpmBand(segment))
+            if let start = segment.ergTarget {
+                parts.append(String(localized: "start \(start) W"))
+            }
+            if let cadence = segment.cadence {
+                parts.append(range(cadence, unit: TargetCorridor.Metric.cadence.unit, none: ""))
+            }
+            return parts.joined(separator: " · ")
+        }
         if let power = segment.power {
             parts.append(range(power, unit: TargetCorridor.Metric.power.unit, none: ""))
         } else {
@@ -51,6 +65,16 @@ enum RideFormat {
     static func daySummary(_ day: TrainingDay) -> String {
         let name = day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
         let total = day.plannedRideSeconds
-        return total > 0 ? "\(name) · \(minutes(total))" : name
+        let line = total > 0 ? "\(name) · \(minutes(total))" : name
+        return holdsHeartRate(day) ? "\(line) · \(String(localized: "♥ HR hold"))" : line
+    }
+
+    /// Whether the day's plan holds the heart rate somewhere (#936): its own segments, else its
+    /// library template's (a planned day keeps none of its own).
+    @MainActor
+    static func holdsHeartRate(_ day: TrainingDay) -> Bool {
+        let segments = day.rideSegments
+        if !segments.isEmpty { return segments.contains(where: \.holdsHeartRate) }
+        return day.rideTemplate?.segments.contains { $0.heartRateHold == true } ?? false
     }
 }

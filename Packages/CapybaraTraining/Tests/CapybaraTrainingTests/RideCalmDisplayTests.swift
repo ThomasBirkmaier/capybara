@@ -96,19 +96,4 @@ struct RideCalmDisplayTests {
         profile.maxHeartRate = nil
         #expect(TrainingZones.heartRateScale(zones: TrainingZones.heartRateZones(profile: profile)) == nil)
     }
-
-    @Test("The graph line is a five-point mean that keeps its gaps")
-    func sr_9d61dc2a_ak_mwg7_smoothedLine() {
-        let points: [Double?] = [100, 130, 100, 160, nil, 200, 210, nil]
-        let smoothed = RideMetricHistory.smoothed(points)
-        #expect(smoothed[0] == 110)
-        #expect(smoothed[1] == 122.5)
-        #expect(smoothed[2] == 122.5)
-        #expect(smoothed[3] == 130)
-        #expect(smoothed[4] == nil)
-        #expect(smoothed[5] == 205)
-        #expect(smoothed[6] == 205)
-        #expect(smoothed[7] == nil)
-        #expect(RideMetricHistory.smoothed([nil, 120, nil]) == [nil, 120, nil])
-    }
 }

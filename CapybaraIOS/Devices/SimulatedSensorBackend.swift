@@ -14,6 +14,9 @@ import CapybaraTraining
 /// 2.5 % above the trainer, so the power match has something to correct. The rider pedals at
 /// 90 rpm and, riding free, around 210 W.
 ///
+/// Issue #928: a scan also finds the right pedal (battery only) and a Shimano Di2; the batteries
+/// answer with fixed levels, the Di2's low enough to show the orange ring.
+///
 /// Two more launch arguments make a ride go wrong on purpose:
 /// - `-simulatedPedalPauses`: the rider stops pedalling for 12 s every two minutes.
 /// - `-simulatedTrainerFaults`: every five minutes, one after the other, the pedals go silent
@@ -24,6 +27,10 @@ final class SimulatedSensorBackend: SensorBackend {
     static let trainerID = UUID(uuidString: "5A1E0000-0000-4000-8000-00000000C0E1") ?? UUID()
     static let pedalsID = UUID(uuidString: "5A1E0000-0000-4000-8000-00000000A551") ?? UUID()
     static let strapID = UUID(uuidString: "5A1E0000-0000-4000-8000-00000000BEA7") ?? UUID()
+    static let rightPedalID = UUID(uuidString: "5A1E0000-0000-4000-8000-00000000A552") ?? UUID()
+    static let shiftingID = UUID(uuidString: "5A1E0000-0000-4000-8000-0000000D1200") ?? UUID()
+    /// The batteries' simulated levels.
+    private static let batteryLevels = [pedalsID: 41, rightPedalID: 49, strapID: 100, shiftingID: 22]
 
     /// Simulated time moves in steps of this many seconds, on a timer of about the same length.
     private static let step: TimeInterval = 0.25
@@ -68,8 +75,10 @@ final class SimulatedSensorBackend: SensorBackend {
     func startScan() {
         let devices: [SensorHub.Discovered] = [
             .init(id: Self.trainerID, name: "KICKR (simulated)", roles: [.trainer, .powerMeter], rssi: -50),
-            .init(id: Self.pedalsID, name: "ASSIOMA (simulated)", roles: [.powerMeter], rssi: -60),
-            .init(id: Self.strapID, name: "Polar H10 (simulated)", roles: [.heartRate], rssi: -70)
+            .init(id: Self.pedalsID, name: "ASSIOMA SIM L", roles: [.powerMeter], rssi: -60, offersBattery: true),
+            .init(id: Self.strapID, name: "Polar H10 (simulated)", roles: [.heartRate], rssi: -70, offersBattery: true),
+            .init(id: Self.rightPedalID, name: "ASSIOMA SIM R", roles: [], rssi: -61, offersBattery: true),
+            .init(id: Self.shiftingID, name: "Di2 (simulated)", roles: [], rssi: -65, isShimano: true)
         ]
         for device in devices { onEvent?(.discovered(device)) }
     }
@@ -85,6 +94,10 @@ final class SimulatedSensorBackend: SensorBackend {
             if device == .trainer { send(.powerRange(sensors.trainer.model.powerRange)) }
         }
         sensors.connect(Set(devices))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.readBattery(ids)
+        }
         guard ticker == nil else { return }
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -106,6 +119,19 @@ final class SimulatedSensorBackend: SensorBackend {
     func write(_ command: TrainerCommand, to id: UUID) {
         guard id == Self.trainerID else { return }
         sensors.write(command)
+    }
+
+    func readBattery(_ ids: [UUID]) {
+        for id in ids {
+            if let level = Self.batteryLevels[id] { onEvent?(.battery(id, level)) }
+        }
+    }
+
+    func visitBattery(_ ids: [UUID]) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.readBattery(ids)
+        }
     }
 
     /// Simulates the real time that passed since the last tick, in quarter seconds. After the

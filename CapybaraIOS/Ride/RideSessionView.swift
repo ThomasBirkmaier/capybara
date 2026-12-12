@@ -32,19 +32,21 @@ struct RideSessionView: View {
     let onEnd: (_ resumeOnCancel: Bool) -> Void
 
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
-    @AppStorage(ActiveRideState.storageKey) private var rideStateRaw = ""
+    @AppStorage(ActiveRideState.storageKey) var rideStateRaw = ""
 
     @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = RideTypography.heroSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.modelContext) private var modelContext
+    @Environment(\.modelContext) var modelContext
     @Environment(\.dismiss) private var dismiss
-    @Environment(SensorHub.self) private var sensors
+    @Environment(SensorHub.self) var sensors
     @Environment(\.scenePhase) private var scenePhase
     @Query private var profiles: [AthleteProfile]
     @State private var showDiscardConfirmation = false
     /// The corridors' smoothing and hysteresis, rebuilt when the segment changes.
     @State private var trackers: [TargetCorridor.Metric: CorridorTracker] = [:]
-    @State private var trackedSegment: Int?
+    @State var trackedSegment: Int?
+    /// Issue #936: when the heart-rate hold last checked, so a gap (a pause, the background) quiets it.
+    @State var lastHoldCheck: Date?
     /// Review R-4: the last skip and until when it can be taken back.
     @State private var undoableSkip: (elapsed: TimeInterval, until: Date)?
 
@@ -61,7 +63,7 @@ struct RideSessionView: View {
         return state
     }
 
-    private var isPaused: Bool { state?.isRunning != true }
+    var isPaused: Bool { state?.isRunning != true }
 
     /// The plan: before the start a library ride's segments are resolved for the preview only;
     /// the start writes them onto the day.
@@ -73,7 +75,7 @@ struct RideSessionView: View {
         ActiveRideState.modeOverride(in: rideStateRaw, forDayID: day.id)
     }
 
-    private func mode(_ segments: [RideSegment], index: Int) -> RideSegment.Mode {
+    func mode(_ segments: [RideSegment], index: Int) -> RideSegment.Mode {
         RideErgPlan.mode(of: segments, index: index, override: modeOverride)
     }
 
@@ -96,7 +98,7 @@ struct RideSessionView: View {
                     } else if segments.indices.contains(position.index) {
                         intervalCard(segments: segments, position: position)
                         corridors(
-                            segments[position.index], mode: mode(segments, index: position.index),
+                            segments: segments, position: position, mode: mode(segments, index: position.index),
                             second: Int(elapsed)
                         )
                     }
@@ -109,6 +111,10 @@ struct RideSessionView: View {
                     // Issue #852: the heart-rate brake shows itself only once it has cut the target.
                     if !isReady, let brake = brakeBar(position: position) {
                         RideBrakeBar(cutWatts: brake.cut, atFloor: brake.atFloor, onSwitchOff: switchBrakeOff)
+                    }
+                    // Issue #936: in a hold segment the hold says what it does, with "Off".
+                    if !isReady, let hold = holdStatus(position: position) {
+                        RideHoldBar(status: hold, band: segments[position.index].heartRate, switchOff: switchHoldOff)
                     }
                     // Issue #468: the form hint sits above the buttons until it is answered.
                     if !isReady, let advice = formAdvice.pending(in: position.index) {
@@ -250,6 +256,9 @@ struct RideSessionView: View {
                     Text(isPaused && !isReady ? String(localized: "Paused") : segment.name)
                         .capyOverline()
                         .foregroundStyle(.secondary)
+                    if holdSteers(position.index) {
+                        Text("♥ HR hold").capyOverline().foregroundStyle(TargetCorridor.Metric.heartRate.tint)
+                    }
                     Spacer(minLength: CapyTheme.space8)
                     Text("Interval \(position.index + 1) of \(segments.count)")
                         .capyOverline()
@@ -277,7 +286,7 @@ struct RideSessionView: View {
                 progressBar(fraction: segment.seconds > 0
                     ? position.intoSegment / Double(segment.seconds) : 1)
                 if let next {
-                    Text("Next: \(next.name) · \(RideFormat.clock(next.seconds))")
+                    Text(verbatim: RideHoldText.nextLine(next))
                         .font(.capyCaption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -362,6 +371,7 @@ struct RideSessionView: View {
         if !position.isFinished { sensors.screenTick() }
         checkFormAdvice(position: position, segments: segments)
         checkHeartRateBrake(position: position)
+        checkHeartRateHold(position: position, at: date)
     }
 
     /// Back from the background (issue #480): the recording catches up and the corridors start
@@ -435,7 +445,7 @@ struct RideSessionView: View {
 
     /// What the ride does to the stopwatch slot and the ride state lives in the package
     /// (`SessionCoordinator`, issue #676), where the session walk plays it.
-    private var flow: SessionCoordinator {
+    var flow: SessionCoordinator {
         SessionCoordinator(
             slots: BoundSessionSlots(workout: $workoutStateRaw, ride: $rideStateRaw),
             recordings: sensors, context: modelContext
@@ -528,113 +538,58 @@ extension RideSessionView {
     }
 }
 
-// MARK: - Heart-rate brake (issue #852)
-
-extension RideSessionView {
-    private var brakeMemory: HeartRateBrake.Memory {
-        ActiveRideState.heartRateBrake(in: rideStateRaw, forDayID: day.id)
-    }
-
-    /// Whether the brake works in segment `index` as the ride runs it now.
-    private func brakeWorks(in index: Int) -> Bool {
-        let planned = day.rideSegmentsBeforeBrake
-        guard planned.indices.contains(index) else { return false }
-        return HeartRateBrake.applies(
-            to: planned[index], mode: mode(planned, index: index), profile: zoneProfile, memory: brakeMemory
-        )
-    }
-
-    /// The brake's cut in the running segment and whether it sits at its floor; nil while it
-    /// hasn't cut anything there.
-    private func brakeBar(position: RideTimeline.Position) -> (cut: Int, atFloor: Bool)? {
-        guard !position.isFinished, brakeWorks(in: position.index) else { return nil }
-        let cut = HeartRateBrake.cut(in: day.rideFormChanges, segment: position.index)
-        guard cut < 0 else { return nil }
-        let planned = day.rideSegmentsBeforeBrake[position.index]
-        return (cut, brakeMemory.floorNoticeShown && cut <= HeartRateBrake.floorWatts(of: planned))
-    }
-
-    /// Once a second: the brake takes a step when one is due, and the trainer follows at once.
-    private func checkHeartRateBrake(position: RideTimeline.Position) {
-        guard !isReady, !isPaused, !position.isFinished else { return }
-        let planned = day.rideSegmentsBeforeBrake
-        guard planned.indices.contains(position.index) else { return }
-        let recording = sensors.recording(for: day.id)
-        let brakePosition = HeartRateBrake.Position(
-            planned: planned[position.index], index: position.index, mode: mode(planned, index: position.index),
-            intoSegment: Int(position.intoSegment), second: recording.count
-        )
-        let result = RideDayActions.checkBrake(
-            at: brakePosition, reading: (recording, zoneProfile), on: day, memory: brakeMemory,
-            context: modelContext
-        )
-        storeBrakeMemory(result.memory)
-        if result.changed { followNewTargets() }
-    }
-
-    /// "Off": the segment running at the tap returns to its plan and the brake rests for the ride.
-    private func switchBrakeOff() {
-        let position = currentPosition(at: Date())
-        guard !position.isFinished else { return }
-        let second = sensors.recording(for: day.id).count
-        let result = RideDayActions.switchBrakeOff(
-            in: position.index, at: second, on: day, memory: brakeMemory, context: modelContext
-        )
-        storeBrakeMemory(result.memory)
-        if result.changed { followNewTargets() }
-    }
-
-    private func storeBrakeMemory(_ memory: HeartRateBrake.Memory) {
-        guard brakeMemory != memory else { return }
-        flow.updateRideState(dayID: day.id) { $0.heartRateBrake = memory }
-    }
-
-    /// The corridors and the trainer pick up the changed targets.
-    private func followNewTargets() {
-        trackedSegment = nil
-        sensors.updatePlan(day.effectiveRideSegments)
-        sensors.steerNow()
-    }
-}
-
 // MARK: - Metric cards (issue #466)
 
 extension RideSessionView {
     /// The profile the zones come from: the one frozen at the start (#462), else the current one.
-    private var zoneProfile: PowerProfile? {
+    var zoneProfile: PowerProfile? {
         day.rideScaling?.profile ?? profiles.ownProfile?.powerProfile
     }
 
     /// Power, heart rate and cadence as equal cards (issue #466). `second` is the ridden second
-    /// the graphs end at.
-    private func corridors(_ segment: RideSegment, mode: RideSegment.Mode, second: Int) -> some View {
+    /// the graphs end at; `position` holds the running segment.
+    private func corridors(
+        segments: [RideSegment], position: RideTimeline.Position, mode: RideSegment.Mode, second: Int
+    ) -> some View {
+        let segment = segments[position.index]
+        // Issue #936: while the heart-rate hold steers, the power card names the target it set.
+        let holdSuffix = holdPowerSuffix(segment, index: position.index)
         let recording = sensors.recording(for: day.id)
         let profile = zoneProfile
         let isHolding = mode == .erg && sensors.trainerStatus == .erg
+        let graphs = RideGraphInputs(
+            day: day, segments: segments, position: position, second: second, isReady: isReady, rideState: rideStateRaw
+        )
+        let powerZones = TrainingZones.powerZones(profile: profile)
+        let heartRateZones = TrainingZones.heartRateZones(profile: profile)
         return VStack(spacing: CapyTheme.rowGap) {
             metricCard(
-                .power, target: segment.power?.displayed(for: .power), values: recording.power, second: second,
-                zones: TrainingZones.powerZones(profile: profile),
-                suffix: mode == .erg ? segment.ergTarget.map { String(localized: "ERG \($0)") } : nil,
+                .power, target: segment.power?.displayed(for: .power), zones: powerZones,
+                graph: graphs.columns(.power, values: recording.power, zones: powerZones),
+                suffix: holdSuffix ?? (mode == .erg ? segment.ergTarget.map { String(localized: "ERG \($0)") } : nil),
                 inTargetText: isHolding ? String(localized: "Holding") : nil
             )
             // The heart rate sits on its fixed zone scale (issue #836).
             metricCard(
-                .heartRate, target: segment.heartRate, values: recording.heartRate, second: second,
-                zones: TrainingZones.heartRateZones(profile: profile),
+                .heartRate, target: segment.heartRate, zones: heartRateZones,
+                graph: graphs.columns(.heartRate, values: recording.heartRate, zones: heartRateZones),
+                suffix: holdSuffix == nil ? nil : String(localized: "leads"),
                 noTargetText: heartRateShare(profile: profile)
             )
             // A planned ride's cadence target comes from the plan and can't be changed here.
             metricCard(
-                .cadence, target: segment.cadence, values: recording.cadence, second: second,
-                zones: [], suffix: segment.cadence == nil ? nil : String(localized: "from plan")
+                .cadence, target: segment.cadence, zones: [],
+                graph: graphs.segmentSpread(
+                    recording.cadence, target: segment.cadence, value: trackers[.cadence]?.displayedValue
+                ),
+                suffix: segment.cadence == nil ? nil : String(localized: "from plan")
             )
         }
     }
 
     private func metricCard(
-        _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?, values: [Int?], second: Int,
-        zones: [TrainingZones.Zone], suffix: String? = nil,
+        _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?,
+        zones: [TrainingZones.Zone], graph: RideCardGraphModel, suffix: String? = nil,
         inTargetText: String? = nil, noTargetText: String? = nil
     ) -> some View {
         let tracker = trackers[metric]
@@ -646,7 +601,7 @@ extension RideSessionView {
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             zones: zones,
             zone: value.flatMap { value in zones.last { value >= $0.lower } },
-            history: RideMetricHistory.smoothed(RideMetricHistory.points(values, endingAt: second)),
+            graph: graph,
             inTargetText: inTargetText, noTargetText: noTargetText, isPaused: isPaused && !isReady
         )
     }
@@ -662,7 +617,7 @@ extension RideSessionView {
 
 extension RideSessionView {
     /// The running segment at `now`.
-    private func currentPosition(at now: Date) -> RideTimeline.Position {
+    func currentPosition(at now: Date) -> RideTimeline.Position {
         RideTimeline.position(
             planned: plannedSegments.map(\.seconds),
             skips: ActiveRideState.skips(in: rideStateRaw, forDayID: day.id),

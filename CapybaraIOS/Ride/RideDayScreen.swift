@@ -347,6 +347,7 @@ struct RideDayScreen: View {
             CapyFlow(spacing: CapyTheme.space8) {
                 CapyChip(label: RideFormat.minutes(segments.totalSeconds))
                 CapyChip(label: String(localized: "\(segments.count) segments"))
+                if let hold = RideHoldText.chip(segments) { CapyChip(label: hold) }
                 if day.status != .planned {
                     CapyChip(label: day.status == .completed
                         ? String(localized: "Done") : String(localized: "Skipped"))
@@ -392,10 +393,14 @@ struct RideDayScreen: View {
             }
             CapyCard(style: .classic) {
                 // The four columns don't fit beside each other at the accessibility sizes (#698).
-                if dynamicTypeSize.isAccessibilitySize {
-                    segmentList(segments)
-                } else {
-                    segmentTable(segments)
+                VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        segmentList(segments)
+                    } else {
+                        segmentTable(segments)
+                    }
+                    // Issue #936: what the heart-rate hold does, under the table it marks.
+                    if segments.contains(where: \.holdsHeartRate) { RideHoldFootnote() }
                 }
             }
         } else {
@@ -425,7 +430,7 @@ struct RideDayScreen: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(segment.name)
                         .font(.capyBody.weight(.semibold))
-                    Text(verbatim: RideFormat.segmentLine(segment))
+                    Text(verbatim: RideFormat.segmentLine(segment, profile: currentPowerProfile))
                         .font(.capyNum)
                         .foregroundStyle(.secondary)
                 }
@@ -453,7 +458,9 @@ struct RideDayScreen: View {
                         Text(segment.name)
                             .font(.capyBody.weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        if let heartRate = segment.heartRate {
+                        if segment.holdsHeartRate {
+                            RideHoldStartLine(segment: segment)
+                        } else if let heartRate = segment.heartRate {
                             let unit = TargetCorridor.Metric.heartRate.unit
                             Text("♥ \(RideFormat.range(heartRate, unit: unit, none: ""))")
                                 .font(.capyCaption)
@@ -465,7 +472,11 @@ struct RideDayScreen: View {
                     Text(RideFormat.clock(segment.seconds))
                         .font(.capyNum)
                         .fixedSize()
-                    targetCell(segment.power, metric: .power)
+                    if segment.holdsHeartRate {
+                        RideHoldCell(segment: segment, profile: currentPowerProfile)
+                    } else {
+                        targetCell(segment.power, metric: .power)
+                    }
                     targetCell(segment.cadence, metric: .cadence)
                 }
                 .accessibilityElement(children: .combine)
@@ -544,14 +555,23 @@ extension RideDayScreen {
                 ),
                 profile: day.rideTemplate == nil ? nil : currentPowerProfile
             )
-            if let template = day.rideTemplate, currentPowerProfile?.isComplete != true,
-               !template.resolve(profile: currentPowerProfile).unresolved.isEmpty {
-                Label(
-                    "Some segments ride without a power target. Enter your power profile in Settings.",
-                    systemImage: "info.circle"
-                )
-                .font(.capyCaption)
-                .foregroundStyle(.secondary)
+            if let template = day.rideTemplate {
+                let resolution = template.resolve(profile: currentPowerProfile)
+                if currentPowerProfile?.isComplete != true, !resolution.unresolved.isEmpty {
+                    Label(
+                        "Some segments ride without a power target. Enter your power profile in Settings.",
+                        systemImage: "info.circle"
+                    )
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+                }
+                // Issue #936: a hold segment that will ride without the hold (no LTHR or FTP) is
+                // named before the start, as in the library.
+                if !resolution.unheld.isEmpty {
+                    Label(RideHoldText.needsThreshold, systemImage: "heart")
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                }
             }
         } else if let scaling = day.rideScaling?.scaling, scaling.overallPercent != 0 {
             HStack(spacing: CapyTheme.space8) {

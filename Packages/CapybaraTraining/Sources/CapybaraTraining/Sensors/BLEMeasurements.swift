@@ -15,6 +15,12 @@ nonisolated public enum BLEProfile {
     public static let cyclingPowerMeasurement = "2A63"
     public static let heartRateService = "180D"
     public static let heartRateMeasurement = "2A37"
+    /// Issue #928: the strap, both pedals and a Di2 report their battery here.
+    public static let batteryService = "180F"
+    public static let batteryLevel = "2A19"
+    /// Shimano's Bluetooth company identifier. A Di2 advertises no service at all, only maker
+    /// data that begins with it.
+    public static let shimanoCompanyID: UInt16 = 0x044A
 }
 
 /// Little-endian reads over a characteristic value; every read fails softly past the end.

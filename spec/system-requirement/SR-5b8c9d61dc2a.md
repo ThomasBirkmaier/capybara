@@ -11,8 +11,6 @@ acceptance-criteria:
     text: Given readings, when the state is shown, then without readings there is no signal, the first and the first after a loss show at once, a short excursion does not change the state, a longer one does, and a sensor silent past the timeout shows no signal.
   - key: gb4h
     text: Given power, cadence and heart rate, when they are shown, then power is the mean over the last five seconds of every reading and cadence and heart rate the mean over the last three seconds.
-  - key: mwg7
-    text: Given the live graph, when it is drawn, then its line is a five-point mean that keeps its gaps.
   - key: z9fg
     text: Given a power target planned as one value, when it is shown, then it becomes a band of ±5 % around that value, at least ±5 W, the in-target state uses that band, and a target planned as a range stays as planned.
   - key: s68k

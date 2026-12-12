@@ -28,6 +28,10 @@ nonisolated public struct RideSegment: Codable, Equatable, Sendable {
     /// Target heart-rate range in bpm.
     public var heartRate: TargetCorridor.Range?
     public var note: String?
+    /// Issue #936: the trainer's watts follow the heart rate in this segment (`HeartRateHold`);
+    /// `power`/`ergWatts` are then only the start target. nil (or false) for every other segment
+    /// and in data from before #936.
+    public var heartRateHold: Bool?
 
     public init(
         name: String,
@@ -37,7 +41,8 @@ nonisolated public struct RideSegment: Codable, Equatable, Sendable {
         ergWatts: Int? = nil,
         cadence: TargetCorridor.Range? = nil,
         heartRate: TargetCorridor.Range? = nil,
-        note: String? = nil
+        note: String? = nil,
+        heartRateHold: Bool? = nil
     ) {
         self.name = name
         self.seconds = seconds
@@ -47,7 +52,13 @@ nonisolated public struct RideSegment: Codable, Equatable, Sendable {
         self.cadence = cadence
         self.heartRate = heartRate
         self.note = note
+        self.heartRateHold = heartRateHold == true ? true : nil
     }
+
+    /// Issue #936: whether the heart-rate hold can work here: the segment is marked to hold and
+    /// has a heart-rate target (without an LTHR at the start it has none and rides its start
+    /// target like any ERG segment).
+    public var holdsHeartRate: Bool { heartRateHold == true && heartRate != nil }
 
     /// The watts the trainer holds when this segment runs in ERG: the explicit `ergWatts`, else
     /// the middle of `power`, rounded; `nil` when neither is planned (ERG then can't be offered).

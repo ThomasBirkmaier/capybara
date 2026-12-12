@@ -208,16 +208,27 @@ struct FreeRideSessionView: View {
     private func metricCards(_ settings: FreeRide.Settings, second: Int) -> some View {
         let recording = sensors.recording(for: day.id)
         let isHolding = settings.ergTarget != nil && sensors.trainerStatus == .erg
+        // Issue #932: the graphs grow with the ride; its ERG settings are the steps behind them.
+        let span = RideCardGraph.freeRideSpan(elapsed: second)
+        let steps = RideCardGraph.freeRideSteps(settings, elapsed: second)
+        let powerZones = TrainingZones.powerZones(profile: profile)
+        let heartRateZones = TrainingZones.heartRateZones(profile: profile)
         return VStack(spacing: CapyTheme.rowGap) {
             card(
-                .power, target: powerTarget(settings), values: recording.power, second: second,
-                zones: TrainingZones.powerZones(profile: profile),
+                .power, target: powerTarget(settings), zones: powerZones,
+                graph: .columns(RideColumnGraphModel(
+                    metric: .power, values: recording.power, elapsed: second, span: span,
+                    steps: steps, zones: powerZones
+                )),
                 suffix: settings.ergTarget.map { String(localized: "ERG \($0)") },
                 inTargetText: isHolding ? String(localized: "Holding") : nil
             )
             card(
-                .heartRate, target: nil, values: recording.heartRate, second: second,
-                zones: TrainingZones.heartRateZones(profile: profile),
+                .heartRate, target: nil, zones: heartRateZones,
+                graph: .columns(RideColumnGraphModel(
+                    metric: .heartRate, values: recording.heartRate, elapsed: second, span: span,
+                    steps: steps, zones: heartRateZones
+                )),
                 noTargetText: heartRateShare
             )
             cadenceCard(settings, values: recording.cadence, second: second)
@@ -225,8 +236,8 @@ struct FreeRideSessionView: View {
     }
 
     private func card(
-        _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?, values: [Int?], second: Int,
-        zones: [TrainingZones.Zone], suffix: String? = nil,
+        _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?,
+        zones: [TrainingZones.Zone], graph: RideCardGraphModel, suffix: String? = nil,
         inTargetText: String? = nil, noTargetText: String? = nil
     ) -> some View {
         let tracker = trackers[metric]
@@ -237,7 +248,7 @@ struct FreeRideSessionView: View {
             target: target, targetSuffix: suffix, value: value,
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             zones: zones, zone: value.flatMap { value in zones.last { value >= $0.lower } },
-            history: RideMetricHistory.smoothed(RideMetricHistory.points(values, endingAt: second)),
+            graph: graph,
             inTargetText: inTargetText, noTargetText: noTargetText, isPaused: isPaused && !isReady
         )
     }
@@ -252,7 +263,12 @@ struct FreeRideSessionView: View {
             source: sensors.paired.isEmpty ? nil : sensors.value(.cadence).map { $0.source.title },
             target: target, value: value,
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
-            history: RideMetricHistory.smoothed(RideMetricHistory.points(values, endingAt: second)),
+            graph: .spread(RideSpreadGraphModel(
+                spread: RideCardGraph.cadenceSpread(
+                    values, window: RideCardGraph.freeRideSpreadWindow(elapsed: second), anchor: 0, target: target
+                ),
+                target: target, value: value, window: String(localized: "last 10 min")
+            )),
             isPaused: isPaused && !isReady,
             onAdjust: { increase in updateSettings { $0.stepCadence(up: increase) } },
             accessory: {

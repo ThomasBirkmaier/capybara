@@ -101,14 +101,16 @@ nonisolated public enum RideFormAdvisor {
     /// is due.
     ///
     /// Issue #852: none in a segment the heart-rate brake works in (`brakeWorks`), which already
-    /// answers a heart rate running high there.
+    /// answers a heart rate running high there. Issue #936: none in a segment marked to hold the
+    /// heart rate, whose watts follow the heart rate already.
     public static func advice(
         at position: Position, second: Int, samples: RideSamples, profile: PowerProfile?, memory: Memory,
         brakeWorks: Bool = false
     ) -> Advice? {
         let segment = position.segment, index = position.index, mode = position.mode
         let intoSegment = position.intoSegment
-        guard !brakeWorks, mode == .erg, segment.seconds >= minimumSegmentSeconds, intoSegment >= settleSeconds,
+        guard !brakeWorks, !segment.holdsHeartRate, mode == .erg,
+              segment.seconds >= minimumSegmentSeconds, intoSegment >= settleSeconds,
               !memory.hintedSegments.contains(index), memory.pending == nil,
               profile?.watts(for: .threshold) != nil, !TrainingZones.heartRateZones(profile: profile).isEmpty
         else { return nil }

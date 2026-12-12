@@ -82,6 +82,9 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
         /// `[minBpm, maxBpm]`.
         public var heartRate: [Double]?
         public var note: String?
+        /// Issue #936: the trainer held the heart rate in `heartRate` here (`HeartRateHold`), with
+        /// `ergWatts` as the start target. Only `true` is written; only a library ride carries it.
+        public var heartRateHold: Bool?
     }
 
     nonisolated public enum Source: String, Codable, Equatable, Sendable {

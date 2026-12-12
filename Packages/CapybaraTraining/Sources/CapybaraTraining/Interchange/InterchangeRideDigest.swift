@@ -64,7 +64,8 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
     public var intervals: [Interval]
     public var series: [Series]
     /// Share 0–1 of the work intervals' seconds (without intervals, of every segment's) in the
-    /// power target, as `RideAnalysis.Summary.inTarget`.
+    /// power target (in a segment the heart-rate hold worked in, #936: the heart-rate target), as
+    /// `RideAnalysis.Summary.inTarget`.
     public var inTarget: Double?
     /// The work intervals with ridden seconds, and those at least `RideAnalysis.inTargetShare` in
     /// target, as the app counts them.
@@ -73,7 +74,8 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
     public var skippedSegments: Int
     /// Segments planned in ERG that were ridden partly or wholly free.
     public var ergOverrides: Int
-    /// The deepest cut of the heart-rate brake in force in one segment, in W (0 or negative).
+    /// The deepest cut of the heart-rate brake in force in one segment, in W (0 or negative);
+    /// the heart-rate hold's segments (#936) are left out.
     public var brakeWatts: Int
 
     /// The digest of a ridden session; nil without a result.
@@ -99,7 +101,10 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
         intervals = rows
         series = Self.series(rows, work: work, results: results)
         let targetSegments = workSet.isEmpty ? result.segments : result.segments.filter { workSet.contains($0.index) }
-        inTarget = Self.weighted(targetSegments.map { ($0.actualSeconds, $0.timeInTarget?.power) })
+        let holds = HeartRateControl.holdSegments(ridden)
+        inTarget = Self.weighted(targetSegments.map {
+            ($0.actualSeconds, holds.contains($0.index) ? $0.timeInTarget?.heartRate : $0.timeInTarget?.power)
+        })
         let riddenRows = rows.filter { $0.seconds > 0 }
         intervalCount = riddenRows.count
         intervalsInTarget = riddenRows.filter { ($0.inTarget ?? 0) >= RideAnalysis.inTargetShare }.count
@@ -111,7 +116,8 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
         let changes = (result.formChanges ?? []).map {
             RideFormChange(segment: $0.segmentIndex, second: $0.atSecond, percent: $0.percent, watts: $0.watts)
         }
-        brakeWatts = ridden.indices.map { HeartRateBrake.cut(in: changes, segment: $0) }.min() ?? 0
+        brakeWatts = ridden.indices.filter { !holds.contains($0) }
+            .map { HeartRateBrake.cut(in: changes, segment: $0) }.min() ?? 0
     }
 
     // MARK: - Series

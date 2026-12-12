@@ -33,10 +33,15 @@ extension RideSensorSource {
 /// Settings › Devices (issue #449): the trainer, power meter and heart-rate strap a ride
 /// connects to. Search finds devices that advertise one of the three services; tapping one pairs
 /// it for a role it supports. A ride then connects to the paired devices on its own.
+///
+/// Issue #928: each paired device shows its last battery level. A Shimano Di2 pairs as the
+/// electronic shifting, read for its battery only; the right Assioma pedal pairs on its own when
+/// the search finds exactly one, otherwise it is offered as the right pedal.
 struct DevicesSettingsScreen: View {
     @Environment(SensorHub.self) private var sensors
     @State private var pairing: SensorHub.Discovered?
     @State private var forgetting: PairedSensors.Role?
+    @State private var forgettingShifting = false
     /// Issue #799: the bike computer, paired apart from the ride's sensors.
     @AppStorage(PairedBikeComputer.storageKey) private var bikeComputerJSON = ""
     @State private var edge = GarminEdgeBluetooth.shared
@@ -48,6 +53,7 @@ struct DevicesSettingsScreen: View {
                 ForEach(PairedSensors.Role.allCases, id: \.self) { role in
                     pairedRow(role)
                 }
+                shiftingRow
             } header: {
                 Text("Paired")
             } footer: {
@@ -59,7 +65,7 @@ struct DevicesSettingsScreen: View {
                 }
                 .disabled(sensors.availability != .ready && sensors.availability != .unknown)
                 .capyListRow()
-                ForEach(sensors.discovered) { device in
+                ForEach(sensors.discovered.filter(isOffered)) { device in
                     Button {
                         pairing = device
                     } label: {
@@ -101,6 +107,8 @@ struct DevicesSettingsScreen: View {
             sensors.stopScan()
             edge.stopSearch()
         }
+        .task { sensors.refreshBatteries() }
+        .onChange(of: sensors.availability) { sensors.refreshBatteries() }
         .alert(
             String(localized: "Forget this bike computer?"),
             isPresented: $forgettingBikeComputer
@@ -122,7 +130,22 @@ struct DevicesSettingsScreen: View {
             ForEach(PairedSensors.Role.allCases.filter { device.roles.contains($0) }, id: \.self) { role in
                 Button(String(localized: "Pair as \(role.title)")) { sensors.pair(device, as: role) }
             }
+            if device.isShimano {
+                Button(String(localized: "Pair as electronic shifting")) { sensors.pairShifting(device) }
+            }
+            if isPedalPartner(device) {
+                Button(String(localized: "Pair as right pedal")) { sensors.pairPedalPartner(device) }
+            }
             Button(String(localized: "Cancel"), role: .cancel) {}
+        }
+        .alert(
+            String(localized: "Forget the electronic shifting?"),
+            isPresented: $forgettingShifting
+        ) {
+            Button(String(localized: "Forget"), role: .destructive) { sensors.forgetShifting() }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("Capybara no longer reads its battery until you pair it again.")
         }
         // An `.alert`, not a `confirmationDialog`: on iOS 26 a dialog with a single destructive
         // action renders as an anchored card without a visible Cancel row (see #344).
@@ -221,6 +244,12 @@ struct DevicesSettingsScreen: View {
                 Text(sensors.paired[role]?.name ?? String(localized: "Not paired"))
                     .font(.capyCaption)
                     .foregroundStyle(.secondary)
+                if role == .powerMeter, let partner = sensors.paired.pedalPartner {
+                    Text("Right pedal: \(partner.name)")
+                        .font(.capyCaption)
+                        .foregroundStyle(.secondary)
+                }
+                batteryLine(sensors.battery(of: role))
             }
             Spacer(minLength: 0)
             if sensors.paired[role] != nil {
@@ -232,23 +261,89 @@ struct DevicesSettingsScreen: View {
         .capyListRow()
     }
 
+    /// Issue #928: the Di2, read for its battery only.
+    private var shiftingRow: some View {
+        HStack(spacing: CapyTheme.space12) {
+            DeviceSymbol(kind: .shifting)
+                .foregroundStyle(CapyTheme.accent)
+                .frame(width: CapyTheme.iconBadge, height: CapyTheme.iconBadge)
+                .background(Circle().fill(CapyTheme.accent.opacity(0.16)))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Electronic shifting")
+                Text(sensors.paired.shifting?.name ?? String(localized: "Not paired"))
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+                batteryLine(sensors.shiftingBattery)
+            }
+            Spacer(minLength: 0)
+            if sensors.paired.shifting != nil {
+                Button(String(localized: "Forget")) { forgettingShifting = true }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(CapyTheme.destructive)
+            }
+        }
+        .capyListRow()
+    }
+
+    /// The last levels and when they were read; nothing before the first read.
+    @ViewBuilder
+    private func batteryLine(_ display: DeviceBatteryDisplay?) -> some View {
+        if let display, let readAt = display.readAt {
+            let levels = display.cells.map { cell in
+                switch cell.side {
+                case .left?: String(localized: "L \(cell.level) %")
+                case .right?: String(localized: "R \(cell.level) %")
+                case nil: String(localized: "\(cell.level) %")
+                }
+            }.joined(separator: " · ")
+            let when = readAt.formatted(.relative(presentation: .named))
+            Text("Battery \(levels), read \(when)")
+                .font(.capyCaption)
+                .foregroundStyle(display.band.map(DeviceBatteryChip.textColor) ?? .secondary)
+        }
+    }
+
+    /// The search lists what can be paired: ride devices, a Shimano Di2 and the right pedal.
+    private func isOffered(_ device: SensorHub.Discovered) -> Bool {
+        !device.roles.isEmpty || device.isShimano || isPedalPartner(device)
+    }
+
+    private func isPedalPartner(_ device: SensorHub.Discovered) -> Bool {
+        let candidate = PedalPartnerCandidate(id: device.id, name: device.name, offersBattery: device.offersBattery)
+        return !sensors.paired.pedalPartnerCandidates(among: [candidate]).isEmpty
+    }
+
     private func discoveredRow(_ device: SensorHub.Discovered) -> some View {
         HStack(spacing: CapyTheme.space12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: device.name)
-                Text(PairedSensors.Role.allCases.filter { device.roles.contains($0) }.map(\.title)
-                    .joined(separator: " · "))
+                Text(offeredKinds(device))
                     .font(.capyCaption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if let role = sensors.paired.role(of: device.id) {
-                Text(role.title)
+            if let paired = pairedTitle(of: device.id) {
+                Text(paired)
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.accent)
             }
         }
         .contentShape(Rectangle())
+    }
+
+    private func offeredKinds(_ device: SensorHub.Discovered) -> String {
+        var kinds = PairedSensors.Role.allCases.filter { device.roles.contains($0) }.map(\.title)
+        if device.isShimano { kinds.append(String(localized: "Electronic shifting")) }
+        if device.roles.isEmpty, isPedalPartner(device) { kinds.append(String(localized: "Right pedal")) }
+        return kinds.joined(separator: " · ")
+    }
+
+    private func pairedTitle(of id: UUID) -> String? {
+        if let role = sensors.paired.role(of: id) { return role.title }
+        if sensors.paired.shifting?.id == id { return String(localized: "Electronic shifting") }
+        if sensors.paired.pedalPartner?.id == id { return String(localized: "Right pedal") }
+        return nil
     }
 
     private var scanTitle: String {

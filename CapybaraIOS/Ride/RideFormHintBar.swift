@@ -86,17 +86,20 @@ enum RideFormText {
         watts < 0 ? "\u{2212}\(-watts) W" : watts == 0 ? "0 W" : "+\(watts) W"
     }
 
-    /// The result's lines for the changes taken during the ride: each form change, and the
-    /// heart-rate brake once per segment (issue #852).
-    static func lines(_ changes: [RideFormChange]) -> [String] {
+    /// The result's lines for the changes taken during the ride: each form change, the
+    /// heart-rate brake once per segment (issue #852) and the heart-rate hold once per hold segment
+    /// (#936; `planned` is the plan without steps, `TrainingDay.rideSegmentsBeforeBrake`).
+    static func lines(_ changes: [RideFormChange], planned: [RideSegment] = []) -> [String] {
         let form = changes.filter { !$0.isBrakeStep }.map { change($0) }
-        let brake = HeartRateBrake.summaries(changes).compactMap { summary -> String? in
+        let holdSegments = HeartRateControl.holdSegments(planned)
+        let hold = HeartRateHold.summaries(changes, planned: planned).map(RideHoldText.summaryLine)
+        let brake = HeartRateBrake.summaries(changes, holdSegments: holdSegments).compactMap { summary -> String? in
             guard summary.lowestWatts < 0 else { return nil }
             let lowest = signedWatts(summary.lowestWatts), last = signedWatts(summary.lastWatts)
             let interval = summary.segment + 1
             return String(localized: "Heart-rate brake in interval \(interval): down to \(lowest), at the end \(last)")
         }
-        return form + brake
+        return form + brake + hold
     }
 
     /// "Form −5 % during the ride, from 24:10"

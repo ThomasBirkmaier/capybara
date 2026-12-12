@@ -400,6 +400,10 @@ private final class RestNotificationPresenter: NSObject, UNUserNotificationCente
         if InstallExpiryReminders.identifiers.contains(notification.request.identifier) {
             return [.banner, .list, .sound]
         }
+        // Issue #928: a low battery waits quietly in Notification Center, also with the app in front.
+        if DeviceBatteryAlerts.isBatteryAlert(notification.request.identifier) {
+            return [.list]
+        }
         return UIApplication.shared.applicationState == .active ? [] : [.banner, .list]
     }
 

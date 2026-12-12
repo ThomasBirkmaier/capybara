@@ -202,13 +202,16 @@ struct RideTabScreen: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: CapyTheme.space8) {
                         let roles = PairedSensors.Role.allCases.filter { sensors.paired[$0] != nil }
-                        if roles.isEmpty {
+                        if roles.isEmpty, sensors.paired.shifting == nil {
                             Text("No devices paired")
                                 .font(.capyCaption)
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(roles, id: \.self) { role in
-                            deviceChip(role)
+                            DeviceBatteryChip(kind: .role(role))
+                        }
+                        if sensors.paired.shifting != nil {
+                            DeviceBatteryChip(kind: .shifting)
                         }
                     }
                 }
@@ -230,27 +233,6 @@ struct RideTabScreen: View {
             }
         }
         .padding(.top, CapyTheme.space8)
-    }
-
-    private func deviceChip(_ role: PairedSensors.Role) -> some View {
-        let isConnected = sensors.links[role] == .connected
-        return Label {
-            let status = switch sensors.links[role] {
-            case .connected: String(localized: "connected")
-            case .connecting: String(localized: "connecting")
-            case .notFound: String(localized: "not found")
-            case nil: String(localized: "paired")
-            }
-            Text(verbatim: "\(role.title) · \(status)")
-        } icon: {
-            Image(systemName: isConnected ? "circle.fill" : "circle.dashed")
-                .foregroundStyle(isConnected ? CapyTheme.success : .secondary)
-        }
-        .font(.capyCaption)
-        .lineLimit(1)
-        .padding(.horizontal, CapyTheme.space8)
-        .padding(.vertical, CapyTheme.space4)
-        .background(Capsule().fill(CapyTheme.surfaceRaised))
     }
 
     // MARK: - Free ride

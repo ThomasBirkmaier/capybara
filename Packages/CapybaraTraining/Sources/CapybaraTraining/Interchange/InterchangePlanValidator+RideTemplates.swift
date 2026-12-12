@@ -64,6 +64,44 @@ extension InterchangePlanValidator.Run {
             )
         }
         checkHeartRate(segment, path: path)
+        if segment.heartRateHold == true { checkHold(segment, path: path) }
+    }
+
+    /// Issue #936: a heart-rate hold segment holds a band of the LTHR (at most 94 %) for at least
+    /// 20 minutes, starting from an ERG target of at most 75 % of the FTP.
+    private nonisolated mutating func checkHold(_ segment: RideTemplate.Segment, path: String) {
+        if segment.heartRatePercent == nil || segment.heartRateReference != .thresholdHeartRate {
+            error(
+                .invalidRideTemplate, path,
+                "\"heartRateHold\" needs \"heartRatePercent\" of the LTHR "
+                    + "(\"heartRateReference\": \"thresholdHeartRate\")."
+            )
+        } else if let range = segment.heartRatePercent, range.upper > HeartRateHold.maximumThresholdHeartRatePercent {
+            error(
+                .invalidRideTemplate, path,
+                "\"heartRateHold\" holds at most \(Int(HeartRateHold.maximumThresholdHeartRatePercent)) % of the LTHR."
+            )
+        }
+        let maximum = HeartRateHold.maximumShareOfThreshold * 100
+        if segment.mode != .erg || segment.power?.reference != .threshold
+            || (segment.power?.upperPercent ?? .infinity) > maximum {
+            error(
+                .invalidRideTemplate, path,
+                "\"heartRateHold\" needs an ERG start target in % of the FTP, at most \(Int(maximum)) %."
+            )
+        }
+        if segment.seconds < HeartRateHold.minimumSegmentSeconds {
+            error(
+                .invalidRideTemplate, path,
+                "\"heartRateHold\" needs a segment of at least \(HeartRateHold.minimumSegmentSeconds / 60) minutes."
+            )
+        }
+        if library.powerProfile?.value(.thresholdHeartRate) == nil {
+            warning(
+                .rideHoldWithoutThreshold, path,
+                "No LTHR in the profile: this segment rides its start target until an LTHR is entered."
+            )
+        }
     }
 
     /// Issue #631: a heart-rate target in % of the maximum or of the LTHR, within what a heart can

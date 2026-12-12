@@ -37,6 +37,18 @@ struct RideProfileStrip: View {
 
     @ViewBuilder
     private func bar(_ segment: RideSegment, start: Int) -> some View {
+        fill(segment, start: start)
+            .overlay {
+                // Issue #936: a heart-rate hold segment is hatched in the heart-rate colour.
+                if segment.holdsHeartRate {
+                    RideHoldHatch(color: TargetCorridor.Metric.heartRate.tint.opacity(progress == nil ? 0.9 : 0.6))
+                        .clipShape(CapyStrip.barShape)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func fill(_ segment: RideSegment, start: Int) -> some View {
         let shape = CapyStrip.barShape
         if let progress {
             let end = start + max(segment.seconds, 0)
@@ -55,6 +67,8 @@ struct RideProfileStrip: View {
                     }
                     .clipShape(shape)
             }
+        } else if segment.holdsHeartRate {
+            shape.fill(TargetCorridor.Metric.heartRate.tint.opacity(0.25))
         } else {
             shape.fill(isHard(segment) ? CapyTheme.accent : CapyTheme.accent.opacity(0.45))
         }
@@ -80,6 +94,8 @@ struct RideProfileStrip: View {
 
     private var accessibilitySummary: String {
         let minutes = Int((Double(segments.totalSeconds) / 60).rounded())
-        return String(localized: "Ride profile, \(segments.count) segments, \(minutes) minutes")
+        let profile = String(localized: "Ride profile, \(segments.count) segments, \(minutes) minutes")
+        guard segments.contains(where: \.holdsHeartRate) else { return profile }
+        return "\(profile), \(String(localized: "with heart-rate hold"))"
     }
 }

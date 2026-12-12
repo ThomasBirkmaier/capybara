@@ -271,6 +271,7 @@ are off limits. Plans for coached athletes have no ride days and no templates.
 | `segments[].cadence` | Object? | `{ "lower" : 85, "upper" : 95 }` in rpm, absolute |
 | `segments[].heartRatePercent` | Object? | `{ "lower" : 65, "upper" : 75 }` in % of `heartRateReference`: 30–100 % of max heart rate, 40–120 % of LTHR |
 | `segments[].heartRateReference` | String? | since #631: `maxHeartRate` (default when the field is missing) or `thresholdHeartRate` (LTHR, `profile.thresholdHeartRate` in the export); only together with `heartRatePercent`. At the start of the ride the app converts it to beats with the value from the current profile; if that is missing there, the segment rides without a heart-rate target. For heart-rate targets in MAP and threshold intervals, LTHR is the better reference. |
+| `segments[].heartRateHold` | Bool? | since #936: `true` = the app holds the heart rate instead of the watts: it steers the ERG target in 5-W steps so the heart rate stays in `heartRatePercent`. Only with `heartRatePercent` of the LTHR (`heartRateReference: "thresholdHeartRate"`, upper bound at most 94 %), `mode` `erg`, `power` in % of `threshold` up to 75 % as the start target, and at least 1200 seconds; a band narrower than 8 bpm is widened to 8 bpm around its middle at the start. Without an LTHR in the profile the segment rides its start target (warning). `false` = missing. Not allowed in rides written in watts (`cycling.segments`) |
 | `segments[].note` | String? | hint for the segment |
 
 ```json
@@ -358,14 +359,18 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
 - ride day: `cycling` missing, name empty, `exercises` present, no segments; a segment with an
   empty name, `seconds` ≤ 0 or above 6 hours, a range not exactly `[min, max]` with 0 < min ≤ max,
   a range value above 3,000 W, 250 rpm or 250 bpm, `erg` without `power`, `ergWatts` ≤ 0 or above
-  3,000; a ride longer than 24 hours (path e.g. `W1 › 2026-12-12 › Threshold › segments[1].power`)
+  3,000; a ride longer than 24 hours; `heartRateHold` (#936, only in a template) (path e.g.
+  `W1 › 2026-12-12 › Threshold › segments[1].power`)
 - ride day from the library: unknown `templateId`, `segments` next to `templateId`, `scalePercent`
   outside −20 to +10 or without `templateId`
 - `weeks[].rideScalePercent` outside −20 to +10 (path `W2 › rideScalePercent`)
 - ride days or `rideTemplates` in a coached athlete's plan (strength only)
 - new ride template: id empty, duplicated or a built-in id, name empty, no segments, a segment with
   `seconds` ≤ 0 or above 6 hours, a percentage outside 1–400, `erg` without `power`, a cadence above
-  250 rpm, a template longer than 24 hours
+  250 rpm, a template longer than 24 hours; a `heartRateHold` segment (#936) without
+  `heartRatePercent` of the LTHR, above 94 % of it, not `erg`, without `power` in % of `threshold`
+  up to 75 %, or shorter than 1200 seconds (a missing LTHR in the profile is only a warning,
+  `rideHoldWithoutThreshold`)
 - `basedOn` of a new ride template (#856): an id that is neither a built-in nor an own template nor
   one of this plan's, the template's own id, or a chain of `basedOn` that comes back to it or runs
   longer than 8 templates (`invalidRideTemplateBase`); a `basedOn` that differs from the one an own

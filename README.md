@@ -66,6 +66,7 @@ Rides use the open Bluetooth standards, so any device that speaks them should wo
 | Smart trainer, ERG mode | Fitness Machine Service (FTMS) with its control point | Wahoo KICKR (v6) |
 | Power meter, cadence, left/right balance | Cycling Power Service | Favero Assioma pedals |
 | Heart rate | Heart Rate Service | Polar H10 |
+| Battery level of the strap, the pedals and an electronic shifting | Battery Service | Polar H10, Favero Assioma (both pedals), Shimano 105 Di2 (12-speed) |
 | Bike computer, ride import | Garmin's own Bluetooth file protocol (Multi-Link, GFDI), read only | Garmin Edge 840 |
 
 ANT+, trainers without FTMS and stand-alone speed or cadence sensors are not supported. A paired Garmin

@@ -164,6 +164,15 @@ public final class TrainingDay {
         )
     }
 
+    /// Issue #932: the segments as `effectiveRideSegments` resolves them, but with only `changes`
+    /// taken during the ride, so the ride screen's graph can show each change from its own second
+    /// (and the plan as written with none).
+    public func resolvedRideSegments(changes: [RideFormChange]) -> [RideSegment] {
+        RiddenSegments.resolve(
+            rideSegments, isTemplateRide: rideTemplateId != nil, form: rideScaling?.scaling, changes: changes
+        )
+    }
+
     /// Issue #852: the segments as `effectiveRideSegments` has them, but without the heart-rate
     /// brake's steps: what the brake measures its floor and plan against.
     public var rideSegmentsBeforeBrake: [RideSegment] {

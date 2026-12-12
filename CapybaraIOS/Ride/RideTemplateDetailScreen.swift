@@ -50,8 +50,18 @@ struct RideTemplateDetailScreen: View {
                     .foregroundStyle(.secondary)
                 }
 
+                // Issue #936: a hold needs the LTHR to turn its % into a heart-rate band.
+                if !resolution.unheld.isEmpty {
+                    Label(RideHoldText.needsThreshold, systemImage: "heart")
+                    .font(.capyCaption)
+                    .foregroundStyle(.secondary)
+                }
+
                 CapyCard(style: .classic) {
-                    table(resolution.segments)
+                    VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                        table(resolution.segments)
+                        if resolution.segments.contains(where: \.holdsHeartRate) { RideHoldFootnote() }
+                    }
                 }
 
                 if let historyKey {
@@ -125,16 +135,23 @@ struct RideTemplateDetailScreen: View {
                 let ride = pair.1
                 Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow(alignment: .firstTextBaseline) {
-                    Text(segment.name)
-                        .font(.capyBody.weight(.semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(segment.name)
+                            .font(.capyBody.weight(.semibold))
+                        if ride.holdsHeartRate { RideHoldStartLine(segment: ride) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Text(RideFormat.clock(segment.seconds))
                         .font(.capyNum)
                         .fixedSize()
-                    Text(verbatim: segment.power?.text ?? String(localized: "Free"))
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
+                    if ride.holdsHeartRate {
+                        RideHoldCell(segment: ride, profile: profile)
+                    } else {
+                        Text(verbatim: segment.power?.text ?? String(localized: "Free"))
+                            .font(.capyCaption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
                     Text(verbatim: RideFormat.range(ride.power, unit: "W", none: "—"))
                         .font(.capyNum)
                         .fixedSize()

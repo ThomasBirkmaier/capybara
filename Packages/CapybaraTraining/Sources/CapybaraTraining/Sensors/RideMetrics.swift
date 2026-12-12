@@ -123,9 +123,12 @@ nonisolated public enum RideMetrics {
             let heartRate = samples.heartRate[range].compactMap { $0 }
             let erg = samples.erg[range].compactMap { $0 }
             let segment = planned.indices.contains(span.index) ? planned[span.index] : nil
+            // Issue #936: the watts of a hold segment followed the heart rate, so only the heart
+            // rate is judged there.
             let inTarget = RideResult.TimeInTarget(
                 power: share(
-                    Array(samples.power[range]), in: segment?.power, metric: .power,
+                    Array(samples.power[range]), in: segment?.holdsHeartRate == true ? nil : segment?.power,
+                    metric: .power,
                     shifts: brakeShifts(brakeSteps, segment: span.index, seconds: range)
                 ),
                 cadence: share(Array(samples.cadence[range]), in: segment?.cadence, metric: .cadence),

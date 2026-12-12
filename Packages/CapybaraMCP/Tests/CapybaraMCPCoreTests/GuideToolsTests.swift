@@ -95,8 +95,8 @@ struct GuideToolsTests {
         #expect(sections.count == GuideLibrary.topics.count + 1)
         // #734 added the load curve, the RPE drift over straight sets and the ride the day before;
         // #762 rebuilding the running block (topic injury); #765 the topic methods; #856 own ride
-        // templates and the heart-rate brake (topics block and methods).
-        #expect(all < 32_000, "core and topics have \(all) characters")
+        // templates and the heart-rate brake (topics block and methods); #936 the heart-rate hold.
+        #expect(all < 32_500, "core and topics have \(all) characters")
     }
 
     @Test("Issue #765: the core names the model it was written for and asks another one to say so")

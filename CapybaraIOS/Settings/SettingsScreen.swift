@@ -78,7 +78,7 @@ struct SettingsScreen: View {
                         title: "Devices",
                         value: sensors.paired.isEmpty
                             ? String(localized: "None")
-                            : String(localized: "\(sensors.paired.devices.count) paired")
+                            : String(localized: "\(sensors.paired.pairedCount) paired")
                     )
                 }
                 .capyListRow()

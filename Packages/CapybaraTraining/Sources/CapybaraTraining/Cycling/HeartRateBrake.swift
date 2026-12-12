@@ -26,17 +26,20 @@ import Foundation
 ///
 /// Each step is stored on the day as a `RideFormChange` with `watts`, so the live ride, the
 /// result, the FIT laps and the export read the same targets.
+///
+/// Issue #936: never in a segment the heart-rate hold works in (`RideSegment.holdsHeartRate`),
+/// and the hold's steps are never carried or summed as brake steps.
 nonisolated public enum HeartRateBrake {
 
     public static let minimumSegmentSeconds = 1_200
     public static let maximumShareOfThreshold = 0.75
     public static let settleSeconds = 300
-    public static let meanSeconds = 60
-    public static let minimumMeanSamples = 45
+    public static let meanSeconds = HeartRateControl.meanSeconds
+    public static let minimumMeanSamples = HeartRateControl.minimumMeanSamples
     public static let lowerAfterSeconds = 120
     public static let raiseAfterSeconds = 180
     public static let raiseMarginBPM = 5.0
-    public static let stepWatts = 5
+    public static let stepWatts = HeartRateControl.stepWatts
     public static let maximumCutShare = 0.15
 
     /// What the ride already did with the brake, kept with the running ride
@@ -83,7 +86,7 @@ nonisolated public enum HeartRateBrake {
     public static func applies(
         to planned: RideSegment, mode: RideSegment.Mode, profile: PowerProfile?, memory: Memory
     ) -> Bool {
-        guard !memory.isOff, mode == .erg, planned.seconds >= minimumSegmentSeconds,
+        guard !memory.isOff, mode == .erg, !planned.holdsHeartRate, planned.seconds >= minimumSegmentSeconds,
               let target = planned.ergTarget, let threshold = profile?.watts(for: .threshold), threshold > 0,
               Double(target) < Double(threshold) * maximumShareOfThreshold,
               !TrainingZones.heartRateZones(profile: profile).isEmpty
@@ -115,12 +118,7 @@ nonisolated public enum HeartRateBrake {
     /// The 60-second mean heart rate before ride second `second`; nil with fewer than
     /// `minimumMeanSamples` values in it.
     public static func meanHeartRate(_ samples: RideSamples, before second: Int) -> Double? {
-        let end = min(second, samples.heartRate.count)
-        let start = max(0, end - meanSeconds)
-        guard end > start else { return nil }
-        let values = samples.heartRate[start..<end].compactMap { $0 }
-        guard values.count >= minimumMeanSamples else { return nil }
-        return Double(values.reduce(0, +)) / Double(values.count)
+        HeartRateControl.meanHeartRate(samples, before: second)
     }
 
     /// Whether `condition` held for the 60-second mean at every second of the last `seconds`
@@ -128,36 +126,22 @@ nonisolated public enum HeartRateBrake {
     private static func held(
         for seconds: Int, before second: Int, samples: RideSamples, _ condition: (Double) -> Bool
     ) -> Bool {
-        guard second - seconds >= 0 else { return false }
-        for end in (second - seconds)...second {
-            guard let mean = meanHeartRate(samples, before: end), condition(mean) else { return false }
-        }
-        return true
+        HeartRateControl.held(
+            for: seconds, before: second, value: { meanHeartRate(samples, before: $0) }, condition
+        )
     }
 
-    /// Where the ride is: segment `index` as planned (`planned`, without brake steps), ridden in
-    /// `mode`, `intoSegment` seconds in; `second` is the recorded ride second.
-    nonisolated public struct Position: Equatable, Sendable {
-        public var planned: RideSegment
-        public var index: Int
-        public var mode: RideSegment.Mode
-        public var intoSegment: Int
-        public var second: Int
-
-        public init(planned: RideSegment, index: Int, mode: RideSegment.Mode, intoSegment: Int, second: Int) {
-            self.planned = planned
-            self.index = index
-            self.mode = mode
-            self.intoSegment = intoSegment
-            self.second = second
-        }
-    }
+    /// Where the ride is (shared with the heart-rate hold).
+    public typealias Position = HeartRateControl.Position
 
     /// What the brake does at `position`, with the day's `changes` so far; nil when nothing is due.
+    /// Issue #936: steps in `holdSegments` (the segments the heart-rate hold works in) are the
+    /// hold's, never the brake's, so they are neither carried nor counted.
     public static func action(
         at position: Position, samples: RideSamples, profile: PowerProfile?,
-        changes: [RideFormChange], memory: Memory
+        changes allChanges: [RideFormChange], memory: Memory, holdSegments: Set<Int> = []
     ) -> Action? {
+        let changes = allChanges.filter { !holdSegments.contains($0.segment) }
         let planned = position.planned, index = position.index, second = position.second
         guard applies(to: planned, mode: position.mode, profile: profile, memory: memory),
               let limit = limit(of: planned, profile: profile)
@@ -202,9 +186,10 @@ nonisolated public enum HeartRateBrake {
         }
     }
 
-    /// Per segment with brake steps, in segment order: the lowest and the last cut.
-    public static func summaries(_ changes: [RideFormChange]) -> [Summary] {
-        let steps = changes.filter { $0.watts != nil }
+    /// Per segment with brake steps, in segment order: the lowest and the last cut. Issue #936:
+    /// the steps of `holdSegments` are the heart-rate hold's and left out.
+    public static func summaries(_ changes: [RideFormChange], holdSegments: Set<Int> = []) -> [Summary] {
+        let steps = changes.filter { $0.watts != nil && !holdSegments.contains($0.segment) }
         let segments = Set(steps.map(\.segment)).sorted()
         return segments.map { segment in
             var running = 0, lowest = 0

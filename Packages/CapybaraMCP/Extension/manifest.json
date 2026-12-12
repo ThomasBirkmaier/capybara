@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "capybara",
   "display_name": "Capybara Training",
-  "version": "1.43.0",
+  "version": "1.45.0",
   "description": "Reads the training export of the Capybara iOS app from your iCloud folder and saves plans for the app to import. Local only.",
   "long_description": "Capybara writes its training data (capybara.export v2) into a folder you chose on the iPhone, usually iCloud Drive › Capybara-Claude. This extension lets Claude ask that data targeted questions (exercise history, weekly e1RM and volume, block review) and check a plan with the app's own import rules before saving it as a .capyplan file in the folder's Plans/. Coached athletes have their own subfolders (Athletes/<name>/); every tool can work with one of them. It also keeps a small coach notebook per athlete (Coach/coach-notes.json: complaints, work week, agreements, decisions), which the app shows as Coach notes. It reads only that folder, writes only new .capyplan files into Plans/ and that notebook, and never connects to the internet.",
   "author": {

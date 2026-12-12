@@ -123,11 +123,14 @@ nonisolated public struct ActiveRideState: Codable, Equatable, Sendable {
     public var formAdvice: RideFormAdvisor.Memory?
     /// Issue #852: what the heart-rate brake did on this ride; nil before its first step.
     public var heartRateBrake: HeartRateBrake.Memory?
+    /// Issue #936: what the heart-rate hold did on this ride; nil before its first check.
+    public var heartRateHold: HeartRateHold.Memory?
 
     public init(
         dayId: UUID, skips: [TimeInterval] = [], lastSeenRunning: Date? = nil,
         modeOverride: RideErgPlan.Override? = nil, freeRide: FreeRide.Settings? = nil,
-        formAdvice: RideFormAdvisor.Memory? = nil, heartRateBrake: HeartRateBrake.Memory? = nil
+        formAdvice: RideFormAdvisor.Memory? = nil, heartRateBrake: HeartRateBrake.Memory? = nil,
+        heartRateHold: HeartRateHold.Memory? = nil
     ) {
         self.dayId = dayId
         self.skips = skips
@@ -136,6 +139,14 @@ nonisolated public struct ActiveRideState: Codable, Equatable, Sendable {
         self.freeRide = freeRide
         self.formAdvice = formAdvice
         self.heartRateBrake = heartRateBrake
+        self.heartRateHold = heartRateHold
+    }
+
+    /// Issue #936: the heart-rate hold's memory `raw` holds for `dayID`; empty for another ride's
+    /// state.
+    public static func heartRateHold(in raw: String, forDayID dayID: UUID) -> HeartRateHold.Memory {
+        guard let state = decode(raw), state.dayId == dayID else { return HeartRateHold.Memory() }
+        return state.heartRateHold ?? HeartRateHold.Memory()
     }
 
     /// Issue #852: the heart-rate brake's memory `raw` holds for `dayID`; empty for another

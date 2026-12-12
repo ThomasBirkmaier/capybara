@@ -168,7 +168,7 @@ nonisolated public enum RideAnalysis {
         var summary = Summary(
             durationSeconds: result.durationSeconds, isRecorded: samples?.hasValues == true,
             kilojoules: result.kilojoules,
-            inTarget: weightedShare(targetSegments) { $0.power },
+            inTarget: targetShare(targetSegments, holds: HeartRateControl.holdSegments(planned)),
             avgPower: result.avgPower, weightedPower: result.normalizedPower, maxPower: result.maxPower,
             avgHeartRate: result.avgHeartRate, maxHeartRate: result.maxHeartRate,
             avgCadence: result.avgCadence,
@@ -256,6 +256,21 @@ nonisolated public enum RideAnalysis {
         var inside = 0.0
         for segment in segments where segment.seconds > 0 {
             guard let share = segment.timeInTarget.flatMap(value) else { continue }
+            seconds += segment.seconds
+            inside += share * Double(segment.seconds)
+        }
+        return seconds > 0 ? inside / Double(seconds) : nil
+    }
+
+    /// Issue #936: the seconds-weighted time in target: the power's, and in a segment the
+    /// heart-rate hold worked in (`holds`) the heart rate's, since its watts followed the heart rate.
+    static func targetShare(_ segments: [RideResult.Segment], holds: Set<Int>) -> Double? {
+        var seconds = 0
+        var inside = 0.0
+        for segment in segments where segment.seconds > 0 {
+            let share = holds.contains(segment.index)
+                ? segment.timeInTarget?.heartRate : segment.timeInTarget?.power
+            guard let share else { continue }
             seconds += segment.seconds
             inside += share * Double(segment.seconds)
         }

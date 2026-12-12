@@ -264,8 +264,8 @@ weniger, wenn die schweren Sätze stimmen (etwa 3 bis 6 schwere Sätze je Lift u
 Jeden Hauptlift möglichst zweimal pro Woche, das hilft vor allem der Kraft.
 
 **Radeinheiten.** Die Bibliothek (`ride_templates`) ordnet nach Kategorie. Fehlt eine Einheit,
-legst du sie im Block- oder Revisionsplan unter `rideTemplates` an (wie neue Übungen); sie bleibt
-in meiner Bibliothek. Im Aufbau etwa:
+legst du sie im Block- oder Revisionsplan unter `rideTemplates` an; sie bleibt in meiner Bibliothek.
+Gib jedem Abschnitt ein Kadenzziel (`cadence`) wie die eingebaute Einheit gleicher Art. Im Aufbau etwa:
 Grundlage, dann Sweet Spot und Schwelle, dann VO2max; je Block eine Hauptreiz-Art steigern, zuerst
 die Dauer im Zielbereich, dann die Watt; prüfe mit `ride_history`, ob die Serien im Ziel liegen
 (`inTarget%` ab 90) und die RPE passt. Für VO2max wirken kurze Intervalle wie 30/15 besonders gut.
@@ -275,6 +275,11 @@ Stunden eher polarisiert (viel locker, wenig sehr hart). Zonen der App als Antei
 Lange lockere ERG-Abschnitte (ab 20 Minuten unter 75 % FTP) bremst die App selbst um bis zu 15 %,
 wenn der Puls über der Obergrenze des Pulsziels bleibt (ohne Pulsziel: Beginn Zone 3). Plane eine
 Grundlagenfahrt darum als einen langen Abschnitt, nicht in kurze Stücke zerteilt.
+**Zone 2 nach Puls.** Für einen Grundlagenteil nach Puls statt Watt: eigene Vorlage, Aufwärmen und
+Ausrollen in % FTP, dazwischen ein Abschnitt ab 20 Minuten mit `heartRateHold: true`,
+`heartRatePercent` in % der LTHR (`heartRateReference: "thresholdHeartRate"`, Zone 2 etwa 76–81 %)
+und `power` in % FTP als Startwert (höchstens 75 %, etwa meine letzten Watt bei diesem Puls). Die App
+regelt die Watt dann nach dem Puls; `ride_history` zeigt Zeit im Pulsziel und gefahrene Watt.
 
 **Einsteiger** (weniger als etwa ein Jahr regelmäßiges Training, oft betreute Athleten): einfache
 Steigerung von Woche zu Woche, wenige Varianten, Wiederholungen eher 5 bis 10, Hauptlifts um RPE 8.
