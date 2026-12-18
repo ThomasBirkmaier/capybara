@@ -93,6 +93,7 @@ struct QuickExerciseCreateSheet: View {
                         .capyListRow()
                 }
             }
+            .textCase(nil)
             .capyListBackground()
             .navigationTitle("New exercise")
             .navigationBarTitleDisplayMode(.inline)
@@ -125,11 +126,11 @@ struct QuickExerciseCreateSheet: View {
         } label: {
             HStack {
                 Text(group.displayName)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer()
                 if isOn {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                 }
             }
             .contentShape(Rectangle())

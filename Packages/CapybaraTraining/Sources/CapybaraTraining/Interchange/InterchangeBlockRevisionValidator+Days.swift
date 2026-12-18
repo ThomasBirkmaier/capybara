@@ -84,7 +84,8 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
     ) -> InterchangeBlockRevisionOperation? {
         checkChangeable(planned, day: day, path: path)
         if planned.removes {
-            if planned.hasContent || planned.date != nil || planned.note != nil || planned.week != nil {
+            if planned.hasContent || planned.date != nil || planned.note != nil || planned.week != nil
+                || planned.startTime != nil {
                 error(.revisionRemoveWithChanges, path, "A day that is removed carries no other change.")
             }
             return InterchangeBlockRevisionOperation(
@@ -116,9 +117,12 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         )
         let operation = InterchangeBlockRevisionOperation(
             kind: .change, dayId: day.id, isRide: day.isCycling, weekIndex: targetWeek, oldWeekIndex: weekIndex,
-            oldDate: day.date, newDate: newDate, newNote: newNote, content: newContent
+            oldDate: day.date, newDate: newDate, newNote: newNote, content: newContent,
+            oldStartMinute: day.startMinute,
+            newStartMinute: startChange(planned, path: path).applied(to: day.startMinute)
         )
-        guard operation.movesDate || operation.changesWeek || newNote != nil || newContent != nil else {
+        guard operation.movesDate || operation.changesWeek || newNote != nil || newContent != nil
+            || operation.changesStart else {
             warning(.revisionChangesNothing, path, "The day is named but nothing about it changes.")
             return nil
         }
@@ -209,8 +213,20 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
             : .exercises(planned.exercises ?? [])
         return InterchangeBlockRevisionOperation(
             kind: .add, dayId: nil, isRide: isRide, weekIndex: weekIndex, oldWeekIndex: nil, oldDate: nil,
-            newDate: newDate, newNote: note.flatMap { $0.isEmpty ? nil : $0 }, content: dayContent
+            newDate: newDate, newNote: note.flatMap { $0.isEmpty ? nil : $0 }, content: dayContent,
+            newStartMinute: startChange(planned, path: dayPath).applied(to: nil)
         )
+    }
+
+    /// Issue #942: what the day's `startTime` does; an invalid one is an error and changes nothing.
+    mutating func startChange(_ planned: InterchangeBlockRevision.Day, path: String) -> PlannedStartTime.Change {
+        if let change = PlannedStartTime.Change(field: planned.startTime) { return change }
+        error(
+            .invalidStartTime, InterchangePlanPath.join(path, "startTime"),
+            "\"startTime\" \"\(planned.startTime ?? "")\" is no time of day — write it as HH:mm "
+                + "(00:00 to 23:59), or \"\" to remove it."
+        )
+        return .keep
     }
 
     /// Issue #919: a revision that only adds days has no checksum to stop a second import of the

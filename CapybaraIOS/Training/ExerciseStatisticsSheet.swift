@@ -23,11 +23,11 @@ struct ExerciseStatisticsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: CapyTheme.space20) {
                     LiftProgressionPicker(block: block, selectedExerciseID: $selectedExerciseID, scope: $scope)
                     LiftProgressionContent(block: block, selectedExerciseID: selectedExerciseID, scope: scope)
                 }
-                .padding(20)
+                .padding(CapyTheme.screenMargin)
             }
             .background(CapyTheme.background)
             .navigationTitle("Exercise statistics")

@@ -14,14 +14,14 @@ struct ClaudeWeekPlanPreview: View {
         Section {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text(verbatim: plan.blockName.isEmpty ? String(localized: "Unnamed block") : plan.blockName)
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 Text(verbatim: plan.weekName)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 if let createdBy = plan.plan.createdBy, !createdBy.isEmpty {
                     Text("Planned by \(createdBy)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -71,30 +71,43 @@ struct ClaudeWeekPlanPreview: View {
             CapyIconBadge(systemImage: change.isCycling ? "bicycle" : "dumbbell.fill")
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: sessionName(change))
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 if change.movesDate {
                     Text(verbatim: "\(dayText(change.oldDate)) → \(dayText(change.newDate))")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                 } else {
                     Text("Stays on \(dayText(change.oldDate))")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
+                }
+                if change.changesStart {
+                    // Issue #942: the start time the plan gives the session, or takes away.
+                    Group {
+                        if let minute = change.newStartMinute {
+                            Text("Starts at \(PlannedStartTime.label(minute))")
+                        } else {
+                            Text("Start time removed")
+                        }
+                    }
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(CapyTheme.accentText)
                 }
                 if let newNote = change.newNote {
                     if newNote.isEmpty {
                         Text("Note removed")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     } else {
                         Text("Note: \(newNote)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 } else if !change.oldNote.isEmpty {
                     Text("Note: \(change.oldNote)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +131,7 @@ struct ClaudeWeekPlanPreview: View {
                 .font(.footnote)
         } icon: {
             Image(systemName: isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isError ? Color.red : CapyTheme.cautionText)
+                .foregroundStyle(isError ? CapyTheme.destructive : CapyTheme.cautionText)
         }
     }
 }

@@ -44,8 +44,8 @@ struct VariationFactorLine: View {
             } icon: {
                 Image(systemName: "multiply.circle")
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.capyCaption)
+            .foregroundStyle(CapyTheme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if let offer {

@@ -36,11 +36,22 @@ let package = Package(
         .iOS("26.0")
     ],
     products: [
-        .library(name: "CapybaraTraining", targets: ["CapybaraTraining"])
+        .library(name: "CapybaraTraining", targets: ["CapybaraTraining"]),
+        // Issue #954: the color schemes, their roles and contrast, Foundation-only and without
+        // SwiftData, so the app and its widget/Live Activity extension share them; issue #962
+        // adds the widget's week snapshot and the ride Live Activity's status.
+        .library(name: "CapybaraDesignTokens", targets: ["CapybaraDesignTokens"])
     ],
     targets: [
         .target(
             name: "CapybaraTraining",
+            // Issue #962: the widget's week snapshot and the ride Live Activity's status are
+            // built here from the training model, as types of the shared library.
+            dependencies: ["CapybaraDesignTokens"],
+            swiftSettings: sharedSwiftSettings
+        ),
+        .target(
+            name: "CapybaraDesignTokens",
             swiftSettings: sharedSwiftSettings
         ),
         // Shared test fixture (TestSchema). A regular target (not testTarget) so it stays
@@ -52,9 +63,14 @@ let package = Package(
         ),
         .testTarget(
             name: "CapybaraTrainingTests",
-            dependencies: ["CapybaraTraining", "CapybaraTrainingTestSupport"],
+            dependencies: ["CapybaraTraining", "CapybaraTrainingTestSupport", "CapybaraDesignTokens"],
             // Issue #895: the stored-data snapshot and the frozen backups, read by path.
             exclude: ["Fixtures"],
+            swiftSettings: sharedSwiftSettings
+        ),
+        .testTarget(
+            name: "CapybaraDesignTokensTests",
+            dependencies: ["CapybaraDesignTokens"],
             swiftSettings: sharedSwiftSettings
         )
     ]

@@ -163,9 +163,9 @@ struct TodayScreen: View {
                         .capyIntroRise(index: 1)
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, CapyTheme.space12)
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, 24)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         // Issue #729: pulling down looks into the Claude folder for new plans; the first one's
         // import sheet (also "Update block", #720) comes up as the spinner goes, the rest of a
@@ -174,7 +174,7 @@ struct TodayScreen: View {
             guard router.workoutRoute == nil else { return }
             await exchange.refreshPlans()
         }
-        .capyRoundedType()
+        .monospacedDigit()
         .background(CapyTheme.background)
         .toolbarVisibility(.hidden, for: .navigationBar)
         // Issue #389: every dynamic push on this tab — since #595 only the training session —
@@ -294,8 +294,8 @@ struct TodayScreen: View {
                         onEnterOneRepMax: oneRepMaxHint(next, lines: nextLines)
                     )
                 } else if done.isEmpty, overview.missed.isEmpty {
-                    quietCard(
-                        title: "Nothing left to train",
+                    CapyEmptyState.card(
+                        "Nothing left to train",
                         message: "Every day of this block is done or skipped."
                     )
                 }
@@ -321,7 +321,8 @@ struct TodayScreen: View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 Text("Done for today")
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 ForEach(done, id: \.id) { session in
                     Button {
                         router.openWorkout(dayID: session.id)
@@ -333,10 +334,12 @@ struct TodayScreen: View {
                             Text(verbatim: session.isCycling
                                  ? (session.rideName.isEmpty ? String(localized: "Ride") : session.rideName)
                                  : String(localized: "Strength"))
+                                .font(.capyRowTitle)
+                                .foregroundStyle(CapyTheme.ink)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right")
                                 .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(CapyTheme.faint)
                         }
                         .frame(minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
@@ -348,40 +351,26 @@ struct TodayScreen: View {
     }
 
     private var noBlockCard: some View {
-        CapyCard {
-            VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                Text("No block running")
-                    .font(.capyCardHeading)
-                Text("Plan a block and schedule it. Its sessions show up here from its first day.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                TintedPillButton(title: "Open Plan", systemImage: "calendar") {
-                    router.selectedTab = .planning
-                }
+        CapyEmptyState.card(
+            "No block running",
+            message: "Plan a block and schedule it. Its sessions show up here from its first day.",
+            action: CapyEmptyState.Action("Open Plan", systemImage: "calendar") {
+                router.selectedTab = .planning
             }
-        }
-    }
-
-    private func quietCard(title: LocalizedStringKey, message: LocalizedStringKey) -> some View {
-        CapyCard {
-            VStack(alignment: .leading, spacing: CapyTheme.space4) {
-                Text(title)
-                    .font(.capyCardHeading)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
+        )
     }
 
     // MARK: - This week
 
+    /// "This week" sits a section's distance (32 pt) below the sessions, its title 10 pt above
+    /// the strip, the block card below it (design language §5).
     private func weekSection(_ overview: TodayOverview.Overview, block: TrainingBlock) -> some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
             HStack(alignment: .firstTextBaseline) {
                 // The same section title as on the Ride and Plan tabs (issue #707).
                 Text("This week")
-                    .font(.capyCardTitle)
+                    .capySectionTitle()
+                    .foregroundStyle(CapyTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: CapyTheme.space8)
                 Button {
@@ -392,9 +381,12 @@ struct TodayScreen: View {
                         Image(systemName: "chevron.right")
                     }
                     .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
-                    .frame(minHeight: CapyTheme.minTarget)
+                    .foregroundStyle(CapyTheme.accentText)
+                    // A 44 pt target around the small link without making the header taller.
+                    .padding(.vertical, CapyTheme.space12)
+                    .padding(.leading, CapyTheme.space16)
                     .contentShape(Rectangle())
+                    .padding(.vertical, -CapyTheme.space12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Show the whole block"))
@@ -402,11 +394,39 @@ struct TodayScreen: View {
             TodayWeekRow(week: overview.week) { session in
                 selectWeekSession(session)
             }
-            Text("Tap a day to preview its session.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, CapyTheme.space4)
+            blockCard(block)
+                .padding(.top, CapyTheme.cardGap - CapyTheme.sectionTitleGap)
         }
+        .padding(.top, CapyTheme.sectionGap - CapyTheme.cardGap)
+    }
+
+    /// Issue #968: the block at a glance below the week, the week strip of Progress › Running
+    /// block (one mark per session) and the Plan tab's progress line across the card. A tap
+    /// opens the block in Plan, like "Block ›".
+    private func blockCard(_ block: TrainingBlock) -> some View {
+        Button {
+            router.openBlockInPlan(block.id)
+        } label: {
+            CapyCard {
+                VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                    let strip = BlockWeekStrip.strip(block: block, today: now)
+                    if !strip.weeks.isEmpty {
+                        RunningBlockWeekStrip(strip: strip)
+                    }
+                    PlanBlockProgressLine(fraction: block.trainedFraction)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // One element with a short label instead of combining the strip's week labels: combining
+        // them kept the main thread busy for minutes whenever the accessibility tree was read
+        // (UI tests, VoiceOver), and VoiceOver would have read every week aloud anyway.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(block.name))
+        .accessibilityValue(Text(block.trainedFraction, format: .percent.precision(.fractionLength(0))))
+        .accessibilityHint(Text("Shows the whole block"))
+        .accessibilityAddTraits(.isButton)
     }
 
     /// A planned day opens its preview; a done or skipped one opens like everywhere else.
@@ -479,12 +499,12 @@ struct TodayScreen: View {
         ) == .allowed
     }
 
-    /// Moves a missed day onto today, keeping its time of day. Only offered when nothing of its
+    /// Moves a missed day onto today (`TodayOverview.moveToToday`). Only offered when nothing of its
     /// kind lies in between (`TodayOverview.canMoveToToday`); checked again here.
     private func moveToToday(_ day: TrainingDay) {
         guard let block = runningBlock,
               TodayOverview.canMoveToToday(day.id, in: candidates(of: block), today: now) else { return }
-        day.date = TodayOverview.movedToToday(day.date, today: now)
+        TodayOverview.moveToToday(day, today: now)
         modelContext.saveChanges()
     }
 }

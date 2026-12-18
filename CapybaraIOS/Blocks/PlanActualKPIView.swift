@@ -20,10 +20,7 @@ struct PlanActualKPIView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.rowGap) {
-            Text("Plan vs. actual")
-                .capyOverline()
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
+            StatsCardTitle("Plan vs. actual")
             LazyVGrid(columns: columns, spacing: CapyTheme.space12) {
                 KPITile(
                     systemImage: "checkmark.circle", value: completionValue, caption: "Plan completion",
@@ -79,41 +76,51 @@ struct PlanActualKPIView: View {
 
     /// One row per main lift: its name and the mean RPE deviation over its rated sets.
     private var mainLiftRows: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+            Rectangle()
+                .fill(CapyTheme.hairline)
+                .frame(height: CapyTheme.hairlineWidth)
             Text("RPE vs. plan per main lift")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.capySubhead)
+                .foregroundStyle(CapyTheme.muted)
             ForEach(summary.mainLifts) { lift in
                 HStack {
                     Text(lift.name)
+                        .foregroundStyle(CapyTheme.ink)
                     Spacer()
                     Text(verbatim: IOSFormat.signedRPEPoints(lift.rpeDeviation))
                         .monospacedDigit()
-                        .foregroundStyle(rpeTint(lift.rpeDeviation))
+                        .foregroundStyle(rpeTextTint(lift.rpeDeviation))
                     Text("RPE")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
-                .font(.subheadline)
+                .font(.capyRowSubtitle)
                 .accessibilityElement(children: .combine)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, CapyTheme.space4)
     }
 
     // MARK: - Tints
 
     /// All sets at full reps reads as success, anything short of it as a gentle warning.
     private var repsTint: Color {
-        guard summary.repsComparedSets > 0 else { return CapyTheme.accent }
-        return summary.fullRepsSets == summary.repsComparedSets ? CapyTheme.success : .orange
+        guard summary.repsComparedSets > 0 else { return CapyTheme.muted }
+        return summary.fullRepsSets == summary.repsComparedSets ? CapyTheme.success : CapyTheme.caution
     }
 
     /// A subtle second cue (issue #274): within a quarter RPE point of the plan is on plan;
     /// harder than planned warns, easier is neutral. The explicit sign in the text already
     /// carries the direction.
     private func rpeTint(_ value: Double?) -> Color {
-        guard let value else { return CapyTheme.accent }
+        guard let value else { return CapyTheme.muted }
         if abs(value) < 0.25 { return CapyTheme.success }
-        return value > 0 ? .orange : CapyTheme.accent
+        return value > 0 ? CapyTheme.caution : CapyTheme.muted
+    }
+
+    /// The same cue for a figure set as text: warnings use the readable caution text color.
+    private func rpeTextTint(_ value: Double) -> Color {
+        if abs(value) < 0.25 { return CapyTheme.success }
+        return value > 0 ? CapyTheme.cautionText : CapyTheme.ink
     }
 }

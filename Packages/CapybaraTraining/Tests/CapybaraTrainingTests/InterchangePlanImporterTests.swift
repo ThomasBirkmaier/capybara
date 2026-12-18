@@ -374,6 +374,39 @@ struct InterchangePlanImporterTests {
         #expect(names.sorted() == ["Old", "Saved"])
     }
 
+    // MARK: - Start times (issue #942)
+
+    @Test("Issue #942: a day's startTime becomes the session's start time; a day without one has none")
+    func sr_79b11e03_ak_yvfv_blockPlanStartTime() throws {
+        let graph = try makeGraph()
+        var plan = try InterchangePlanValidatorTests.fixture()
+        plan.weeks[0].days[0].startTime = "18:30"
+        plan.weeks[0].days[1].startTime = ""
+        let block = try graph.importPlan(try validated(plan, graph: graph))
+        let week1 = block.sortedCycles[0].sortedDays
+        #expect(week1[0].plannedStartMinute == 1_110)
+        #expect(week1[0].date == Self.calendar.startOfDay(for: week1[0].date))
+        #expect(week1[1].plannedStartMinute == nil)
+        #expect(block.sortedCycles.dropFirst().flatMap(\.days).allSatisfy { $0.plannedStartMinute == nil })
+    }
+
+    @Test("Issue #942: a startTime that is no time of day rejects the whole block plan with its path")
+    func sr_79b11e03_ak_drgz_blockPlanInvalidStartTime() throws {
+        let graph = try makeGraph()
+        for text in ["24:00", "7:30", "18:5", "evening", " 18:30"] {
+            var plan = try InterchangePlanValidatorTests.fixture()
+            plan.weeks[0].days[1].startTime = text
+            let validation = InterchangePlanValidator.validate(
+                plan, library: try graph.library(), now: InterchangePlanValidatorTests.now, calendar: Self.calendar
+            )
+            #expect(validation.validatedPlan == nil, "\(text)")
+            #expect(
+                validation.errors.contains { $0.code == .invalidStartTime && $0.path.hasSuffix("startTime") },
+                "\(text)"
+            )
+        }
+    }
+
     // MARK: - Rides (issue #446)
 
     /// The fixture plus a Saturday ride in W1 and a ride next to W2's Monday strength day, listed first.
@@ -586,6 +619,26 @@ extension InterchangePlanImporterTests {
         #expect(summary.replacement?.blockId == block.id)
         let diff = try #require(summary.replacementDiff)
         #expect(!diff.hasChanges, "\(diff)")
+    }
+
+    @Test("Issue #942: a replacement that only adds a start time shows it in the preview and imports it")
+    func sr_79b11e03_ak_yvfv_replacementShowsStartTime() throws {
+        let graph = try makeGraph()
+        let block = try importFixture(graph)
+        var plan = try revisedFixture(graph, replacing: block.id)
+        plan.weeks[0].days[0].startTime = "18:30"
+        let library = try graph.library()
+        let summary = InterchangePlanSummary(try validated(plan, graph: graph), library: library, calendar: Self.calendar)
+        #expect(summary.weeks[0].days[0].startMinute == 1_110)
+        let diff = try #require(summary.replacementDiff)
+        #expect(diff.hasChanges)
+        let changed = diff.weeks.flatMap(\.days).filter(\.startChanged)
+        #expect(changed.count == 1)
+        #expect(changed.first?.newStartMinute == 1_110)
+        #expect(changed.first?.change == .changed)
+
+        let replaced = try graph.importPlan(try validated(plan, graph: graph))
+        #expect(replaced.sortedCycles[0].sortedDays[0].plannedStartMinute == 1_110)
     }
 
     @Test("Issue #720: a plan replaces an unstarted block in place, keeping its id, state and calendar entries")

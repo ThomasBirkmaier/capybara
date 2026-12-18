@@ -1,50 +1,59 @@
 import ActivityKit
 import AppIntents
+import CapybaraDesignTokens
 import SwiftUI
 import WidgetKit
 
-/// The rest timer on the Lock Screen and in the Dynamic Island (issue #514): the exercise and
-/// set that come next, the time left, and −15 s / +15 s / Skip. The buttons run
-/// `ShortenRestIntent` / `LengthenRestIntent` / `SkipRestIntent` in the app. Once the rest's end has passed (the
-/// content's stale date) it reads "Rest over" until the next set starts the next rest.
+/// The rest timer on the Lock Screen and in the Dynamic Island (issue #514): the time left as the
+/// hero number, the exercise and set that come next small and quiet, and −15 s / +15 s / Skip. The
+/// buttons run `ShortenRestIntent` / `LengthenRestIntent` / `SkipRestIntent` in the app. Once the
+/// rest's end has passed (the content's stale date) it reads "Rest over" until the next set
+/// starts the next rest.
+///
+/// Issue #962: drawn in the design language — flat, the athlete's scheme (carried in the
+/// attributes; Lavender for an activity started by an older build), the countdown in SF Pro
+/// Expanded.
 struct RestLiveActivity: Widget {
-    /// CapyPurple (dark appearance), the app's accent; the extension has no asset catalog.
-    static let accent = Color(red: 0x8D / 255, green: 0x7E / 255, blue: 0xFF / 255)
-
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RestActivityAttributes.self) { context in
-            LockScreenView(state: context.state, isOver: isOver(context))
-                .padding(16)
-                .activityBackgroundTint(Color.black.opacity(0.6))
-                .activitySystemActionForegroundColor(Self.accent)
+            RestLockScreenView(
+                state: context.state, isOver: isOver(context),
+                theme: AppearanceTheme.from(raw: context.attributes.themeRawValue)
+            )
         } dynamicIsland: { context in
             let over = isOver(context)
+            // The Dynamic Island is always dark.
+            let palette = AppearanceTheme.from(raw: context.attributes.themeRawValue).palette(.dark)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Rest", systemImage: "timer")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Self.accent)
+                    Text(over ? "Rest over" : "Rest")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.accentText.color)
+                        .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    RemainingText(state: context.state, isOver: over)
-                        .font(.title3.weight(.bold).monospacedDigit())
+                    RestRemainingText(state: context.state, isOver: over)
+                        .font(.system(size: 30, weight: .semibold).width(.expanded).monospacedDigit())
+                        .foregroundStyle(palette.ink.color)
+                        .frame(maxWidth: 140, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        NextSetText(state: context.state)
-                        if !over { RestButtons() }
+                        RestNextText(state: context.state, palette: palette)
+                        if !over { RestButtons(palette: palette) }
                     }
                 }
             } compactLeading: {
                 Image(systemName: "timer")
-                    .foregroundStyle(Self.accent)
+                    .foregroundStyle(palette.accentText.color)
             } compactTrailing: {
-                RemainingText(state: context.state, isOver: over)
+                RestRemainingText(state: context.state, isOver: over)
                     .monospacedDigit()
+                    .foregroundStyle(palette.accentText.color)
                     .frame(maxWidth: 52)
             } minimal: {
                 Image(systemName: over ? "checkmark" : "timer")
-                    .foregroundStyle(Self.accent)
+                    .foregroundStyle(palette.accentText.color)
             }
         }
     }
@@ -54,30 +63,45 @@ struct RestLiveActivity: Widget {
     }
 }
 
-private struct LockScreenView: View {
+/// The Lock Screen: "Rest" and what comes next on top, the countdown as the hero number, the
+/// buttons below. Flat on the scheme's card color.
+private struct RestLockScreenView: View {
     let state: RestActivityAttributes.ContentState
     let isOver: Bool
+    let theme: AppearanceTheme
+
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Label(isOver ? "Rest over" : "Rest", systemImage: "timer")
+        let palette = theme.palette(for: colorScheme)
+        // The Lock Screen gives a Live Activity at most 160 pt of height: label and next set
+        // share the first row.
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(isOver ? "Rest over" : "Rest")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(RestLiveActivity.accent)
+                    .foregroundStyle(palette.accentText.color)
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
-                RemainingText(state: state, isOver: isOver)
-                    .font(.title.weight(.bold).monospacedDigit())
+                RestNextText(state: state, palette: palette)
             }
-            NextSetText(state: state)
+            RestRemainingText(state: state, isOver: isOver)
+                .font(.system(size: 40, weight: .semibold).width(.expanded).monospacedDigit())
+                .foregroundStyle(palette.ink.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if !isOver {
-                RestButtons()
+                RestButtons(palette: palette)
+                    .padding(.top, 2)
             }
         }
+        .padding(14)
+        .activityBackgroundTint(palette.surface.color)
+        .activitySystemActionForegroundColor(palette.accentText.color)
     }
 }
 
 /// The countdown, or "Go" once the rest is over.
-private struct RemainingText: View {
+private struct RestRemainingText: View {
     let state: RestActivityAttributes.ContentState
     let isOver: Bool
 
@@ -85,29 +109,27 @@ private struct RemainingText: View {
         if isOver {
             Text("Go")
         } else {
-            Text(timerInterval: state.startedAt...max(state.startedAt, state.endsAt), countsDown: true)
-                .multilineTextAlignment(.trailing)
+            Text(timerInterval: min(state.startedAt, state.endsAt)...state.endsAt, countsDown: true)
         }
     }
 }
 
-private struct NextSetText: View {
+/// "Bench Press · Set 3 of 5 · 80 kg × 5", small and muted.
+private struct RestNextText: View {
     let state: RestActivityAttributes.ContentState
+    let palette: ThemePalette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(state.exerciseName)
-                .font(.headline)
-                .lineLimit(1)
-            Text(state.nextSet)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+        Text(verbatim: [state.exerciseName, state.nextSet].filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(.subheadline)
+            .foregroundStyle(palette.muted.color)
+            .lineLimit(1)
     }
 }
 
 private struct RestButtons: View {
+    let palette: ThemePalette
+
     var body: some View {
         HStack(spacing: 8) {
             Button(intent: ShortenRestIntent()) {
@@ -135,7 +157,7 @@ private struct RestButtons: View {
             .accessibilityLabel(Text("Skip rest"))
         }
         .buttonStyle(.bordered)
-        .tint(RestLiveActivity.accent)
+        .tint(palette.accentText.color)
         .font(.subheadline.weight(.semibold))
     }
 }

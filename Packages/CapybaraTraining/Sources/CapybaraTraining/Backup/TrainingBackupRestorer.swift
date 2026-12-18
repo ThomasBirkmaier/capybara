@@ -262,6 +262,7 @@ public enum TrainingBackupRestorer {
             model.rideTemplateId = record.rideTemplateId
             model.ridePlanPercent = record.ridePlanPercent
             model.rideOriginRaw = record.rideOriginRaw
+            model.plannedStartMinute = record.plannedStartMinute
             context.insert(model)
             model.cycle = record.cycleId.flatMap { cycles[$0] }
             days[record.id] = model

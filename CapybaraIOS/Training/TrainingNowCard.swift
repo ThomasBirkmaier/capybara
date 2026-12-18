@@ -2,9 +2,10 @@ import SwiftUI
 import SwiftData
 import CapybaraTraining
 
-/// How strongly an exercise carries the accent in the live training view (issue #565): main
-/// lifts fully (filled dot, purple set and rest bars), their variations quieter (a ring, paler
-/// bars), everything else neutral. No colors per muscle group.
+/// How strongly an exercise carries the strength color in the live training view (issues #565,
+/// #957): main lifts fully (filled dot, the fuller set bars), their variations quieter (a ring,
+/// paler bars), everything else grey. Sets are strength data, so their color is `strength`, never
+/// the accent (design language §1.3). No colors per muscle group.
 enum ExerciseAccent {
     case mainLift, variation, neutral
 
@@ -19,36 +20,19 @@ enum ExerciseAccent {
     /// A logged set's bar.
     var doneFill: Color {
         switch self {
-        case .mainLift: CapyTheme.accent.opacity(0.65)
-        case .variation: CapyTheme.accent.opacity(0.38)
-        case .neutral: Color.primary.opacity(0.32)
-        }
-    }
-
-    /// The running rest's bar.
-    var restFill: AnyShapeStyle {
-        switch self {
-        case .mainLift: AnyShapeStyle(CapyTheme.gradient)
-        case .variation: AnyShapeStyle(CapyTheme.accent.opacity(0.55))
-        case .neutral: AnyShapeStyle(Color.primary.opacity(0.45))
-        }
-    }
-
-    /// The exercise name above the big numbers.
-    var nameColor: Color {
-        switch self {
-        case .mainLift: CapyTheme.accent
-        case .variation: CapyTheme.accent.opacity(0.75)
-        case .neutral: Color.secondary
+        case .mainLift: CapyStrip.doneFill
+        case .variation: CapyTheme.strength.opacity(0.35)
+        case .neutral: CapyTheme.muted.opacity(0.45)
         }
     }
 }
 
-/// The accent mark in front of an exercise name: a filled dot for a main lift, a ring for a
+/// The strength mark in front of an exercise name: a filled dot for a main lift, a ring for a
 /// variation, an empty slot (keeps names aligned) for everything else.
 struct ExerciseAccentDot: View {
     let accent: ExerciseAccent
-    /// A soft glow, only on the current exercise.
+    /// Formerly a soft glow on the current exercise; no glow anywhere since #803 and #956, so the
+    /// flag is kept for its call sites only.
     var glows = false
 
     var body: some View {
@@ -56,11 +40,10 @@ struct ExerciseAccentDot: View {
             switch accent {
             case .mainLift:
                 Circle()
-                    .fill(CapyTheme.accent)
-                    .shadow(color: glows ? CapyTheme.accent.opacity(0.7) : .clear, radius: 4)
+                    .fill(CapyTheme.strength)
             case .variation:
                 Circle()
-                    .strokeBorder(CapyTheme.accent.opacity(0.75), lineWidth: 1.5)
+                    .strokeBorder(CapyTheme.strength.opacity(0.75), lineWidth: 1.5)
             case .neutral:
                 Color.clear
             }
@@ -95,7 +78,7 @@ struct TrainingNowCard: View {
     /// The athlete's global weight step (kg) for the day-form hint; nil hides it.
     var weightStepKg: Double?
 
-    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = RideTypography.heroSize
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = CapyType.heroCompactSize
     /// Issue #606: the set bar the athlete tapped; its values show in a line below the strip
     /// until the same bar is tapped again.
     @State private var selectedSetID: UUID?
@@ -180,17 +163,17 @@ struct TrainingNowCard: View {
             HStack(spacing: CapyTheme.space8) {
                 ExerciseAccentDot(accent: accent, glows: true)
                 Text(name)
-                    .capyOverline()
-                    .foregroundStyle(accent.nameColor)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                 Spacer(minLength: CapyTheme.space8)
                 Text(progressText)
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                 Image(systemName: "ellipsis")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.tertiary)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(CapyTheme.muted)
             }
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
@@ -215,8 +198,8 @@ struct TrainingNowCard: View {
                     heroValues(values)
                     if let quiet = quietLine(activeSet) {
                         Text(quiet)
-                            .font(.capyBody)
-                            .foregroundStyle(.secondary)
+                            .font(.capyRowSubtitle)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,8 +209,8 @@ struct TrainingNowCard: View {
             .accessibilityHint(Text("Change weight, reps and RPE"))
         } else {
             Text(statusTitle)
-                .font(.system(.title, design: .rounded, weight: .bold))
-                .foregroundStyle(.secondary)
+                .font(.system(.title, weight: .semibold))
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -237,9 +220,8 @@ struct TrainingNowCard: View {
         return String(localized: "All sets logged")
     }
 
-    private var heroFont: Font {
-        .system(size: heroSize, weight: .bold, design: .rounded).monospacedDigit()
-    }
+    /// The set in focus is a hero number (§3): SF Pro Expanded, unit small and muted.
+    private var heroValueSize: CapyValueSize { .hero(size: CapyType.heroCompactSize) }
 
     /// "122.5 kg × 5", "+10 kg × 8", "12 reps" or "0:45".
     private func heroValues(_ values: TrainingSessionModel.PendingSet) -> some View {
@@ -247,28 +229,24 @@ struct TrainingNowCard: View {
         let showsWeight = target != .time && load.recordsWeight && weight > 0
         return HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
             if target == .time {
-                Text(IOSFormat.hold(values.durationSeconds ?? 0))
-                    .font(heroFont)
+                ValueUnitText(IOSFormat.hold(values.durationSeconds ?? 0), size: heroValueSize)
             } else {
                 if showsWeight {
-                    Text(load.isAddedWeight
-                        ? IOSFormat.addedWeight(weight, unit: unit)
-                        : IOSFormat.weight(weight, unit: unit))
-                        .font(heroFont)
-                    Text(unit.unitLabel)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+                    ValueUnitText(
+                        load.isAddedWeight
+                            ? IOSFormat.addedWeight(weight, unit: unit)
+                            : IOSFormat.weight(weight, unit: unit),
+                        unit: unit.unitLabel, size: heroValueSize
+                    )
                     Text(verbatim: "×")
-                        .font(.system(size: heroSize * 0.55, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: heroSize * 0.55))
+                        .foregroundStyle(CapyTheme.faint)
                 }
-                Text(values.reps, format: .number)
-                    .font(heroFont)
-                if !showsWeight {
-                    Text("reps")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
+                ValueUnitText(
+                    values.reps.formatted(),
+                    unit: showsWeight ? nil : String(localized: "reps"),
+                    size: heroValueSize
+                )
             }
         }
         .lineLimit(1)
@@ -320,9 +298,10 @@ struct TrainingNowCard: View {
     // MARK: - Set bars
 
     /// The sets as a profile strip like the ride's: height follows the logged weight, else the
-    /// planned one; logged sets in the exercise's accent, the next set white and breathing,
-    /// later sets raised grey. A tap on a bar folds out that set's values and actions below the
-    /// strip (issue #606); a second tap on it folds them away.
+    /// planned one; logged sets in the strength color by the exercise's rank, the next set in
+    /// `ink`, later sets low and raised grey (issue #957: flatter, squarer bars). A
+    /// tap on a bar folds out that set's values and actions below the strip (issue #606); a
+    /// second tap on it folds them away.
     private var setBars: some View {
         let sets = exercise.sortedLoggedSets
         let weights = sets.map { set -> Double in
@@ -334,32 +313,42 @@ struct TrainingNowCard: View {
                 setBar(set, number: index + 1, level: peak > 0 ? weights[index] / peak : 1)
             }
         }
-        .frame(height: 28, alignment: .bottom)
+        .frame(height: Self.barHeight, alignment: .bottom)
     }
+
+    /// The strip's height: the next set stands this tall, a later one `laterBarHeight`.
+    private static let barHeight: CGFloat = 14
+    private static let laterBarHeight: CGFloat = 6
+    /// Extra hit room above and below each bar, so a bar is a 44 pt target without a taller row.
+    private static let barHitSlop: CGFloat = 15
 
     @ViewBuilder
     private func setBar(_ set: LoggedSet, number: Int, level: Double) -> some View {
         let isDone = TrainingSessionModel.isCompleted(set)
         let isCurrent = set.id == activeSet?.id
-        let fill = isDone ? accent.doneFill : (isCurrent ? Color.primary : CapyTheme.surfaceRaised)
-        let height: CGFloat = isCurrent ? 28 : (isDone ? CGFloat(max(8, 28 * level)) : 18)
+        let height: CGFloat = isCurrent
+            ? Self.barHeight
+            : (isDone ? CGFloat(max(Self.laterBarHeight, Self.barHeight * level)) : Self.laterBarHeight)
         let isSelected = set.id == selectedSetID
-        let bar = RoundedRectangle(cornerRadius: 4, style: .continuous)
-            .fill(fill)
+        let bar = setBarFill(isDone: isDone, isCurrent: isCurrent)
             .frame(height: height)
-            .capyBreathe(isCurrent && !isSelected)
+            // Issue #961: a saved set's bar settles to its height and the next one rises with the
+            // one spring (no movement under Reduce Motion).
+            .animation(
+                reduceMotion ? nil : CapyTheme.Motion.move, value: Self.barPhase(isDone: isDone, isCurrent: isCurrent)
+            )
             .overlay {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.85), lineWidth: 1.5)
+                        .strokeBorder(CapyTheme.ink.opacity(0.85), lineWidth: 1.5)
                         .padding(-3)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            // Review L40: 8 pt more to hit above and below, without moving the row.
-            .padding(.vertical, 8)
+            // Review L40: more to hit above and below, without moving the row.
+            .padding(.vertical, Self.barHitSlop)
             .contentShape(Rectangle())
-            .padding(.vertical, -8)
+            .padding(.vertical, -Self.barHitSlop)
         Button {
             withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
                 selectedSetID = isSelected ? nil : set.id
@@ -371,6 +360,26 @@ struct TrainingNowCard: View {
         .accessibilityLabel(setLabel(set, number: number, isDone: isDone))
         .accessibilityHint(Text(isSelected ? "Hides this set's values" : "Shows this set's values"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Issue #961: a saved set fills its bar. The strength fill grows up from the bar's foot
+    /// with the one spring while the "next" ink fades; Reduce Motion fades the fill in instead.
+    private func setBarFill(isDone: Bool, isCurrent: Bool) -> some View {
+        let phase = Self.barPhase(isDone: isDone, isCurrent: isCurrent)
+        return ZStack(alignment: .bottom) {
+            CapyStrip.barShape
+                .fill(isDone ? Color.clear : (isCurrent ? CapyTheme.ink : CapyTheme.surfaceRaised))
+            CapyStrip.barShape
+                .fill(accent.doneFill)
+                .scaleEffect(x: 1, y: isDone || reduceMotion ? 1 : 0.001, anchor: .bottom)
+                .opacity(isDone ? 1 : 0)
+        }
+        .animation(CapyTheme.Motion.move(reduceMotion: reduceMotion), value: phase)
+    }
+
+    /// Open, next or logged, the state a bar's motion answers to.
+    private static func barPhase(isDone: Bool, isCurrent: Bool) -> Int {
+        isDone ? 2 : (isCurrent ? 1 : 0)
     }
 
     /// The tapped set, while it still exists (a deleted set folds the line away by itself).
@@ -387,10 +396,10 @@ struct TrainingNowCard: View {
         return HStack(spacing: CapyTheme.space8) {
             Text("Set \(number)")
                 .fontWeight(.semibold)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             Text(verbatim: detailValues(set, isDone: isDone))
                 .fontWeight(isDone ? .semibold : .regular)
-                .foregroundStyle(isDone ? Color.primary : Color.secondary)
+                .foregroundStyle(isDone ? CapyTheme.ink : CapyTheme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: CapyTheme.space4)
@@ -400,7 +409,7 @@ struct TrainingNowCard: View {
                 } label: {
                     Text(isDone ? "Edit" : "Log")
                         .fontWeight(.semibold)
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                         .frame(minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
                 }
@@ -409,8 +418,8 @@ struct TrainingNowCard: View {
                     setMenu(set, isDone: isDone)
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(CapyTheme.muted)
                         .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                         .contentShape(Rectangle())
                 }
@@ -418,10 +427,11 @@ struct TrainingNowCard: View {
                 .accessibilityLabel(Text("Set options"))
             }
         }
-        .font(.capyBody.monospacedDigit())
+        .font(.capyRowTitle.monospacedDigit())
         .padding(.leading, CapyTheme.space12)
+        // A tile on the card: radius 10 (§4).
         .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
+            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
                 .fill(CapyTheme.surfaceRaised)
         )
         .accessibilityElement(children: .contain)
@@ -497,15 +507,16 @@ struct TrainingNowCard: View {
 
     private func backLine(_ backTo: TrainingBackTo) -> some View {
         Button(action: backTo.select) {
+            let name = Text(backTo.name).foregroundStyle(CapyTheme.ink).fontWeight(.semibold)
             HStack(spacing: CapyTheme.space8) {
-                Text("Back to \(Text(backTo.name).foregroundStyle(.primary).fontWeight(.semibold)) · \(backTo.detail)")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                Text("Back to \(name) · \(backTo.detail)")
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                 Spacer(minLength: CapyTheme.space8)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(CapyTheme.faint)
             }
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())

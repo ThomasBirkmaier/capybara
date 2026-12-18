@@ -65,10 +65,13 @@ struct RideTabScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
-                CapyTabHeader(title: "Ride")
-                deviceRow
-                freeRideButton
+            // Issue #957: sections 32 pt apart, the header block tighter.
+            VStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
+                VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
+                    CapyTabHeader(title: "Ride")
+                    deviceRow
+                    freeRideButton
+                }
                 librarySection
                 recentSection
             }
@@ -80,7 +83,6 @@ struct RideTabScreen: View {
         .background(CapyTheme.background)
         // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
         .scrollDismissesKeyboard(.immediately)
-        .background(alignment: .top) { CapyTheme.backgroundWash.ignoresSafeArea() }
         // Issue #484: a ride left running (also across a relaunch) has a way back from here too.
         .safeAreaInset(edge: .bottom) {
             if let ridePeek {
@@ -181,7 +183,7 @@ struct RideTabScreen: View {
                     historyKey: RideHistory.key(of: template, custom: profile?.customRideTemplates ?? [])
                 )
             } else {
-                ContentUnavailableView("Ride not found", systemImage: "bicycle")
+                CapyEmptyState.page("Ride not found", message: "It is no longer in the library.")
             }
         case .history(let key):
             RideHistoryScreen(key: key)
@@ -205,7 +207,7 @@ struct RideTabScreen: View {
                         if roles.isEmpty, sensors.paired.shifting == nil {
                             Text("No devices paired")
                                 .font(.capyCaption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         ForEach(roles, id: \.self) { role in
                             DeviceBatteryChip(kind: .role(role))
@@ -220,15 +222,15 @@ struct RideTabScreen: View {
                         Text("Devices")
                         Image(systemName: "chevron.right")
                     }
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.accentText)
                 }
             }
             // Review L1, #896: Bluetooth off or not allowed, or a device that needs pairing again.
             if let problem = sensors.deviceProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(3)
             }
         }
@@ -241,26 +243,33 @@ struct RideTabScreen: View {
         Button {
             requestStart(nil)
         } label: {
+            // Issue #956: a card with the bike in the ride color and a small play circle, not
+            // an accent fill.
             HStack(spacing: CapyTheme.space12) {
                 Image(systemName: "bicycle")
                     .font(.system(size: 22, weight: .semibold))
-                    .frame(width: 48, height: 48)
-                    .background(Circle().fill(.white.opacity(0.18)))
+                    .foregroundStyle(CapyTheme.ride)
+                    .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ride free")
                         .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Text("No plan, no fixed end · set ERG watts or resistance as you go")
                         .font(.capyCaption)
-                        .opacity(0.85)
+                        .foregroundStyle(CapyTheme.muted)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "play.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(CapyTheme.accentText)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(CapyTheme.tint))
             }
-            .foregroundStyle(.white)
             .padding(CapyTheme.cardPadding)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(CapyTheme.gradient))
+            .capyRimSurface()
+            .contentShape(RoundedRectangle(cornerRadius: CapyTheme.radiusCard, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(profile == nil)
@@ -269,7 +278,7 @@ struct RideTabScreen: View {
     // MARK: - Library
 
     private var librarySection: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
             sectionHeader(String(localized: "Library"), link: String(localized: "All")) {
                 router.ridePath.append(.library)
             }
@@ -285,17 +294,20 @@ struct RideTabScreen: View {
     // MARK: - Recent rides
 
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
             sectionHeader(String(localized: "Recent rides"), link: String(localized: "All")) {
                 router.ridePath.append(.allRides)
             }
             if recentRides.isEmpty {
-                Text("Your rides appear here.")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(recentRides) { ride in
-                RideEntryRow(entry: ride)
+                CapyEmptyState.row("Your rides appear here.", systemImage: "bicycle", framed: true)
+            } else {
+                // Issue #957: the recent rides share one card.
+                CapyRowGroup {
+                    ForEach(Array(recentRides.enumerated()), id: \.element.id) { index, ride in
+                        if index > 0 { CapyRowDivider() }
+                        RideEntryRow(entry: ride)
+                    }
+                }
             }
         }
     }

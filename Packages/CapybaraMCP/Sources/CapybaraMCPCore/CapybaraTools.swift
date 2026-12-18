@@ -144,8 +144,9 @@ public struct CapybaraTools {
             description: """
                 One week of a block with what a week plan, a revision or a weekly sheet needs: blockId, weekId, \
                 sheetCode and \
-                per day dayId, checksum, date, status, sheetDay (n-th strength day), timing, the exercises in \
-                short and the ride. Default: the running block and the week holding today.
+                per day dayId, checksum, date, startTime (HH:mm, when planned), status, sheetDay (n-th strength \
+                day), timing, the exercises in short and the ride. Default: the running block and the week \
+                holding today.
                 """,
             inputSchema: schema([
                 "block": property("string", "Block name (or part of it), id, or the block part of a sheet code."),

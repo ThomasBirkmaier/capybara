@@ -276,7 +276,8 @@ public enum InterchangeExportBuilder {
             tonnageKg: day.loggedTonnage,
             performedSetCount: slots.reduce(0) { $0 + $1.performedSets.count },
             exercises: slots.map { slotRecord($0) },
-            cycling: InterchangeRidePlan.plan(of: day)
+            cycling: InterchangeRidePlan.plan(of: day),
+            startTime: day.scheduledStartMinute.map(PlannedStartTime.text)
         )
     }
 

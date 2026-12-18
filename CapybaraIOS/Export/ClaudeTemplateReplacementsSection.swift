@@ -28,10 +28,10 @@ struct ClaudeTemplateReplacementsSection: View {
             Text(verbatim: changeText(replacement))
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.accentText)
             Text(daysText(replacement.plannedDays))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }

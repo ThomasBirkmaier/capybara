@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		45CAB100000000000000A003 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45CAB100000000000000A002 /* BuildInfo.swift */; };
 		45CAB100000000000000E00C /* CapybaraTraining in Frameworks */ = {isa = PBXBuildFile; productRef = 45CAB100000000000000E00A /* CapybaraTraining */; };
+		45CAB100000000000000E01C /* CapybaraDesignTokens in Frameworks */ = {isa = PBXBuildFile; productRef = 45CAB100000000000000E01A /* CapybaraDesignTokens */; };
+		45CAB100000000000000E02C /* CapybaraDesignTokens in Frameworks */ = {isa = PBXBuildFile; productRef = 45CAB100000000000000E02A /* CapybaraDesignTokens */; };
 		45CAB100000000000000B00B /* CapybaraLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 45CAB100000000000000B002 /* CapybaraLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -73,6 +75,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				45CAB100000000000000E00C /* CapybaraTraining in Frameworks */,
+				45CAB100000000000000E01C /* CapybaraDesignTokens in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -80,6 +83,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				45CAB100000000000000E02C /* CapybaraDesignTokens in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -135,6 +139,7 @@
 			name = "Capybara-iOS";
 			packageProductDependencies = (
 				45CAB100000000000000E00A /* CapybaraTraining */,
+				45CAB100000000000000E01A /* CapybaraDesignTokens */,
 			);
 			productName = "Capybara-iOS";
 			productReference = 45CAB100000000000000D002 /* Capybara-iOS.app */;
@@ -158,6 +163,7 @@
 			);
 			name = CapybaraLiveActivity;
 			packageProductDependencies = (
+				45CAB100000000000000E02A /* CapybaraDesignTokens */,
 			);
 			productName = CapybaraLiveActivity;
 			productReference = 45CAB100000000000000B002 /* CapybaraLiveActivity.appex */;
@@ -409,6 +415,7 @@
 		45CAB100000000000000D007 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Graphite AppIcon-Fjord AppIcon-Moss AppIcon-Ember";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -426,7 +433,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -443,6 +450,7 @@
 		45CAB100000000000000D008 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Graphite AppIcon-Fjord AppIcon-Moss AppIcon-Ember";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -460,7 +468,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -477,6 +485,7 @@
 		45CAB100000000000000B007 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "CapybaraLiveActivity-Support/CapybaraLiveActivity.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 85MBLM5G92;
@@ -489,7 +498,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios.LiveActivity";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -508,6 +517,7 @@
 		45CAB100000000000000B008 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "CapybaraLiveActivity-Support/CapybaraLiveActivity.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 85MBLM5G92;
@@ -520,7 +530,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.thomasbirkmaier.capybara-ios.LiveActivity";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -579,6 +589,14 @@
 		45CAB100000000000000E00A /* CapybaraTraining */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CapybaraTraining;
+		};
+		45CAB100000000000000E01A /* CapybaraDesignTokens */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CapybaraDesignTokens;
+		};
+		45CAB100000000000000E02A /* CapybaraDesignTokens */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CapybaraDesignTokens;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -24,7 +24,7 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
     /// (`Tests/CapybaraTrainingTests/Fixtures/stored-data-snapshot.txt`), which a test holds it to.
     /// A backup from a newer app may carry fields this one would drop without a word, so it is
     /// refused (`CodingError.newerApp`) rather than restored with gaps.
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
     /// The file extension of a backup file.
     public static let fileExtension = "capybackup"
 
@@ -169,6 +169,8 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
         var rideTemplateId: String?
         var ridePlanPercent: Int?
         var rideOriginRaw: String?
+        /// Issue #942 (schema version 2): absent in older backups.
+        var plannedStartMinute: Int?
         var cycleId: UUID?
     }
 

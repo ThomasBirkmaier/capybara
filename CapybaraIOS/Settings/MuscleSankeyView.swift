@@ -3,7 +3,7 @@ import CapybaraTraining
 
 // MARK: - Single-source sankey
 
-/// A single-source sankey: the exercise (one source card, left) fanning into weighted ribbons
+/// A single-source sankey: the exercise (one source card, left) fanning into flat, weighted ribbons
 /// toward its muscle groups (labels, right). Ribbon thickness at the source is proportional to
 /// each group's share; it funnels to a thin band at the target label so the flows stay legible
 /// even at 90/5/5.
@@ -28,17 +28,11 @@ struct MuscleSankey: View {
             )
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
-                    for (ribbon, load) in zip(layout.ribbons, loads) {
-                        context.fill(
-                            ribbonPath(ribbon),
-                            with: .linearGradient(
-                                Gradient(colors: [
-                                    load.group.tint.opacity(0.85), load.group.tint.opacity(0.35)
-                                ]),
-                                startPoint: CGPoint(x: ribbon.startX, y: 0),
-                                endPoint: CGPoint(x: ribbon.endX, y: 0)
-                            )
-                        )
+                    for (index, (ribbon, load)) in zip(layout.ribbons, loads).enumerated() {
+                        // Flat, no gradient (design language §1). Every group is in the strength
+                        // color, so neighbouring ribbons alternate 50 / 30 % to stay apart.
+                        let opacity = index.isMultiple(of: 2) ? 0.5 : 0.3
+                        context.fill(ribbonPath(ribbon), with: .color(load.group.tint.opacity(opacity)))
                     }
                 }
                 .accessibilityHidden(true)
@@ -82,13 +76,13 @@ struct MuscleSankey: View {
         VStack(spacing: 6) {
             Image(systemName: "figure.strengthtraining.traditional")
                 .font(.title2)
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.muted)
             Text(exerciseName.isEmpty ? String(localized: "Exercise") : exerciseName)
                 .font(.caption.weight(.medium))
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.primary)
+                .foregroundStyle(CapyTheme.ink)
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,7 +91,7 @@ struct MuscleSankey: View {
             // edge, so a rounded right side would open an unsightly gap to the sankey strands.
             sourceShape
                 .fill(CapyTheme.surfaceRaised)
-                .overlay(sourceShape.strokeBorder(CapyTheme.accent.opacity(0.25), lineWidth: 1))
+                .overlay(sourceShape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
         )
     }
 
@@ -119,12 +113,13 @@ struct MuscleSankey: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(load.group.displayName)
                     .font(.footnote.weight(.medium))
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(verbatim: "\(load.percent) %")
                     .font(.caption2)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
         }

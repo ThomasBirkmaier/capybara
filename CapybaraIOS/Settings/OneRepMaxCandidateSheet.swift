@@ -32,10 +32,9 @@ struct OneRepMaxCandidateSheet: View {
         NavigationStack {
             Group {
                 if candidates.isEmpty {
-                    ContentUnavailableView(
+                    CapyEmptyState.page(
                         "Nothing to track",
-                        systemImage: "scalemass",
-                        description: Text("Every loaded exercise already has a main lift or derives its max from one.")
+                        message: "Every loaded exercise already has a main lift or derives its max from one."
                     )
                 } else {
                     List {
@@ -45,6 +44,7 @@ struct OneRepMaxCandidateSheet: View {
                             candidateSection(candidates)
                         }
                     }
+                    .textCase(nil)
                     .capyListBackground()
                     .searchable(text: $searchText, prompt: Text("Search exercises"))
                     // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
@@ -100,20 +100,20 @@ struct OneRepMaxCandidateSheet: View {
 
     private func row(_ exercise: Exercise) -> some View {
         HStack(spacing: CapyTheme.space12) {
-            CapyIconBadge(systemImage: exercise.kind.symbolName, tint: exercise.kind.tint)
+            CapyIconBadge(systemImage: exercise.kind.symbolName)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(exercise.name)
-                    .font(.capyCardHeading)
-                    .foregroundStyle(.primary)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text(exercise.kind.displayName)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(CapyTheme.faint)
         }
         .contentShape(Rectangle())
     }

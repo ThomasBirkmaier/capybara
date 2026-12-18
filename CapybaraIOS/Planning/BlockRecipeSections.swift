@@ -314,8 +314,8 @@ private struct DeloadWeekPicker: View {
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(Capsule().fill(isOn ? CapyTheme.accent : CapyTheme.surfaceRaised))
-                            .foregroundStyle(isOn ? .white : .secondary)
+                            .capyChipBackground(isSelected: isOn)
+                            .foregroundStyle(isOn ? CapyTheme.accentText : CapyTheme.ink)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Week \(week)"))

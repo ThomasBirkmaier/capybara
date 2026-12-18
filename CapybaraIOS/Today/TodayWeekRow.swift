@@ -2,8 +2,9 @@ import SwiftUI
 import CapybaraTraining
 
 /// "This week" on the Today tab (issue #512): Monday to Sunday as one row, each day showing its
-/// sessions as small kind glyphs (dumbbell / bicycle) in their state — done filled, today white,
-/// missed ringed in the caution yellow, upcoming outlined. Each session is a button; what a tap does is the
+/// sessions as fine circles in their data color (issue #956, `CapyWeekMark`): done lightly
+/// filled, planned as a ring, missed ringed in the caution yellow, skipped with an ✕; today's
+/// weekday letter sits in a small dark circle. Each session is a button; what a tap does is the
 /// caller's (`onSelect` gets that session).
 struct TodayWeekRow: View {
     let week: [TodayOverview.WeekDay]
@@ -23,25 +24,24 @@ struct TodayWeekRow: View {
         }
     }
 
-    /// The weekday label over one glyph per session; each session is its own button, so a day
+    /// The weekday label over one mark per session; each session is its own button, so a day
     /// with a strength and a ride session reaches both.
     private func dayCell(_ day: TodayOverview.WeekDay) -> some View {
         VStack(spacing: CapyTheme.space4) {
             Text(verbatim: weekdaySymbol(day.weekday))
-                .font(.caption.weight(.bold))
-                .foregroundStyle(day.isToday ? Color.primary : Color.secondary)
+                .font(.caption.weight(.semibold))
+                .capyWeekDayLabel(isToday: day.isToday)
                 .accessibilityHidden(true)
             VStack(spacing: 3) {
                 if day.sessions.isEmpty {
-                    Circle()
-                        .fill(CapyTheme.surfaceRaised)
-                        .frame(width: 32, height: 32)
+                    CapyWeekStrip.emptyDay
+                        .frame(minHeight: 36)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(accessibilityLabel(day, session: nil))
                 } else {
                     ForEach(day.sessions, id: \.id) { session in
                         Button { onSelect(session) } label: {
-                            glyph(session)
+                            mark(session)
                                 .frame(minWidth: CapyTheme.minTarget, minHeight: 36)
                                 .contentShape(Rectangle())
                         }
@@ -53,53 +53,23 @@ struct TodayWeekRow: View {
         }
     }
 
-    private func glyph(_ session: TodayOverview.Session) -> some View {
+    private func mark(_ session: TodayOverview.Session) -> some View {
         let kind = session.isCycling ? "bicycle" : "dumbbell.fill"
         let symbol = differentiateWithoutColor && session.state == .completed ? "checkmark" : kind
-        let style = GlyphStyle(session.state)
-        return Circle()
-            .fill(style.fill)
-            .overlay {
-                Circle().strokeBorder(style.ring, lineWidth: 1.5)
-            }
-            .overlay {
-                Image(systemName: style.isSkipped ? "xmark" : symbol)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(style.foreground)
-            }
-            .frame(width: 32, height: 32)
+        return CapyWeekMark(
+            systemImage: symbol,
+            color: session.isCycling ? CapyTheme.ride : CapyTheme.strength,
+            state: markState(session.state)
+        )
     }
 
-    private struct GlyphStyle {
-        var fill: AnyShapeStyle
-        var ring: Color
-        var foreground: Color
-        var isSkipped = false
-
-        init(_ state: TodayOverview.SessionState) {
-            switch state {
-            case .completed:
-                fill = AnyShapeStyle(CapyTheme.accent)
-                ring = .clear
-                foreground = .white
-            case .today:
-                fill = AnyShapeStyle(Color.primary)
-                ring = .clear
-                foreground = CapyTheme.background
-            case .missed:
-                fill = AnyShapeStyle(CapyTheme.caution.opacity(0.14))
-                ring = CapyTheme.caution.opacity(0.7)
-                foreground = CapyTheme.caution
-            case .upcoming:
-                fill = AnyShapeStyle(CapyTheme.surfaceRaised)
-                ring = .clear
-                foreground = .secondary
-            case .skipped:
-                fill = AnyShapeStyle(CapyTheme.surfaceRaised)
-                ring = .clear
-                foreground = .secondary
-                isSkipped = true
-            }
+    private func markState(_ state: TodayOverview.SessionState) -> CapyWeekMark.Status {
+        switch state {
+        case .completed: .done
+        case .today: .today
+        case .missed: .missed
+        case .upcoming: .planned
+        case .skipped: .skipped
         }
     }
 

@@ -15,7 +15,7 @@ struct PowerProfileEstimateSection: View {
             Section {
                 Text("Reading your imported rides. The estimate shows once that is done.")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             } header: {
                 Text("From your rides")
             }
@@ -49,11 +49,10 @@ struct PowerProfileEstimateSection: View {
                 Text(title)
                 Text(caption)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: CapyTheme.space8)
-            Text(verbatim: "\(value) W")
-                .font(.capyNum)
+            ValueUnitText("\(value)", unit: "W", size: .rowValue)
         }
         .accessibilityElement(children: .combine)
     }

@@ -121,6 +121,78 @@ struct InterchangeWeekPlanTests {
         return plan
     }
 
+    // MARK: - Start times (issue #942)
+
+    private func applyPlan(_ checked: InterchangeValidatedWeekPlan, graph: Graph) throws {
+        _ = try InterchangeWeekPlanImporter.apply(
+            checked, profileID: graph.profile.id, container: graph.container, now: Self.date(0), calendar: Self.calendar
+        )
+    }
+
+    @Test("Issue #942: a week plan sets a start time, also on a day that keeps its date; the date stays")
+    func sr_79b11e03_ak_yzxx_weekPlanSetsStartTime() throws {
+        let graph = try makeGraph()
+        var stays = entry(graph.monday, to: 0)
+        stays.startTime = "07:15"
+        var moves = entry(graph.wednesday, to: 3)
+        moves.startTime = "18:30"
+        let checked = try validated(try graph.validate(graph.plan([stays, moves])))
+        #expect(checked.changes.map(\.newStartMinute) == [435, 1_110])
+        #expect(checked.changes[0].changesStart)
+        #expect(!checked.changes[0].movesDate)
+
+        try applyPlan(checked, graph: graph)
+        let monday = try graph.reloaded(graph.monday)
+        #expect(monday.plannedStartMinute == 435)
+        #expect(monday.date == Self.date(0, hour: 18))
+        let wednesday = try graph.reloaded(graph.wednesday)
+        #expect(wednesday.plannedStartMinute == 1_110)
+        #expect(wednesday.date == Self.date(3, hour: 18))
+        #expect(try graph.reloaded(graph.ride).plannedStartMinute == nil)
+    }
+
+    @Test("Issue #942: a week plan without a startTime keeps the day's start time, also when it moves")
+    func sr_79b11e03_ak_c5g1_weekPlanKeepsStartTime() throws {
+        let graph = try makeGraph()
+        graph.monday.plannedStartMinute = 600
+        graph.context.saveChanges()
+        let checked = try validated(try graph.validate(graph.plan([entry(graph.monday, to: 1)])))
+        #expect(!checked.changes[0].changesStart)
+
+        try applyPlan(checked, graph: graph)
+        let monday = try graph.reloaded(graph.monday)
+        #expect(monday.date == Self.date(1, hour: 18))
+        #expect(monday.plannedStartMinute == 600)
+    }
+
+    @Test("Issue #942: an empty startTime in a week plan removes the day's start time")
+    func sr_79b11e03_ak_s3zp_weekPlanClearsStartTime() throws {
+        let graph = try makeGraph()
+        graph.monday.plannedStartMinute = 600
+        graph.context.saveChanges()
+        var cleared = entry(graph.monday, to: 0)
+        cleared.startTime = ""
+        let checked = try validated(try graph.validate(graph.plan([cleared])))
+        #expect(checked.changes[0].changesStart)
+        #expect(checked.changes[0].newStartMinute == nil)
+
+        try applyPlan(checked, graph: graph)
+        #expect(try graph.reloaded(graph.monday).plannedStartMinute == nil)
+    }
+
+    @Test("Issue #942: a startTime that is no time of day rejects the whole week plan")
+    func sr_79b11e03_ak_drgz_weekPlanInvalidStartTime() throws {
+        let graph = try makeGraph()
+        for text in ["24:00", "7:30", "18:5", "evening"] {
+            var bad = entry(graph.monday, to: 0)
+            bad.startTime = text
+            let validation = try graph.validate(graph.plan([bad, entry(graph.wednesday, to: 3)]))
+            #expect(errorCodes(validation) == [.invalidStartTime], "\(text)")
+            guard case .invalid(let errors, _) = validation else { continue }
+            #expect(errors.first?.path.hasSuffix("startTime") == true)
+        }
+    }
+
     // MARK: - Fingerprint
 
     @Test("The fingerprint is stable, changes with the day, and the context file carries it")

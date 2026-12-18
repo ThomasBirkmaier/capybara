@@ -15,8 +15,8 @@ struct MuscleLoad: Identifiable {
 /// row is a full-width slider: drag the bar to set its share in 5 % steps, swipe the row left to
 /// remove the group. A hard stop keeps the running total at 100 % — a share can only grow into
 /// the headroom another share frees up. The header total turns green once the shares reach
-/// 100 %. Uses `MuscleGroup.tint` throughout so the same muscle keeps the same color everywhere
-/// in the app.
+/// 100 %. Draws every share in `MuscleGroup.tint`, the strength color: a share is strength data,
+/// and each row and ribbon carries its group's name.
 struct MuscleDistributionCard: View {
     let exerciseName: String
     @Binding var loads: [MuscleLoad]
@@ -44,21 +44,21 @@ struct MuscleDistributionCard: View {
         HStack(alignment: .center) {
             HStack(spacing: 6) {
                 Text("Muscle distribution")
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Image(systemName: "info.circle")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer()
             if !loads.isEmpty {
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(verbatim: "\(sum) %")
-                        .font(.headline.weight(.bold))
-                        .monospacedDigit()
+                        .font(.capyNum)
                         .foregroundStyle(isComplete ? CapyTheme.success : CapyTheme.cautionText)
                     Text("Total")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .capyNumericText(value: Double(sum))
                 .capyAnimation(.snappy, value: sum)
@@ -72,7 +72,9 @@ struct MuscleDistributionCard: View {
         VStack(spacing: 0) {
             ForEach($loads) { $row in
                 if row.id != loads.first?.id {
-                    Divider().overlay(Color.primary.opacity(0.06))
+                    Rectangle()
+                        .fill(CapyTheme.separator)
+                        .frame(height: CapyTheme.hairlineWidth)
                 }
                 MuscleLoadRow(
                     row: $row,
@@ -91,10 +93,10 @@ struct MuscleDistributionCard: View {
                     HStack(spacing: 10) {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                         Text("Add muscle group")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                         Spacer()
                     }
                     .padding(.vertical, 6)
@@ -167,7 +169,7 @@ private struct MuscleLoadRow: View {
         ZStack(alignment: .trailing) {
             Image(systemName: "trash.fill")
                 .font(.title3)
-                .foregroundStyle(.red)
+                .foregroundStyle(CapyTheme.destructive)
                 .padding(.horizontal, 10)
                 .opacity(offsetX < -12 ? 1 : 0)
             content
@@ -177,7 +179,7 @@ private struct MuscleLoadRow: View {
         .coordinateSpace(.named(row.id))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
         .simultaneousGesture(drag)
-        .sensoryFeedback(.selection, trigger: stepFeedback)
+        .capyHaptic(.formStep, trigger: stepFeedback)
     }
 
     private var content: some View {
@@ -188,7 +190,7 @@ private struct MuscleLoadRow: View {
                 Text(verbatim: "\(row.percent) %")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(tint)
+                    .foregroundStyle(CapyTheme.ink)
                     .capyNumericText(value: Double(row.percent))
                     .capyAnimation(.snappy, value: row.percent)
             }
@@ -235,12 +237,14 @@ private struct MuscleLoadRow: View {
             }
         } label: {
             HStack(spacing: 5) {
+                // Issue #957: the label in ink, its color only in the slider; a group's color
+                // isn't a text color.
                 Text(row.group.displayName)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(CapyTheme.ink)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tint.opacity(0.6))
+                    .foregroundStyle(CapyTheme.faint)
             }
         }
     }
@@ -291,11 +295,13 @@ private struct MuscleLoadRow: View {
 
 // MARK: - Slider bar
 
-/// A full-width gradient slider: a track, a fill to `fraction` of the width in the group's tint,
+/// A full-width slider: a track, a flat fill to `fraction` of the width in the group's tint,
 /// and a draggable thumb pinned at the fill's end. Display only — the row owns the drag gesture.
 private struct MuscleShareSlider: View {
     let tint: Color
     let fraction: Double
+
+    private static let trackRadius: CGFloat = 4
 
     var body: some View {
         GeometryReader { proxy in
@@ -304,22 +310,18 @@ private struct MuscleShareSlider: View {
             let fillWidth = max(10, width * clamped)
             let thumbX = min(max(fillWidth - 11, 0), width - 22)
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.primary.opacity(0.08))
+                // Issue #957: a flat track at the tag radius instead of a capsule.
+                RoundedRectangle(cornerRadius: Self.trackRadius, style: .continuous)
+                    .fill(CapyTheme.surfaceRaised)
                     .frame(height: 10)
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [tint, tint.opacity(0.55)],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
+                RoundedRectangle(cornerRadius: Self.trackRadius, style: .continuous)
+                    .fill(tint)
                     .frame(width: fillWidth, height: 10)
+                // Issue #956: flat, no shadow; the tinted ring sets the thumb off the track.
                 Circle()
-                    .fill(Color.white)
+                    .fill(CapyTheme.surface)
                     .overlay(Circle().strokeBorder(tint, lineWidth: 3))
                     .frame(width: 22, height: 22)
-                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
                     .offset(x: thumbX)
             }
             .frame(maxHeight: .infinity, alignment: .center)

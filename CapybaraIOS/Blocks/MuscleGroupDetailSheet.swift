@@ -9,9 +9,9 @@ import CapybaraTraining
 /// Header: the muscle's name and its group total. Body: every exercise contributing to the group
 /// — hard sets per week under `.hardSets` (issue #506), tonnage otherwise — via
 /// `MuscleGroupBreakdown` (cross-group attribution through `Result.links`), largest first, each
-/// with its attributed amount, its percentage within the group and a read-only capsule bar
-/// (fill = exercise ÷ group total). The bars are decorative — each row's combined accessibility
-/// label carries the numbers.
+/// with its attributed amount, its percentage within the group and a read-only bar in strength's
+/// color (fill = exercise ÷ group total), the rows in one list card (#957). The bars are
+/// decorative — each row's combined accessibility label carries the numbers.
 ///
 /// Issue #416: when `onSelectExercise` is set, every row becomes a drill-in into that exercise's
 /// own plan-vs-actual trend (the Statistics screen's Exercise segment) — tapped, it hands the
@@ -32,7 +32,8 @@ struct MuscleGroupDetailSheet: View {
     private var group: TonnageDistribution.GroupSlice? {
         result.groups.indices.contains(groupIndex) ? result.groups[groupIndex] : nil
     }
-    private var tint: Color { group?.group?.tint ?? .gray }
+    /// Hard sets and tonnage are strength data (#957).
+    private var tint: Color { CapyTheme.strength }
     private var name: String { group?.group?.displayName ?? String(localized: "No group") }
     private var contributions: [MuscleGroupBreakdown.Contribution] {
         MuscleGroupBreakdown.contributions(in: result, groupIndex: groupIndex)
@@ -46,12 +47,18 @@ struct MuscleGroupDetailSheet: View {
                     if contributions.isEmpty {
                         emptyState
                     } else {
-                        VStack(spacing: CapyTheme.space8) {
-                            ForEach(contributions, id: \.exerciseId) { exerciseRow($0) }
+                        CapyRowGroup {
+                            ForEach(Array(contributions.enumerated()), id: \.element.exerciseId) { index, item in
+                                if index > 0 {
+                                    CapyRowDivider()
+                                }
+                                exerciseRow(item)
+                            }
                         }
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.vertical, CapyTheme.space16)
             }
             .background(CapyTheme.background)
             .navigationBarTitleDisplayMode(.inline)
@@ -71,16 +78,13 @@ struct MuscleGroupDetailSheet: View {
         HStack(spacing: CapyTheme.space12) {
             Image(systemName: group?.group?.symbolName ?? "questionmark")
                 .font(.title2)
-                .foregroundStyle(tint)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(width: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.primary)
-                Text(verbatim: measure.formatted(group?.tonnage ?? 0, unit: unit))
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(.capyScreenTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                ValueUnitText(formatted: measure.formatted(group?.tonnage ?? 0, unit: unit), size: .rowValue)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -88,11 +92,9 @@ struct MuscleGroupDetailSheet: View {
     }
 
     private var emptyState: some View {
-        Text("No contributing exercises")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 24)
+        CapyEmptyState.row(
+            "No contributing exercises.", systemImage: "figure.strengthtraining.traditional", framed: true
+        )
     }
 
     // MARK: - Exercise row
@@ -105,31 +107,28 @@ struct MuscleGroupDetailSheet: View {
         let content = VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(spacing: CapyTheme.space8) {
                 Text(contribution.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(2)
                 Spacer(minLength: CapyTheme.space8)
-                Text(verbatim: load)
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                ValueUnitText(formatted: load, size: .rowValue)
                     .fixedSize()
                 if onSelectExercise != nil {
                     Image(systemName: "chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.capyCaption.weight(.semibold))
+                        .foregroundStyle(CapyTheme.faint)
                 }
             }
             HStack(spacing: CapyTheme.space12) {
                 bar(fraction: contribution.share)
                 Text(verbatim: percent)
-                    .font(.caption.weight(.semibold))
+                    .font(.capyCaption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .frame(width: 46, alignment: .trailing)
             }
         }
-        .capyRaisedChipBackground()
+        .capyGroupRow()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(contribution.name), \(load), \(percent) of \(name)"))
 
@@ -139,12 +138,9 @@ struct MuscleGroupDetailSheet: View {
                     onSelectExercise(contribution.exerciseId)
                     dismiss()
                 } label: {
-                    // frame/contentShape go on the label, AFTER capyRaisedChipBackground's own
-                    // padding — a RoundedRectangle matching the chip's own corner radius, so the
-                    // hit area is exactly the visible chip rather than overshooting it.
+                    // The whole row is the target (`capyGroupRow` sets its content shape).
                     content
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isButton)
@@ -155,24 +151,19 @@ struct MuscleGroupDetailSheet: View {
         }
     }
 
-    /// Read-only share bar: a quiet capsule track with a tint fill to `fraction` of the width —
-    /// the `MuscleShareSlider` capsule adapted without its draggable thumb. Decorative; the row's
+    /// Read-only share bar: a quiet raised track with a tint fill to `fraction` of the width —
+    /// the `MuscleShareSlider` track adapted without its draggable thumb. Decorative; the row's
     /// accessibility label already carries the load and percentage.
     private func bar(fraction: Double) -> some View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let clamped = min(1, max(0, fraction))
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.primary.opacity(0.08))
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(CapyTheme.surfaceRaised)
                     .frame(height: 8)
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [tint, tint.opacity(0.55)],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(tint)
                     .frame(width: max(6, width * clamped), height: 8)
             }
             .frame(maxHeight: .infinity, alignment: .center)

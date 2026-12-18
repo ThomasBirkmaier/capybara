@@ -66,6 +66,18 @@ extension AnyTransition {
     static func capyHint(reduceMotion: Bool) -> AnyTransition {
         reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
     }
+
+    /// Issue #961: a card that answers an action from the bottom of the screen (the rest card)
+    /// slides in from the bottom edge and out again; Reduce Motion keeps only the fade.
+    static func capyFromBottom(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    }
+
+    /// Issue #961: text that advances to the next item (a ride's segment name) pushes in from
+    /// below while the old one leaves upward; Reduce Motion keeps only the fade.
+    static func capyAdvance(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .push(from: .bottom)
+    }
 }
 
 private struct CapyBreathe: ViewModifier {

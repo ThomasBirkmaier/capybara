@@ -13,9 +13,13 @@ import CapybaraTraining
 ///
 /// Emits its views directly (header, then one card per chart) so the host stack sets the spacing,
 /// like `LiftProgressionView`. Per-chart builders live in `ExerciseHistoryView+Charts.swift`.
+/// A host may pass a `headline` (Progress › a lift, #957): it then leads the header card, with
+/// the three figures below a hairline, as in the design language's lift screen.
 struct ExerciseHistoryView: View {
     let exercise: Exercise
     var prefs = WeightUnitPreference()
+    /// The lift's headline figure on top of the header card; nil shows the figures alone.
+    var headline: ExerciseHistoryHeadline?
 
     @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
     @Query private var allPhysiology: [StrengthSnapshot]
@@ -39,12 +43,13 @@ struct ExerciseHistoryView: View {
             increment: prefs.effectiveStepKg, oneRMIncrement: prefs.oneRMIncrementKg, curves: curves
         )
         if points.isEmpty {
-            ContentUnavailableView(
+            if let headline {
+                CapyCard { ExerciseHistoryHeadlineView(headline: headline) }
+            }
+            CapyEmptyState.card(
                 "No history yet",
-                systemImage: "chart.line.uptrend.xyaxis",
-                description: Text("Complete a session with this exercise to start its all-time history.")
+                message: "Complete a session with this exercise to start its all-time history."
             )
-            .padding(.top, 40)
         } else {
             let charts = ExerciseHistory.charts(for: exercise, points: points)
             let summary = ExerciseHistory.summary(
@@ -56,9 +61,7 @@ struct ExerciseHistoryView: View {
             // The running estimate (issue #664) exists for main lifts only.
             let running = exercise.kind == .mainLift
                 ? OneRepMaxEstimate.states(for: exercise, curves: curves) : []
-            if charts.contains(.loggedMax) {
-                header(summary)
-            }
+            header(summary, showsFigures: charts.contains(.loggedMax))
             // Issue #734: which curve the estimates read, for every lift planned against a 1RM.
             if charts.contains(.estimatedOneRM), OneRepMax.treatAsMainLift(exercise) {
                 LoadCurveLine(learned: curves.learned(for: exercise))
@@ -84,16 +87,36 @@ struct ExerciseHistoryView: View {
 
     // MARK: - Header
 
-    /// The three summary tiles of a loaded reps exercise; a tile is omitted when its value
-    /// doesn't exist (no rated set yet, not a main lift), and the whole header when none does.
-    @ViewBuilder private func header(_ summary: ExerciseHistory.Summary) -> some View {
-        if summary.bestLift != nil || summary.bestEstimate != nil || summary.trackedOneRM != nil {
-            // Side by side, each a third of the width (issue #707): stacked, three tiles with one
-            // value each filled half the screen. One under the other only at the accessibility sizes.
-            CapyAdaptiveStack(alignment: .top, spacing: CapyTheme.space8, stackedSpacing: CapyTheme.space8) {
-                tiles(summary)
+    /// The header card: the host's headline, then the three summary figures of a loaded reps
+    /// exercise below a hairline (#957); a figure is omitted when its value doesn't exist (no
+    /// rated set yet, not a main lift), and the card when neither headline nor figure does.
+    @ViewBuilder private func header(_ summary: ExerciseHistory.Summary, showsFigures: Bool) -> some View {
+        let hasFigures = showsFigures
+            && (summary.bestLift != nil || summary.bestEstimate != nil || summary.trackedOneRM != nil)
+        if headline != nil || hasFigures {
+            CapyCard {
+                VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                    if let headline {
+                        ExerciseHistoryHeadlineView(headline: headline)
+                    }
+                    if headline != nil && hasFigures {
+                        Rectangle()
+                            .fill(CapyTheme.separator)
+                            .frame(height: CapyTheme.hairlineWidth)
+                            .accessibilityHidden(true)
+                    }
+                    if hasFigures {
+                        // Side by side, each a third of the width (issue #707); one under the
+                        // other only at the accessibility sizes.
+                        CapyAdaptiveStack(
+                            alignment: .top, spacing: CapyTheme.space12, stackedSpacing: CapyTheme.space8
+                        ) {
+                            tiles(summary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -134,28 +157,70 @@ struct ExerciseHistoryView: View {
         return "\(weight) × \(reps)"
     }
 
+    /// One figure of the header (#957): its name and date small and `muted`, the value strong
+    /// with its unit small, side by side with the others in the card, no tile of its own.
     private func tile(title: LocalizedStringKey, value: String, caption: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(2)
-            Text(verbatim: value)
-                .font(.capyNum)
+            ValueUnitText(formatted: value, size: .rowValue)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(verbatim: caption)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .padding(.horizontal, CapyTheme.space12)
-        .padding(.vertical, CapyTheme.space8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(CapyTheme.surfaceRaised)
-        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A lift's headline over its history (Progress › a lift, #957): the period and its trend tag,
+/// the e1RM as the screen's number, and what it is measured on.
+struct ExerciseHistoryHeadline {
+    /// "Last 6 weeks"
+    var period: String
+    /// "126.2"
+    var value: String
+    /// "kg"
+    var unit: String
+    /// "e1RM · running estimate · 11 measured days"
+    var caption: String
+    /// "↑ rising +4 %"
+    var tag: String
+    /// The tag's color; nil for the neutral tag.
+    var tagTint: Color?
+}
+
+/// The headline's look: the period `muted` with the tag beside it, the number as the hero, the
+/// caption below.
+struct ExerciseHistoryHeadlineView: View {
+    let headline: ExerciseHistoryHeadline
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            CapyAdaptiveStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                Text(verbatim: headline.period)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CapyTag(label: headline.tag, tint: headline.tagTint)
+            }
+            if !headline.value.isEmpty {
+                // A lift's headline e1RM is a hero number (§3).
+                ValueUnitText(headline.value, unit: headline.unit, size: .hero(size: 40))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            Text(verbatim: headline.caption)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -48,6 +48,11 @@ public final class TrainingDay {
     /// (moved, finished, skipped — `CalendarSessionSync`) and never creates a second one. nil =
     /// not in a calendar (every day from before this field existed).
     public var calendarEventIdentifier: String?
+    /// Issue #942: the start time a plan from Claude gave this session, in minutes after local
+    /// midnight (0...1439); read for display, export and calendar through `scheduledStartMinute`.
+    /// Kept apart from `date`, which stays the start of the day, so a change of time zone never
+    /// invents a time for a day without one. nil = no start time (every day from before #942).
+    public var plannedStartMinute: Int?
 
     /// Issue #446: strength or cycling, read through `sessionType`. Defaults to strength so every
     /// day stored before cycling existed reads unchanged.

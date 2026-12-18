@@ -15,18 +15,19 @@ struct RideOtherVersionsCard: View {
     var body: some View {
         let versions = RideHistory.otherVersions(ofKey: key, days: days)
         if !versions.isEmpty {
-            CapyCard(style: .classic) {
+            CapyCard {
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
                     VStack(alignment: .leading, spacing: CapyTheme.space4) {
                         Text("Other versions")
-                            .capyOverline()
-                            .foregroundStyle(.secondary)
+                            .font(.capyCardTitle)
+                            .foregroundStyle(CapyTheme.ink)
                         Text("Ridden with other segment lengths, so not compared with these rides.")
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(versions) { version in
+                        RideTableSeparator()
                         NavigationLink(value: RideRoute.history(version.key)) {
                             row(version)
                         }
@@ -42,18 +43,19 @@ struct RideOtherVersionsCard: View {
         return HStack(spacing: CapyTheme.space8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: version.name.isEmpty ? String(localized: "Ride") : version.name)
-                    .font(.capyLabel)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text("\(version.totalSeconds / 60) min · \(version.segmentSeconds.count) segments")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 Text("\(version.rideCount) rides · last \(last)")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .font(.capyCaption.weight(.semibold))
+                .foregroundStyle(CapyTheme.faint)
         }
         .frame(minHeight: CapyTheme.minTarget)
         .contentShape(Rectangle())

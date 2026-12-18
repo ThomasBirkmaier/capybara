@@ -1,78 +1,108 @@
 import SwiftUI
 import CapybaraTraining
+import CapybaraDesignTokens
 
-/// The iOS design language — "quiet gallery, loud numbers" (docs/design/design-language.md §2):
-/// calm near-monochrome lilac rooms in which the athlete's numbers are the only loud thing.
-/// Soft lilac surfaces, rounded cards, one purple→pink signature gradient per screen, values in
-/// SF Rounded monospaced numerals. All colors are adaptive asset-catalog sets (light + dark
-/// variants live in Assets.xcassets).
+/// The iOS design language (docs/design/design-language.md): calm, flat surfaces, one accent fill
+/// per screen, and color on data only for strength and ride. Every color here is a role that
+/// resolves per color scheme (`AppearanceTheme`, Settings › Appearance) and per light/dark mode
+/// (issue #954); the values live in the `CapybaraDesignTokens` package library.
 enum CapyTheme {
 
-    // MARK: - Semantic colors (§2.3)
+    // MARK: - Color roles (issue #954)
 
-    static let background = Color("CapyBackground")
-    /// Training-sheet surface tier (issue #191): in dark mode one just-perceptible step above
-    /// `background` so the full-height session sheet reads as its own layer over the dimmed
-    /// root; in light mode identical to `background` (the sheet tier only exists in the dark ramp).
-    static let sheetBackground = Color("CapySheet")
+    /// The screen's ground: pure black in dark mode.
+    static let background = ThemeColorResolver.role { $0.background }
     /// Card fill — the base container of every screen section.
-    static let surface = Color("CapyCard")
-    /// Chips, tiles, and other elements sitting *on* a card.
-    static let surfaceRaised = Color("CapyCardSecondary")
-    /// Interactive tint and selected states (the brand purple).
-    static let accent = Color("CapyPurple")
-    /// Value highlights only — chip accents, "Next" badges (the brand pink).
-    static let accentAlt = Color("CapyPink")
-    /// Quiet accent wash for fixed-accent tint sites (active-card fills, the add-set row) —
-    /// named so those call sites don't repeat the `accent.opacity(0.12)` literal. Sites that
-    /// take an arbitrary caller-supplied `tint` (e.g. `TintedPillButton`) keep `tint.opacity(0.12)`
-    /// inline since they aren't always `accent`.
-    static let accentTintQuiet = accent.opacity(0.12)
-    /// Brand-tuned mint for completed/PR-positive states — the only green in the app.
-    static let success = Color("CapySuccess")
-    /// Caution yellow for hint bands and "stalled" chips (issue #525) — the ride's zone-4 hue,
-    /// so a hint reads in the same language as the ride screens.
-    static let caution = Color(red: 242 / 255, green: 201 / 255, blue: 76 / 255)
-    /// Caution as a text color (hint titles): the yellow itself on dark surfaces, a deep amber in
-    /// light mode, where the yellow would sit at ~1.6:1 on the light background. The amber
-    /// (#8A6200) clears WCAG AA (≥ 4.5:1) on the 10 % caution band over `background`.
-    static let cautionText = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 242 / 255, green: 201 / 255, blue: 76 / 255, alpha: 1)
-            : UIColor(red: 138 / 255, green: 98 / 255, blue: 0, alpha: 1)
-    })
-    /// Deload weeks in profile strips (issue #525) — the ride's zone-2 blue, the one blue the
-    /// app keeps: it marks recovery, never interaction.
-    static let deload = Color(red: 92 / 255, green: 184 / 255, blue: 217 / 255)
-    /// The blue end of the app icon's gradient (blue → purple → pink), used only by the launch
-    /// intro's mark (issue #641): #49A8FF in dark mode, #3E8BEA in light mode.
-    static let introBlue = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 73 / 255, green: 168 / 255, blue: 255 / 255, alpha: 1)
-            : UIColor(red: 62 / 255, green: 139 / 255, blue: 234 / 255, alpha: 1)
-    })
+    static let surface = ThemeColorResolver.role { $0.surface }
+    /// Chips, tiles, tracks and other elements sitting *on* a card.
+    static let surfaceRaised = ThemeColorResolver.role { $0.raised }
+    /// Primary text and symbols.
+    static let ink = ThemeColorResolver.role { $0.ink }
+    /// Secondary text, units and captions.
+    static let muted = ThemeColorResolver.role { $0.muted }
+    /// Chevrons, placeholders and empty markers — never text that must be read.
+    static let faint = ThemeColorResolver.role { $0.faint }
+    /// Hairlines and row separators inside a card.
+    static let separator = ThemeColorResolver.role { $0.separator }
+    /// The 0.5 pt edge of cards and round buttons.
+    static let hairline = ThemeColorResolver.role { $0.hairline }
+    /// The accent fill: one per screen (the primary action, a selected state).
+    static let accent = ThemeColorResolver.role { $0.accent }
+    /// Text and symbols on an `accent` fill.
+    static let onAccent = ThemeColorResolver.role { $0.onAccent }
+    /// Links, checkmarks and text in the accent hue on cards and the ground.
+    static let accentText = ThemeColorResolver.role { $0.accentText }
+    /// The quiet accent wash behind the primary button and selected chips.
+    static let tint = ThemeColorResolver.role { $0.tint }
+    /// Data color of strength training (week marks, charts, block card).
+    static let strength = ThemeColorResolver.role { $0.strength }
+    /// Data color of rides; light/medium/hard are this color at 38/68/100 %.
+    static let ride = ThemeColorResolver.role { $0.ride }
+
+    // MARK: - Fixed colors (the same in every scheme)
+
+    /// Zone `number` (1 … 7) of power and heart rate; the same color in every scheme. A number
+    /// outside clamps to the nearest zone.
+    static func zone(_ number: Int) -> Color {
+        zones[min(max(number, 1), zones.count) - 1]
+    }
+    /// Z1 … Z7, built once: charts ask for a zone per bar and per frame, and each dynamic color
+    /// would otherwise be a new `UIColor`.
+    private static let zones: [Color] = (1...FixedPalette.zoneCount).map { number in
+        ThemeColorResolver.fixed { $0.zone(number) }
+    }
+    /// The small heart beside a heart rate.
+    static let heartRate = ThemeColorResolver.fixed { $0.heartRate }
+    /// Done, gained, a record — the only green in the app.
+    static let success = ThemeColorResolver.fixed { $0.success }
+    /// The wash behind a success tag.
+    static let successTint = ThemeColorResolver.fixed { $0.successTint }
+    /// Success as text on `successTint` (a success tag's label): a deeper green in light mode,
+    /// so it reaches 4.5:1 on the wash.
+    static let successText = ThemeColorResolver.fixed { $0.successText }
+    /// Caution as a fill and in hint bands (issue #525): the zone-4 yellow, so a hint reads in
+    /// the same language as the ride screens.
+    static let caution = zone(4)
+    /// Caution as a text color (hint titles): a deep amber in light mode, the yellow in dark mode.
+    static let cautionText = ThemeColorResolver.fixed { $0.caution }
     /// Destructive actions keep the system red.
     static let destructive = Color.red
-    /// Hairlines and row separators: primary label at 8 % (dark) / 10 % (light).
-    static let separator = Color("CapySeparator")
     /// Dimming wash for muted overlays sitting above content (the minimized-session peek bar,
-    /// the 1RM celebration since #212) — not asset-catalog-backed since it's a fixed black wash
-    /// rather than an adaptive surface. 0.72 so light foregrounds on it clear WCAG AA over the
-    /// light `CapyBackground` (#F6F4FA): white at 0.85 ≈ 7.4:1, at 0.6 ≈ 4.6:1.
+    /// the 1RM celebration since #212) — a fixed black wash, not a themed surface. 0.72 so light
+    /// foregrounds on it clear WCAG AA over a light ground: white at 0.85 ≈ 7.4:1.
     static let scrim = Color.black.opacity(0.72)
 
-    /// The signature gradient. Budget: **one element per screen** — the single thing that
-    /// matters there (Start hero, active-set outline, Finish, PR button).
-    static let gradient = LinearGradient(
-        colors: [accent, accentAlt],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
+    // MARK: - Fixed-scheme colors
 
-    /// Ambient depth (§1 move 3): a barely-there radial lilac wash behind a screen's top
-    /// region — dark *and* light — so the room gets air without anything shouting.
-    static let backgroundWash = RadialGradient(
-        colors: [accent.opacity(0.06), .clear],
-        center: .top, startRadius: 0, endRadius: 480
+    /// `role` of `theme`, still following light/dark — for the Appearance previews, which show
+    /// each scheme before it applies.
+    static func color(
+        of theme: AppearanceTheme, _ role: @escaping @Sendable (ThemePalette) -> ThemeColor
+    ) -> Color {
+        ThemeColorResolver.role(of: theme, role)
+    }
+
+    /// The system tint (`.tint`) of `theme`: its accent text, so toolbar buttons, links and
+    /// checkmarks read on every ground. System controls draw white on their tint (a toggle's
+    /// knob, a date picker's chosen day), so a scheme whose accent needs dark text on it
+    /// (Graphite dark, a white accent) tints them in its `strength` color instead. Built once per
+    /// scheme, so the root's `.tint` gets the same color on every body run.
+    static func systemTint(for theme: AppearanceTheme) -> Color {
+        systemTints[theme] ?? accentText
+    }
+
+    /// The applied scheme's `systemTint`, for a control drawn outside the root's `.tint` (a
+    /// popover's graphical date picker).
+    static var controlTint: Color {
+        systemTint(for: ThemeRuntime.theme)
+    }
+
+    private static let systemTints: [AppearanceTheme: Color] = Dictionary(
+        uniqueKeysWithValues: AppearanceTheme.allCases.map { theme in
+            (theme, ThemeColorResolver.role(of: theme) { palette in
+                palette.onAccent == ThemeColor(0xFFFFFF) ? palette.accentText : palette.strength
+            })
+        }
     )
 
     // MARK: - Spacing & layout (§2.2) — the only allowed paddings/gaps
@@ -85,26 +115,60 @@ enum CapyTheme {
     static let space24: CGFloat = 24
     static let space32: CGFloat = 32
 
-    /// Horizontal screen inset.
+    /// Horizontal screen inset: titles, section titles, cards and footnotes all start here.
     static let screenMargin: CGFloat = 20
+    /// Text inside a card starts this far in from the card's edge.
     static let cardPadding: CGFloat = 16
+    /// The same 16 pt, named for where a row's text starts inside a card.
+    static let textInset: CGFloat = cardPadding
     /// Between cards.
     static let cardGap: CGFloat = 16
-    /// Between logical sections.
-    static let sectionGap: CGFloat = 24
+    /// Between logical sections (design language §5).
+    static let sectionGap: CGFloat = 32
+    /// A section title sits this far above its card.
+    static let sectionTitleGap: CGFloat = 10
     /// Inside cards.
     static let rowGap: CGFloat = 12
+    /// A row's minimum height; a list row with a subtitle gets `rowHeightWithSubtitle`.
+    static let rowHeight: CGFloat = 44
+    static let rowHeightWithSubtitle: CGFloat = 52
 
-    /// The classic e1 card (`CapyCardStyle.classic`, still used by the ride screens).
-    static let radiusCard: CGFloat = 20
-    /// The ride-style card (`CapyCardStyle.rim`, issue #525) — the radius the ride's metric
-    /// cards and hero button already use.
-    static let radiusCardRim: CGFloat = 22
-    /// Round tinted icon badge in card headers and settings rows (`CapyIconBadge`).
-    static let iconBadge: CGFloat = 28
-    /// Buttons and input surfaces.
+    // MARK: - Shapes (design language §4, issue #956)
+    // Radii have a rank, and inner radii are concentric with their container.
+
+    /// The system sheet.
+    static let radiusSheet: CGFloat = 38
+    /// Cards and row groups.
+    static let radiusCard: CGFloat = 18
+    /// Buttons and input surfaces on the ground.
     static let radiusControl: CGFloat = 14
-    static let radiusChip: CGFloat = 12
+    /// The filigree primary button (`PrimaryTintButton`) on the ground.
+    static let radiusControlFiligree: CGFloat = 12
+    /// A button inside a card.
+    static let radiusControlInCard: CGFloat = 10
+    /// Tiles, chips and a segmented control inside a card.
+    static let radiusChip: CGFloat = 10
+    /// The segments of a segmented control, and a day's highlight in a week strip.
+    static let radiusSegment: CGFloat = 8
+    /// Tags (`CapyTag`).
+    static let radiusTag: CGFloat = 7
+    /// The edge of cards, round buttons and chips: drawn inside the shape (`strokeBorder`).
+    static let hairlineWidth: CGFloat = 0.5
+    /// The filigree primary button's height.
+    static let primaryButtonHeight: CGFloat = 46
+    /// The box of a grey row symbol (`CapyIconBadge`).
+    static let rowSymbol: CGFloat = 22
+
+    /// A button's or input's shape on the ground (`radiusControl`).
+    static var controlShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: radiusControl, style: .continuous)
+    }
+
+    /// The radius of a shape set `inset` points into a container with radius `outer`, so both
+    /// corners share one center (concentric corners, as in iOS 26).
+    static func concentric(_ outer: CGFloat, inset: CGFloat) -> CGFloat {
+        max(outer - inset, 0)
+    }
 
     /// Hard floor for anything tappable (44×44 pt).
     static let minTarget: CGFloat = 44
@@ -180,22 +244,25 @@ enum CapyTheme {
     }
 }
 
-// MARK: - Elevation (§2.4)
+// MARK: - Depth (design language §4, issue #956)
 
-/// Elevation levels. Cards are flat in both appearances (issue #803); dark mode raises a
-/// surface via a white tint mixed into the fill, and only overlays cast a shadow.
+/// Elevation levels. Depth comes from a 0.5 pt `hairline` inside the shape, never from a shadow
+/// (issue #803, #956): cards and overlays alike are flat `surface` with a hairline. Only the
+/// system's floating chrome (the tab bar, sheets) casts one.
 enum CapyElevation {
     /// e1 — cards.
     case card
-    /// e2 — overlays: menus, celebration, dialogs.
+    /// e2 — overlays: menus, celebration, dialogs. Raised a touch in dark mode so it separates
+    /// from the cards below without a shadow.
     case overlay
 
-    /// The elevated fill for `surface` in the given scheme (identity in light mode).
+    /// The fill for the level in the given scheme (`surface`, or `surfaceRaised` for an overlay
+    /// in dark mode).
     func fill(for colorScheme: ColorScheme) -> Color {
         guard colorScheme == .dark else { return CapyTheme.surface }
         switch self {
-        case .card: return CapyTheme.surface.mix(with: .white, by: 0.04)
-        case .overlay: return CapyTheme.surface.mix(with: .white, by: 0.08)
+        case .card: return CapyTheme.surface
+        case .overlay: return CapyTheme.surfaceRaised
         }
     }
 }
@@ -206,91 +273,43 @@ private struct CapyElevatedBackground: ViewModifier {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    @ViewBuilder
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        switch level {
-        case .card:
-            // Cards are flat (issue #803): no shadow, in either appearance.
-            content.background(shape.fill(level.fill(for: colorScheme)))
-        case .overlay:
-            // Overlays (menus, celebration, dialogs) float above the screen and keep theirs.
-            content.background(
-                shape
-                    .fill(level.fill(for: colorScheme))
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.40 : 0.18), radius: 24, y: 8)
-            )
-        }
+        content.background(
+            shape
+                .fill(level.fill(for: colorScheme))
+                .overlay(shape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
+        )
     }
 }
 
-// MARK: - Type roles (§2.1) — Dynamic Type text styles, never fixed sizes
-
-extension Font {
-    /// Tab-root titles (Start greeting, Planning, History, Settings).
-    static let capyDisplay = system(.largeTitle, weight: .bold)
-    /// Pushed/sheet screen titles (inline nav).
-    static let capyScreenTitle = system(.title3, weight: .semibold)
-    /// Exercise/card headers.
-    static let capyCardTitle = system(.headline, weight: .semibold)
-    /// Prose, row labels.
-    static let capyBody = system(.body)
-    /// Secondary row text, chips.
-    static let capyLabel = system(.subheadline, weight: .medium)
-    /// Footnotes, tile captions.
-    static let capyCaption = system(.caption, weight: .medium)
-    /// Column headers, section eyebrows — apply via `capyOverline()` (adds case + tracking).
-    static let capyOverline = system(.caption2, weight: .semibold)
-
-    // Numbers are the loud thing — but "loud, not too loud": they stand out through the
-    // rounded design, weight and monospacing, not through maximal size.
-
-    /// 1RM celebration and a *single* hero KPI per screen — nowhere else.
-    static let capyNumXL = system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit()
-    /// Active set value, KPI tiles, 1RM entries.
-    static let capyNumL = system(.title2, design: .rounded, weight: .bold).monospacedDigit()
-    /// Set-row values, list values.
-    static let capyNum = system(.body, design: .rounded, weight: .semibold).monospacedDigit()
-
-    // Ride-style roles (issue #525): SF Rounded, heavy. The roles above stay as they are because
-    // the ride screens use them; screens adopting the new look use these plus
-    // `capyRoundedType()` for everything else.
-
-    /// In-content tab titles ("Heute", "Plan", "Fortschritt"), 34 pt heavy.
-    static let capyTabTitle = system(.largeTitle, design: .rounded, weight: .heavy)
-    /// Section titles inside a screen, 22 pt heavy.
-    static let capySectionTitle = system(.title2, design: .rounded, weight: .heavy)
-    /// Card headers, 17 pt heavy.
-    static let capyCardHeading = system(.headline, design: .rounded, weight: .heavy)
-    /// Status and value tags (`CapyTag`), 12 pt heavy.
-    static let capyTag = system(.caption, design: .rounded, weight: .heavy).monospacedDigit()
+extension EnvironmentValues {
+    /// Whether the view sits inside a card (`CapyCard`, `CapyRowGroup`): buttons then take the
+    /// smaller in-card radius (`radiusControlInCard`) so their corners stay concentric.
+    @Entry var capyInsideCard = false
 }
 
 extension View {
 
-    /// The `overline` type role: uppercase caption2 semibold with a touch of tracking, for
-    /// column headers (Weight/Reps/RPE) and section eyebrows.
-    func capyOverline() -> some View {
-        font(.capyOverline)
-            .textCase(.uppercase)
-            .tracking(0.6)
-    }
-
-    /// Ride-style typography for a whole screen (issue #525): every system font below that
-    /// doesn't name its own design renders in SF Rounded, digits stay tabular.
-    func capyRoundedType() -> some View {
-        fontDesign(.rounded)
-            .monospacedDigit()
-    }
-
-    /// The ride-style card surface (`CapyCardStyle.rim`, issue #525): flat `surface` at
-    /// `radiusCardRim`, with no shadow, rim light or glow in either appearance (issue #803).
-    func capyRimSurface(radius: CGFloat = CapyTheme.radiusCardRim) -> some View {
+    /// The card surface (issue #956): flat `surface` at `radiusCard` with a 0.5 pt `hairline`
+    /// inside its edge; no shadow, rim light or glow (issue #803).
+    func capyRimSurface(radius: CGFloat = CapyTheme.radiusCard) -> some View {
         modifier(CapyRimSurface(radius: radius))
     }
 
-    /// Elevated rounded-rect surface per §2.4 — the level's fill (a white tint in dark mode);
-    /// only `.overlay` casts a shadow, cards are flat (issue #803).
+    /// A card's shape with another fill (issue #956), like a hint band's caution wash: `fill` at
+    /// `radiusCard` with the 0.5 pt `hairline` inside its edge.
+    func capyCardBackground(_ fill: some ShapeStyle) -> some View {
+        background {
+            let shape = RoundedRectangle(cornerRadius: CapyTheme.radiusCard, style: .continuous)
+            shape
+                .fill(fill)
+                .overlay(shape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
+        }
+    }
+
+    /// Elevated rounded-rect surface: the level's fill with a hairline edge; no shadow at any
+    /// level (issues #803, #956).
     func capyElevatedBackground(
         _ level: CapyElevation = .card,
         radius: CGFloat = CapyTheme.radiusCard
@@ -298,7 +317,7 @@ extension View {
         modifier(CapyElevatedBackground(level: level, radius: radius))
     }
 
-    /// Themed `List` surface: swaps the system grouped background for the lilac
+    /// Themed `List` surface: swaps the system grouped background for the scheme's
     /// `CapyTheme.background` so list-based screens match Start and training mode.
     func capyListBackground() -> some View {
         scrollContentBackground(.hidden)
@@ -312,7 +331,7 @@ extension View {
 
     /// The raised-chip background shared by the Statistics screen's muscle-group rows
     /// (`MuscleGroupListView`), per-muscle contribution rows (`MuscleGroupDetailSheet`) and the
-    /// total-tonnage chip (`BlockStatisticsScreen`) — issue #337: a `radiusChip` rounded
+    /// total-tonnage chip (`BlockStatisticsScreen`) — issue #337: a `radiusChip` (10 pt, #956) rounded
     /// rectangle filled with `surfaceRaised`, at 14pt horizontal / `space12` vertical padding.
     /// Unifies three hand-copied recipes whose vertical padding had drifted to 12/12/10pt: 12
     /// was picked as the one true value since it's both the majority of the three AND already a
@@ -326,11 +345,13 @@ private struct CapyRimSurface: ViewModifier {
     let radius: CGFloat
 
     func body(content: Content) -> some View {
-        // Flat in both appearances (issue #803): no shadow in light mode and no rim light in
-        // dark mode. Cards separate from the background by their surface colour alone.
+        // Flat in both appearances (issue #803): no shadow and no rim light. A 0.5 pt hairline
+        // inside the edge sets the card off the ground (issue #956).
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
+            shape
                 .fill(CapyTheme.surface)
+                .overlay(shape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
         )
     }
 }

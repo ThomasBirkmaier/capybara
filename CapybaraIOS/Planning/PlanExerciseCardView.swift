@@ -125,10 +125,10 @@ struct PlanExerciseCardView: View {
 
     private var header: some View {
         HStack(spacing: CapyTheme.space8) {
-            CapyIconBadge(systemImage: kind.symbolName, tint: kind.tint)
+            CapyIconBadge(systemImage: kind.symbolName)
                 .accessibilityHidden(true)
             Text(exercise.displayName ?? String(localized: "Choose exercise"))
-                .font(.capyCardHeading)
+                .font(.capyCardTitle)
                 .editingContextMenu(isEditing) {
                     if let moveUp = actions.moveUp {
                         Button(action: moveUp) {
@@ -175,8 +175,8 @@ struct PlanExerciseCardView: View {
             Text("RPE")
                 .frame(width: SetColumnWidth.rpe)
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
+        .capySubhead()
+        .foregroundStyle(CapyTheme.muted)
         .padding(.horizontal, 12)
     }
 
@@ -195,8 +195,8 @@ struct PlanExerciseCardView: View {
             Text("RPE")
                 .frame(width: SetColumnWidth.rpe)
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
+        .capySubhead()
+        .foregroundStyle(CapyTheme.muted)
         .padding(.horizontal, 12)
     }
 
@@ -226,7 +226,7 @@ struct PlanExerciseCardView: View {
                 systemImage: isExpanded ? "chevron.up" : "chevron.down"
             )
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
             .frame(maxWidth: .infinity)
             // A taller target around the small link without making the card taller.
             .padding(.vertical, CapyTheme.space8)
@@ -250,7 +250,7 @@ struct PlanExerciseCardView: View {
     }
 
     /// A value as the card shows it; in edit mode in the accent weight, as the row opens the wheels.
-    private func valueCell(_ text: String, detail: String? = nil, unit: LocalizedStringKey? = nil) -> some View {
+    private func valueCell(_ text: String, detail: String? = nil, unit: String? = nil) -> some View {
         ReadOnlyValueLabel(
             text: text, unit: unit, detail: detail, isHighlighted: isEditing, hidesUnitForEmptyValue: false
         )
@@ -304,9 +304,8 @@ struct PlanExerciseCardView: View {
             let min = IOSFormat.weight(range.min, unit: unit)
             let max = IOSFormat.weight(range.max, unit: unit)
             Text(verbatim: "\(min)–\(max)")
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .font(.capyRowValue)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if target == .time {
             valueCell(IOSFormat.hold(row.plan.durationSeconds ?? 0))
@@ -321,7 +320,7 @@ struct PlanExerciseCardView: View {
         } else {
             valueCell(
                 weightCellText(row.plan.weight),
-                unit: showsWeightUnit(row.plan.weight) ? LocalizedStringKey(unit.unitLabel) : nil
+                unit: showsWeightUnit(row.plan.weight) ? unit.unitLabel : nil
             )
             .frame(width: stacksRows ? nil : 84)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -346,14 +345,14 @@ struct PlanExerciseCardView: View {
     private var addSetRow: some View {
         Button(action: actions.addSet) {
             Label("Add set", systemImage: "plus")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .font(.capyLabel.weight(.semibold))
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(CapyTheme.accentTintQuiet)
+                    RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
+                        .fill(CapyTheme.tint)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -374,7 +373,7 @@ extension PlanExerciseCardView {
                 VStack(alignment: .leading, spacing: CapyTheme.space4) {
                     Text(targetCaption)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                     target()
                     HStack(alignment: .top, spacing: 8) { cells() }
                 }
@@ -389,8 +388,8 @@ extension PlanExerciseCardView {
         .padding(.vertical, 6)
         .background {
             if isEditing {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(CapyTheme.accentTintQuiet)
+                RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
+                    .fill(CapyTheme.tint)
             }
         }
         .contentShape(Rectangle())
@@ -409,7 +408,7 @@ extension PlanExerciseCardView {
             VStack(spacing: 2) {
                 Text(caption)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 cell()

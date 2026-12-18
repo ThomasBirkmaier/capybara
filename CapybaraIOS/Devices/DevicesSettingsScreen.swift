@@ -94,12 +94,13 @@ struct DevicesSettingsScreen: View {
                     """
                 )
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .capyListRow()
             } header: {
                 Text("Good to know")
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("Devices")
         .navigationBarTitleDisplayMode(.inline)
@@ -174,7 +175,7 @@ struct DevicesSettingsScreen: View {
                     Text("Bike computer")
                     Text(bikeComputer?.name ?? String(localized: "Not paired"))
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 Spacer(minLength: 0)
                 if bikeComputer != nil {
@@ -199,7 +200,7 @@ struct DevicesSettingsScreen: View {
                         if bikeComputer?.id == found.id {
                             Text("Bike computer")
                                 .font(.capyCaption)
-                                .foregroundStyle(CapyTheme.accent)
+                                .foregroundStyle(CapyTheme.accentText)
                         }
                     }
                     .contentShape(Rectangle())
@@ -243,11 +244,11 @@ struct DevicesSettingsScreen: View {
                 Text(role.title)
                 Text(sensors.paired[role]?.name ?? String(localized: "Not paired"))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 if role == .powerMeter, let partner = sensors.paired.pedalPartner {
                     Text("Right pedal: \(partner.name)")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 batteryLine(sensors.battery(of: role))
             }
@@ -264,16 +265,16 @@ struct DevicesSettingsScreen: View {
     /// Issue #928: the Di2, read for its battery only.
     private var shiftingRow: some View {
         HStack(spacing: CapyTheme.space12) {
+            // Issue #956: a grey row symbol without a plaque, like `CapyIconBadge`.
             DeviceSymbol(kind: .shifting)
-                .foregroundStyle(CapyTheme.accent)
-                .frame(width: CapyTheme.iconBadge, height: CapyTheme.iconBadge)
-                .background(Circle().fill(CapyTheme.accent.opacity(0.16)))
+                .foregroundStyle(CapyTheme.muted)
+                .frame(width: CapyTheme.rowSymbol, height: CapyTheme.rowSymbol)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Electronic shifting")
                 Text(sensors.paired.shifting?.name ?? String(localized: "Not paired"))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 batteryLine(sensors.shiftingBattery)
             }
             Spacer(minLength: 0)
@@ -300,7 +301,7 @@ struct DevicesSettingsScreen: View {
             let when = readAt.formatted(.relative(presentation: .named))
             Text("Battery \(levels), read \(when)")
                 .font(.capyCaption)
-                .foregroundStyle(display.band.map(DeviceBatteryChip.textColor) ?? .secondary)
+                .foregroundStyle(display.band.map(DeviceBatteryChip.textColor) ?? CapyTheme.muted)
         }
     }
 
@@ -320,13 +321,13 @@ struct DevicesSettingsScreen: View {
                 Text(verbatim: device.name)
                 Text(offeredKinds(device))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
             if let paired = pairedTitle(of: device.id) {
                 Text(paired)
                     .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
             }
         }
         .contentShape(Rectangle())

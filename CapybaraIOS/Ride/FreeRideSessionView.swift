@@ -44,6 +44,8 @@ struct FreeRideSessionView: View {
     @State private var trackers: [TargetCorridor.Metric: CorridorTracker] = [:]
     /// The targets the trackers were built for; a change rebuilds them.
     @State private var trackedTargets: [TargetCorridor.Range?] = []
+    /// Issue #958: when the one warning off target is due.
+    @State private var rideCues = RideCueSchedule()
 
     private var state: ActiveWorkoutState? {
         guard let state = ActiveWorkoutState.decode(workoutStateRaw), state.dayId == day.id else { return nil }
@@ -83,7 +85,7 @@ struct FreeRideSessionView: View {
                 VStack(spacing: CapyTheme.rowGap) {
                     controlBar(current)
                     if isReady {
-                        GradientPillButton(
+                        PrimaryTintButton(
                             title: "Start ride", systemImage: "play.fill", expands: true, action: onStart
                         )
                     } else {
@@ -112,7 +114,10 @@ struct FreeRideSessionView: View {
             isPresented: $showDiscardConfirmation,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Discard ride"), role: .destructive, action: discard)
+            Button(String(localized: "Discard ride"), role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                discard()
+            }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
             Text("The ride time and its recording are thrown away.")
@@ -178,19 +183,20 @@ struct FreeRideSessionView: View {
     }
 
     private func timeCard(elapsed: TimeInterval) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text(timeTitle)
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .font(.capyLabel)
+                    .foregroundStyle(CapyTheme.muted)
                 Text(IOSFormat.stopwatch(elapsed))
-                    .font(.system(size: heroSize, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.capyHero(size: heroSize))
+                    .foregroundStyle(CapyTheme.ink)
                     .capyNumericText()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(isReady ? LocalizedStringKey("Start when you're ready") : "No fixed end")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -276,7 +282,7 @@ struct FreeRideSessionView: View {
                     if target == nil {
                         Text("Target off")
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                     smallStep("minus", label: String(localized: "Lower target cadence")) {
                         updateSettings { $0.stepCadence(up: false) }
@@ -294,7 +300,7 @@ struct FreeRideSessionView: View {
     private func smallStep(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 13, weight: .semibold))
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(CapyTheme.surfaceRaised))
                 // Review L40: a slightly larger circle, and the full 44 pt to hit with a sweaty finger.
@@ -302,7 +308,7 @@ struct FreeRideSessionView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(CapyTheme.accent)
+        .foregroundStyle(CapyTheme.ink)
         .accessibilityLabel(Text(label))
     }
 
@@ -322,14 +328,15 @@ struct FreeRideSessionView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(mode == .erg ? String(localized: "ERG target") : String(localized: "Resistance"))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
-                Text(verbatim: mode == .erg
-                    ? "\(settings.current.ergWatts) W" : "\(settings.current.resistancePercent) %")
-                    .font(.capyNum.weight(.bold))
-                    .capyNumericText()
+                    .foregroundStyle(CapyTheme.muted)
+                ValueUnitText(
+                    mode == .erg ? "\(settings.current.ergWatts)" : "\(settings.current.resistancePercent)",
+                    unit: mode == .erg ? "W" : "%"
+                )
+                .capyNumericText()
                 Text(controlHint(settings))
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.capyMicro)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -338,9 +345,10 @@ struct FreeRideSessionView: View {
             stepper(up: false, settings: settings)
             stepper(up: true, settings: settings)
         }
-        .padding(.horizontal, CapyTheme.space12)
-        .padding(.vertical, CapyTheme.space8)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CapyTheme.surface.opacity(0.6)))
+        .padding(.horizontal, CapyTheme.cardPadding)
+        .padding(.vertical, CapyTheme.space12)
+        .capyCardBackground(CapyTheme.surface)
+        .environment(\.capyInsideCard, true)
         .opacity(hasTrainer ? 1 : 0.5)
         .disabled(!hasTrainer)
     }
@@ -358,29 +366,7 @@ struct FreeRideSessionView: View {
     }
 
     private func modeToggle(_ mode: RideSegment.Mode) -> some View {
-        HStack(spacing: 0) {
-            modeButton(String(localized: "ERG"), selected: mode == .erg) { setMode(.erg) }
-            modeButton(String(localized: "Free"), selected: mode == .free) { setMode(.free) }
-        }
-        .padding(2)
-        .frame(height: 40)
-        .background(Capsule().fill(CapyTheme.surfaceRaised))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Trainer mode"))
-    }
-
-    private func modeButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(selected ? CapyTheme.accent : .secondary)
-                .padding(.horizontal, CapyTheme.space12)
-                .frame(maxHeight: .infinity)
-                .background(Capsule().fill(selected ? CapyTheme.accent.opacity(0.24) : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        RideModeControl(mode: mode, height: 40) { setMode($0) }
     }
 
     /// ± for the value in use. A tap moves 5 W (or 5 %), a long press 25 W in ERG.
@@ -394,8 +380,8 @@ struct FreeRideSessionView: View {
                 : settings.current.resistancePercent <= FreeRide.resistanceRange.lowerBound
         }
         return Image(systemName: increase ? "plus" : "minus")
-            .font(.system(size: 17, weight: .bold))
-            .foregroundStyle(atLimit ? Color.secondary : CapyTheme.accent)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(atLimit ? CapyTheme.faint : CapyTheme.ink)
             .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
             .background(Circle().fill(CapyTheme.surfaceRaised))
             .contentShape(Circle())
@@ -409,7 +395,7 @@ struct FreeRideSessionView: View {
             .accessibilityAction(named: increase ? Text("Big step up") : Text("Big step down")) {
                 step(up: increase, long: true)
             }
-            .sensoryFeedback(.selection, trigger: settings.current)
+            .capyHaptic(.formStep, trigger: settings.current)
     }
 
     // MARK: - Settings
@@ -446,6 +432,7 @@ struct FreeRideSessionView: View {
 
     private func tick(at date: Date, settings: FreeRide.Settings) {
         feedTrackers(at: date, settings: settings)
+        playCue(at: date)
         sensors.screenTick()
     }
 
@@ -466,31 +453,32 @@ struct FreeRideSessionView: View {
     }
 }
 
+// MARK: - Touch cues (issue #958)
+
+extension FreeRideSessionView {
+    /// A free ride has no segments; its one cue is the warning after the ERG target or the
+    /// cadence target has been missed for a while (`RideCueSchedule`).
+    private func playCue(at date: Date) {
+        let cue = rideCues.cue(
+            at: state?.elapsed(at: date) ?? 0, isRunning: !isReady && !isPaused,
+            corridors: RideCueSchedule.watchedCorridors(trackers)
+        )
+        if let cue { CapyHaptics.play(CapyHaptics.moment(for: cue)) }
+    }
+}
+
 // MARK: - Actions
 
 extension FreeRideSessionView {
     private var actionRow: some View {
         HStack(spacing: CapyTheme.rowGap) {
-            actionButton(
-                isPaused ? String(localized: "Resume") : String(localized: "Pause"),
+            RideActionButton(
+                title: isPaused ? String(localized: "Resume") : String(localized: "Pause"),
                 systemImage: isPaused ? "play.fill" : "pause.fill",
                 action: togglePause
             )
-            actionButton(String(localized: "Finish"), systemImage: "checkmark", action: end)
+            RideActionButton(title: String(localized: "Finish"), systemImage: "checkmark", action: end)
         }
-    }
-
-    private func actionButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(CapyTheme.accent.opacity(0.12), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     /// What the ride does to the stopwatch slot and the ride state lives in the package

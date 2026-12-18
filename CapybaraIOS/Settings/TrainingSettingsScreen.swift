@@ -101,7 +101,6 @@ struct TrainingSettingsScreen: View {
             }
             Section {
                 Toggle("Sound at the end", isOn: $restSound)
-                    .tint(CapyTheme.accent)
                     .capyListRow()
             } header: {
                 Text("Rest timer")
@@ -136,6 +135,7 @@ struct TrainingSettingsScreen: View {
                 }
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .task {
             notificationsRefused = await UNUserNotificationCenter.current().notificationSettings()
@@ -175,10 +175,10 @@ struct TrainingSettingsScreen: View {
                 Text(title)
                 Spacer(minLength: 0)
                 Text(verbatim: value)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(CapyTheme.faint)
             }
             .contentShape(Rectangle())
         }

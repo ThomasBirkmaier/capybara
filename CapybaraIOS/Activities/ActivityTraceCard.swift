@@ -118,12 +118,12 @@ struct ActivityTraceCard: View {
         let drawing = drawings.drawing(
             points: points, axis: axis, curves: visibleCurves, targets: targets, profile: profile
         )
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 CapyAdaptiveStack(stackedSpacing: CapyTheme.space8) {
                     Text("Over the ride")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if hasDistance {
                         Picker("Along", selection: $axis) {
@@ -340,7 +340,7 @@ private struct TraceDrawing: Equatable {
             guard let altitude = point.altitude, let position = point.position(on: axis) else { return nil }
             let share = (altitude - range.low) / (range.high - range.low)
             let height = 0.02 + share * (Self.elevationTop - 0.02)
-            return Plot(id: index, series: "elevation", tint: .secondary, position: position, height: height)
+            return Plot(id: index, series: "elevation", tint: CapyTheme.muted, position: position, height: height)
         }
     }
 
@@ -403,7 +403,7 @@ private struct TraceChart: View, Equatable {
                     yStart: .value("Bottom", 0),
                     yEnd: .value("Elevation", plot.height)
                 )
-                .foregroundStyle(Color.secondary.opacity(0.18))
+                .foregroundStyle(CapyTheme.muted.opacity(0.18))
             }
             ForEach(drawing.lines) { plot in
                 LineMark(
@@ -420,10 +420,14 @@ private struct TraceChart: View, Equatable {
         .chartXScale(domain: drawing.xDomain)
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
+                // Issue #957: solid hairline grid, labels small and muted.
+                AxisGridLine(stroke: StrokeStyle(lineWidth: CapyTheme.hairlineWidth))
+                    .foregroundStyle(CapyTheme.separator)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(verbatim: Self.axisLabel(number, axis))
+                            .font(.capyMicro)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
             }
@@ -488,14 +492,16 @@ private struct TraceSelectionMarker: View {
            let x = proxy.position(forX: position) {
             ZStack(alignment: .topLeading) {
                 Rectangle()
-                    .fill(Color.primary.opacity(0.5))
+                    .fill(CapyTheme.ink)
                     .frame(width: 1, height: plotFrame.height)
                     .offset(x: plotFrame.minX + x - 0.5, y: plotFrame.minY)
                 ForEach(drawing.curves) { curve in
                     if let value = curve.value(point), let height = drawing.height(value, for: curve),
                        let y = proxy.position(forY: height) {
+                        // Design language §6: a 4.5 pt dot with a `surface` ring.
                         Circle()
                             .fill(curve.tint)
+                            .overlay(Circle().strokeBorder(CapyTheme.surface, lineWidth: 1.5))
                             .frame(width: 7, height: 7)
                             .offset(x: plotFrame.minX + x - 3.5, y: plotFrame.minY + y - 3.5)
                     }
@@ -518,10 +524,11 @@ private struct TraceReadout: View {
         if let point = cursor.point {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: place(point))
-                    .font(.capyLabel)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
                 Text(verbatim: values(point))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         } else {
             Group {
@@ -532,7 +539,7 @@ private struct TraceReadout: View {
                 }
             }
             .font(.capyCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
         }
     }
 

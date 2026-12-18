@@ -55,7 +55,7 @@ struct StorageNotices: ViewModifier {
                         )
                     }
                 }
-                .padding(.horizontal, CapyTheme.space16)
+                .padding(.horizontal, CapyTheme.screenMargin)
                 .padding(.vertical, saveHealth.hasUnsavedChanges || backupOverdue ? CapyTheme.space8 : 0)
                 .background(CapyTheme.background)
             }
@@ -71,7 +71,7 @@ struct StorageNotices: ViewModifier {
     }
 }
 
-/// One notice in the hint band's look (design language: `caution` at 10 %, radius 22, title in
+/// One notice in the hint band's look (design language: `caution` at 10 %, the card radius, title in
 /// `cautionText`), with at most one action.
 private struct StorageNoticeBand: View {
     let title: String
@@ -82,30 +82,31 @@ private struct StorageNoticeBand: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             Label(title, systemImage: "exclamationmark.triangle.fill")
-                .font(.capyCardHeading)
+                .font(.capyCardTitle)
                 .foregroundStyle(CapyTheme.cautionText)
             Text(message)
                 .font(.capyLabel)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let actionTitle, let action {
                 Button(action: action) {
                     Text(actionTitle)
-                        .font(.capyLabel.weight(.heavy))
-                        .foregroundStyle(Color.black)
+                        .font(.capyLabel.weight(.semibold))
+                        // A caution wash, not a full fill: no louder than the screen's primary.
+                        .foregroundStyle(CapyTheme.cautionText)
                         .padding(.horizontal, CapyTheme.space16)
                         .frame(minHeight: CapyTheme.minTarget)
-                        .background(Capsule().fill(CapyTheme.caution))
+                        .background(
+                            RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
+                                .fill(CapyTheme.caution.opacity(0.14))
+                        )
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(CapyTheme.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusCardRim, style: .continuous)
-                .fill(CapyTheme.caution.opacity(0.10))
-        )
+        .capyCardBackground(CapyTheme.caution.opacity(0.10))
         .accessibilityElement(children: .contain)
     }
 }

@@ -3,11 +3,14 @@ import SwiftData
 import CapybaraTraining
 
 /// One earlier block in the Plan tab and in "All earlier blocks": name, then
-/// "1 Sep – 26 Oct · 22/24 days trained", on a card like a recent ride (issue #580). A closed
+/// "1 Sep – 26 Oct · 22/24 days trained", one row of the earlier blocks' group (issue #957), or on
+/// a card of its own with `card` (issue #580). A closed
 /// block opens read-only; an open one the running block superseded opens in the editor, where it
 /// can be closed. A long press deletes, confirmed by the owning screen through `onDelete`.
 struct EarlierBlockRow: View {
     let block: TrainingBlock
+    /// False inside a `CapyRowGroup`, which brings the card.
+    var card = true
     let onDelete: () -> Void
 
     @Environment(AppRouter.self) private var router
@@ -16,7 +19,8 @@ struct EarlierBlockRow: View {
         Button(action: open) {
             PlanBlockRowLabel(
                 title: block.name.isEmpty ? String(localized: "Unnamed block") : block.name,
-                caption: caption
+                caption: caption,
+                card: card
             )
         }
         .buttonStyle(.plain)
@@ -48,35 +52,40 @@ struct EarlierBlockRow: View {
 }
 
 /// A block row's card on the Plan tab (issue #580), built like `RideListRow`: an optional icon
-/// badge, the name, one caption line below, and a chevron.
+/// badge, the name, one caption line below, and a chevron. With `card` false it is one row of a
+/// `CapyRowGroup` (issue #947) and brings no rounded card of its own.
 struct PlanBlockRowLabel: View {
     let title: String
     let caption: String?
     var systemImage: String?
+    /// The symbol's color: grey, or the accent text color for what Claude does (issue #957).
+    var iconTint: Color = CapyTheme.muted
+    var card = true
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: CapyTheme.space12) {
             if let systemImage {
-                CapyIconBadge(systemImage: systemImage)
+                CapyIconBadge(systemImage: systemImage, tint: iconTint)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.capyBody.weight(.semibold))
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 if let caption {
                     Text(caption)
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(CapyTheme.faint)
         }
-        .capyRowCard()
+        .capyRowSurface(card: card)
     }
 }
 
@@ -117,23 +126,26 @@ struct AllEarlierBlocksScreen: View {
     var body: some View {
         // Issue #580: built like "All rides".
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: CapyTheme.space8) {
+            LazyVStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
                 if years.isEmpty {
-                    Text("Finished blocks appear here.")
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
+                    CapyEmptyState.page("No finished blocks yet", message: "Finished blocks appear here.")
                 }
                 ForEach(years) { group in
-                    Text(verbatim: String(group.year))
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
-                        .padding(.top, CapyTheme.space12)
-                    ForEach(group.blocks) { block in
-                        EarlierBlockRow(block: block) { blockToDelete = block }
+                    VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+                        CapySectionHeader(title: String(group.year))
+                        CapyRowGroup {
+                            ForEach(Array(group.blocks.enumerated()), id: \.element.id) { index, block in
+                                if index > 0 {
+                                    CapyRowDivider()
+                                }
+                                EarlierBlockRow(block: block, card: false) { blockToDelete = block }
+                            }
+                        }
                     }
                 }
             }
             .padding(.horizontal, CapyTheme.screenMargin)
+            .padding(.top, CapyTheme.space16)
             .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
@@ -148,7 +160,10 @@ struct AllEarlierBlocksScreen: View {
             titleVisibility: .visible,
             presenting: blockToDelete
         ) { block in
-            Button("Delete block", role: .destructive) { delete(block) }
+            Button("Delete block", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete(block)
+            }
         } message: { _ in
             Text("""
                 All weeks, days and logged sets of this block are deleted. \

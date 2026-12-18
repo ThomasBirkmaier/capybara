@@ -37,6 +37,8 @@ nonisolated public struct InterchangePlanSummary: Equatable, Sendable {
         public var exercises: [ExerciseLine]
         /// Set for a ride day, which has no exercises.
         public var ride: RideLine?
+        /// Issue #942: the session's start time in minutes after midnight; nil = none.
+        public var startMinute: Int?
         public var setCount: Int { exercises.reduce(0) { $0 + $1.setCount } }
     }
 
@@ -117,7 +119,8 @@ nonisolated public struct InterchangePlanSummary: Equatable, Sendable {
                                 $0, library: library, planTemplates: plan.rideTemplates ?? [],
                                 weekPercent: week.rideScalePercent ?? 0
                             )
-                        } : nil
+                        } : nil,
+                        startMinute: day.startTime.flatMap(PlannedStartTime.minute(from:))
                     )
                 }
             )

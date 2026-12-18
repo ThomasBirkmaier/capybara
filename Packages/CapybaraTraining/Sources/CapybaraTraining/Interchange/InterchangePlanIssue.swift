@@ -75,6 +75,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case valueTooLarge
         /// Issue #891: a date before 1990 or too far ahead.
         case dateOutOfRange
+        /// Issue #942: a day's `startTime` that is no `HH:mm` time of day.
+        case invalidStartTime
         /// Issue #892: more days, exercises or sets than any plan holds (`InterchangePlanLimits`).
         case tooManyEntries
         // Week plans (issue #518)

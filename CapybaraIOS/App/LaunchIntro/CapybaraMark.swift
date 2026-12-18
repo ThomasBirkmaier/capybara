@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The app icon's capybara line as SwiftUI shapes (issue #641), for the launch intro. Every shape
 /// maps `CapybaraMarkGeometry.viewBox` onto the largest centred square of its rect, so shapes
-/// stacked in one frame line up and a gradient over that frame runs across the whole mark.
+/// stacked in one frame line up.
 private nonisolated struct MarkMapping {
     let scale: CGFloat
     let origin: CGPoint
@@ -129,13 +129,12 @@ nonisolated struct CapybaraBarShape: Shape {
 }
 
 /// The whole mark in one frame: outline drawn to `outline`, bars at `bars[i]` of their height,
-/// eye and nose at `face` opacity, in the icon's blue → purple → pink gradient.
+/// eye and nose at `face` opacity, in one flat `color` (#959: no gradient, no glow).
 struct CapybaraMark: View {
     var outline: CGFloat = 1
     var bars: [CGFloat] = [1, 1, 1]
     var face: Double = 1
-
-    @Environment(\.colorScheme) private var colorScheme
+    var color: Color = CapybaraMark.introStroke
 
     var body: some View {
         GeometryReader { proxy in
@@ -147,28 +146,24 @@ struct CapybaraMark: View {
             ZStack {
                 CapybaraOutlineShape()
                     .trim(from: 0, to: outline)
-                    .stroke(Self.gradient, style: style)
+                    .stroke(color, style: style)
                 ForEach(0..<CapybaraMarkGeometry.bars.count, id: \.self) { index in
                     CapybaraBarShape(index: index, progress: bars.indices.contains(index) ? bars[index] : 1)
-                        .stroke(Self.gradient, style: style)
+                        .stroke(color, style: style)
                 }
                 ZStack {
-                    CapybaraEyeShape().stroke(Self.gradient, style: style)
-                    CapybaraNoseShape().fill(Self.gradient)
+                    CapybaraEyeShape().stroke(color, style: style)
+                    CapybaraNoseShape().fill(color)
                 }
                 .opacity(face)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        // Dark mode: the icon's soft neon glow. Light mode: none.
-        .shadow(color: colorScheme == .dark ? CapyTheme.accent.opacity(0.6) : .clear, radius: 6)
     }
+}
 
-    /// The icon's gradient, bottom left to top right over the mark's frame.
-    private static let gradient = LinearGradient(
-        colors: [CapyTheme.introBlue, CapyTheme.accent, CapyTheme.accentAlt],
-        // The icon's gradient axis (190, 860) → (840, 230) in the grid, relative to the view box.
-        startPoint: UnitPoint(x: 40.0 / 730, y: 685.0 / 730),
-        endPoint: UnitPoint(x: 690.0 / 730, y: 55.0 / 730)
-    )
+extension CapybaraMark {
+    /// The launch intro's line: the chosen color scheme's accent text on the screen's
+    /// background (#959).
+    static var introStroke: Color { CapyTheme.accentText }
 }

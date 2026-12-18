@@ -1,23 +1,11 @@
 import SwiftUI
 
-/// The tinted "Add exercise" ghost card after the exercise cards of a day plan.
+/// "Add exercise" after the exercise cards of a day plan: the dashed add button (design
+/// language §6, issue #956).
 struct AddExerciseCard: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            action()
-        } label: {
-            Label("Add exercise", systemImage: "plus.circle.fill")
-                .font(.headline)
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(
-                    RoundedRectangle(cornerRadius: CapyTheme.radiusCardRim, style: .continuous)
-                        .fill(CapyTheme.accentTintQuiet)
-                )
-        }
-        .buttonStyle(.plain)
+        CapyDashedButton(title: "Add exercise", systemImage: "plus", action: action)
     }
 }

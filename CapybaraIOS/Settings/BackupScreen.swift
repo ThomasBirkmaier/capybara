@@ -22,7 +22,7 @@ struct BackupScreen: View {
             if !backup.isEnabled {
                 Section {
                     Text("The backup is turned off in demo mode.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .capyListRow()
                 }
             }
@@ -36,6 +36,7 @@ struct BackupScreen: View {
                 safetyCopySection
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("Backup")
         .navigationBarTitleDisplayMode(.inline)
@@ -77,7 +78,7 @@ struct BackupScreen: View {
                 Text("Folder")
                 Spacer(minLength: 0)
                 Text(verbatim: folderLabel)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .capyListRow()
             Button(backup.hasFolder ? LocalizedStringKey("Change folder…") : "Choose folder…") {
@@ -193,8 +194,7 @@ struct BackupScreen: View {
     private var restoreSection: some View {
         Section {
             if backup.backups.isEmpty {
-                Text("No backups in this folder yet.")
-                    .foregroundStyle(.secondary)
+                CapyEmptyState.row("No backups in this folder yet.", systemImage: "externaldrive")
                     .capyListRow()
             }
             ForEach(backup.backups) { entry in
@@ -295,11 +295,11 @@ struct BackupScreen: View {
                     Text(verbatim: date.formatted(.relative(presentation: .named)))
                         .font(.footnote)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             }
         } else {
             Text("Never")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 

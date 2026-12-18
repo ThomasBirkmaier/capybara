@@ -22,8 +22,8 @@ struct RideWeekScaleCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space12) {
             Text("Ride build-up per week")
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
             // One week needs no chip: it would only repeat the row below.
             if cycles.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -60,10 +60,10 @@ struct RideWeekScaleCard: View {
         } label: {
             Text(verbatim: "\(cycle.name) \(percent)")
                 .font(.capyLabel)
-                .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
+                .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
                 .padding(.horizontal, CapyTheme.space12)
                 .frame(minHeight: 36)
-                .background(Capsule().fill(isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surfaceRaised))
+                .capyChipBackground(isSelected: isSelected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -85,14 +85,15 @@ struct RidePlanRow: View {
             Button(action: onOpen) {
                 HStack(spacing: 10) {
                     Image(systemName: day.status == .planned ? "bicycle" : day.status.symbolName)
-                        .foregroundStyle(day.status == .completed
-                            ? AnyShapeStyle(CapyTheme.accent) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(day.status == .completed ? CapyTheme.ride : CapyTheme.muted)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: "\(day.date.formatted(.dateTime.weekday(.abbreviated))) · \(title)")
+                            .font(.capyRowTitle)
+                            .foregroundStyle(CapyTheme.ink)
                             .capySingleLine()
                         Text(caption)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.capyRowSubtitle)
+                            .foregroundStyle(CapyTheme.muted)
                             .capySingleLine()
                     }
                     Spacer(minLength: 0)
@@ -103,7 +104,7 @@ struct RidePlanRow: View {
             if RideBlockPlanner.isEditable(day), day.rideTemplate != nil {
                 Button("Swap", action: onSwap)
                     .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
                     .buttonStyle(.plain)
             }
         }
@@ -117,6 +118,8 @@ struct RidePlanRow: View {
         var parts: [String] = []
         if day.rideTemplate != nil { parts.append(String(localized: "Library")) }
         parts.append(day.date.formatted(date: .abbreviated, time: .omitted))
+        // Issue #942: the start time a plan gave the ride, while it is still planned.
+        if let time = day.startTimeLabel { parts.append(time) }
         let seconds = day.plannedRideSeconds
         if seconds > 0 { parts.append(RideFormat.minutes(seconds)) }
         if let watts = Self.workRange(day.previewRideSegments(profile: profile)) {
@@ -210,7 +213,7 @@ struct RidePickerSheet: View {
                     RideLibraryList(selectedID: selectedID) { selectedID = $0.id }
                     Text("Before each ride the day's form is added on top.")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .padding(.horizontal, CapyTheme.screenMargin)
                 .padding(.bottom, CapyTheme.sectionGap)
@@ -226,17 +229,20 @@ struct RidePickerSheet: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text("From the library").font(.headline)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle).font(.caption).foregroundStyle(CapyTheme.muted)
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                GradientPillButton(title: confirmTitle, systemImage: "calendar.badge.plus", expands: true) {
+                PrimaryTintButton(title: confirmTitle, systemImage: "calendar.badge.plus", expands: true) {
                     confirm()
                 }
                 .disabled(template == nil || (swapDay == nil && date == nil))
                 .padding(.horizontal, CapyTheme.screenMargin)
-                .padding(.bottom, CapyTheme.space8)
+                .padding(.vertical, CapyTheme.space8)
+                // Opaque like DayPreviewSheet's, so the plan scrolls away behind the button instead of
+                // showing through its translucent tint wash (design language §6).
+                .background(CapyTheme.background)
             }
             .onAppear {
                 if date == nil { date = freeDates.first }
@@ -248,12 +254,12 @@ struct RidePickerSheet: View {
     private var datePicker: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             Text("Day")
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
             if freeDates.isEmpty {
                 Text("Every day of this week already has a ride.")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: CapyTheme.space8) {
@@ -264,12 +270,11 @@ struct RidePickerSheet: View {
                             } label: {
                                 Text(option.formatted(.dateTime.weekday(.abbreviated).day()))
                                     .font(.capyLabel)
-                                    .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
+                                    .fontWeight(isSelected ? .semibold : nil)
+                                    .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
                                     .padding(.horizontal, CapyTheme.space12)
-                                    .frame(minHeight: 40)
-                                    .background(Capsule().fill(
-                                        isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surface
-                                    ))
+                                    .frame(minHeight: CapyTheme.minTarget)
+                                    .capyChipBackground(isSelected: isSelected)
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(isSelected ? .isSelected : [])

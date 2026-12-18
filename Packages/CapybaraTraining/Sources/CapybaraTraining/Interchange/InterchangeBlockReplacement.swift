@@ -185,7 +185,8 @@ extension InterchangePlanLibrary.ExistingBlock {
         guard day.isCycling else {
             return InterchangePlanSummary.DayLine(
                 date: day.date, note: day.note.trimmingCharacters(in: .whitespacesAndNewlines),
-                exercises: day.sortedExercises.map { exerciseLine($0) }, ride: nil
+                exercises: day.sortedExercises.map { exerciseLine($0) }, ride: nil,
+                startMinute: day.scheduledStartMinute
             )
         }
         let name = day.rideName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,7 +196,7 @@ extension InterchangePlanLibrary.ExistingBlock {
         )
         return InterchangePlanSummary.DayLine(
             date: day.date, note: day.note.trimmingCharacters(in: .whitespacesAndNewlines),
-            exercises: [], ride: ride
+            exercises: [], ride: ride, startMinute: day.scheduledStartMinute
         )
     }
 

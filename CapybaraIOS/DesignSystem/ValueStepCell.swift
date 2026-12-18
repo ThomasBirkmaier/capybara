@@ -23,7 +23,7 @@ import CapybaraTraining
 /// unchanged (these cells were already write-through for chevron/drag steps).
 struct ValueStepCell: View {
     let text: String
-    var unit: LocalizedStringKey?
+    var unit: String?
     /// Quiet line under the value in the read-only state (issue #408: "5+" on an AMRAP row).
     var detail: String?
     var isHighlighted = false
@@ -78,7 +78,7 @@ struct ValueStepCell: View {
         // byte-identical to before (`.all`, the previous unconditional mask); the `!isEditing`
         // guards inside `dragGesture.onChanged`/`step(_:)` stay as belt-and-suspenders.
         .highPriorityGesture(dragGesture, including: isEditing ? .subviews : .all)
-        .sensoryFeedback(.selection, trigger: feedbackTrigger)
+        .capyHaptic(.formStep, trigger: feedbackTrigger)
         .opacity(isEnabled ? 1 : 0.55)
         .onChange(of: isEditing) { _, editing in
             // Focus only once the TextField is in the hierarchy (this fires post-render).
@@ -104,8 +104,8 @@ struct ValueStepCell: View {
                 TextField("", text: $editText)
                     .keyboardType(editingKeyboardType)
                     .multilineTextAlignment(.trailing)
-                    .font(.capyNum.weight(.bold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .font(.capyNum)
+                    .foregroundStyle(CapyTheme.accentText)
                     .frame(minWidth: 44)
                     .fixedSize()
                     .focused($fieldFocused)
@@ -142,9 +142,9 @@ struct ValueStepCell: View {
                         field.selectAll(nil)
                     }
                 if let unit {
-                    Text(unit)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(verbatim: unit)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         } else {
@@ -195,8 +195,8 @@ struct ValueStepCell: View {
             step(direction)
         } label: {
             Image(systemName: systemImage)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(isEnabled ? .secondary : .tertiary)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(isEnabled ? CapyTheme.muted : CapyTheme.faint)
                 .frame(maxWidth: .infinity)
                 // Review L40: a little taller to hit, without crowding the value between them.
                 .padding(.vertical, 6)

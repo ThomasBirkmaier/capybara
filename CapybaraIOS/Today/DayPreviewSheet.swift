@@ -26,16 +26,16 @@ struct DayPreviewSheet: View {
                     }
                     if !day.note.isEmpty {
                         Text(verbatim: day.note)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, CapyTheme.space4)
+                            .font(.capyRowSubtitle)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
-                .padding()
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.top, CapyTheme.space12)
                 // Room for the floating start button, so it never covers the note.
                 .padding(.bottom, CapyTheme.space32 + CapyTheme.minTarget)
             }
-            .background(CapyTheme.sheetBackground)
+            .background(CapyTheme.background)
             .navigationTitle(Text(verbatim: day.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -57,7 +57,7 @@ struct DayPreviewSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                GradientPillButton(
+                PrimaryTintButton(
                     title: day.isCycling ? "Ride now" : "Start now",
                     systemImage: day.isCycling ? "bicycle" : "play.fill",
                     expands: true
@@ -69,10 +69,10 @@ struct DayPreviewSheet: View {
                 .padding(.vertical, CapyTheme.space8)
                 // Opaque, so the plan and note scroll away behind the button instead of
                 // showing through below it at the medium detent.
-                .background(CapyTheme.sheetBackground)
+                .background(CapyTheme.background)
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground(CapyTheme.sheetBackground)
+        .presentationBackground(CapyTheme.background)
     }
 }

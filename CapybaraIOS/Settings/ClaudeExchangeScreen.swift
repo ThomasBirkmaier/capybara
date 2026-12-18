@@ -25,7 +25,7 @@ struct ClaudeExchangeScreen: View {
             if !exchange.isEnabled {
                 Section {
                     Text("The Claude exchange is turned off in demo mode.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .capyListRow()
                 }
             }
@@ -34,7 +34,7 @@ struct ClaudeExchangeScreen: View {
                     Text("Folder")
                     Spacer(minLength: 0)
                     Text(verbatim: folderLabel)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .capyListRow()
                 Button(folderButtonTitle) {
@@ -118,6 +118,7 @@ struct ClaudeExchangeScreen: View {
             }
             plansSection
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("Claude exchange")
         .navigationBarTitleDisplayMode(.inline)
@@ -189,11 +190,11 @@ struct ClaudeExchangeScreen: View {
                     Text(verbatim: date.formatted(.relative(presentation: .named)))
                         .font(.footnote)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             }
         } else {
             Text("Never")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -228,7 +229,7 @@ struct ClaudeExchangeScreen: View {
         HStack(spacing: CapyTheme.space12) {
             ProgressView()
             Text("Exporting…")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .font(.footnote)
         .capyListRow()
@@ -239,7 +240,7 @@ struct ClaudeExchangeScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Exported to the folder")
                 Text(verbatim: Self.sizeLine(summary))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         } icon: {
             Image(systemName: "checkmark.circle.fill")

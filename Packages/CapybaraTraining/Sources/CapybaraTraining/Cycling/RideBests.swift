@@ -150,11 +150,16 @@ nonisolated public enum RideBests {
     }
 
     /// The suggestions of a ride ridden at `riddenAt`; empty without a profile, for a ride from
-    /// before the profile's test date, or when no best beats an entered value.
-    public static func suggestions(_ bests: Bests, profile: PowerProfile?, riddenAt: Date) -> [Suggestion] {
+    /// before the profile's test date, or when no best beats an entered value. An RPO 1-12 test
+    /// ride (`isThresholdTest`, issue #946) offers its own FTP, so none comes from its 20 minutes.
+    public static func suggestions(
+        _ bests: Bests, profile: PowerProfile?, riddenAt: Date, isThresholdTest: Bool = false
+    ) -> [Suggestion] {
         guard let profile else { return [] }
         if let testedAt = profile.testedAt, riddenAt < testedAt { return [] }
-        let thresholdBest = bests.twentyMinutes.map { Int((Double($0) * thresholdShareOfTwentyMinutes).rounded()) }
+        let thresholdBest = isThresholdTest
+            ? nil
+            : bests.twentyMinutes.map { Int((Double($0) * thresholdShareOfTwentyMinutes).rounded()) }
         let candidates: [Suggestion?] = [
             suggestion(.power(.sprint), current: profile.watts(for: .sprint), best: bests.fiveSeconds),
             suggestion(.power(.anaerobic), current: profile.watts(for: .anaerobic), best: bests.oneMinute),

@@ -186,6 +186,7 @@ public enum InterchangeBlockRevisionImporter {
                 let day = TrainingDay()
                 day.date = calendar.startOfDay(for: operation.newDate)
                 day.note = operation.newNote ?? ""
+                day.plannedStartMinute = operation.newStartMinute
                 day.iterationIndex = 0
                 day.sortOrder = cycle.days.count
                 day.cycle = cycle
@@ -255,6 +256,7 @@ public enum InterchangeBlockRevisionImporter {
         }
         if operation.movesDate { WeekPlan.move(day, to: operation.newDate, calendar: calendar) }
         if let note = operation.newNote { day.note = note }
+        if operation.changesStart { day.plannedStartMinute = operation.newStartMinute }
         if let content = operation.content {
             try write(content, to: day, resolver: resolver, context: context)
         }

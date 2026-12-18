@@ -25,7 +25,7 @@ struct ClaudeBlockChangesSections: View {
             Section("Changes") {
                 Text(unchangedText)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .capyListRow()
             }
         } else {
@@ -64,7 +64,7 @@ struct ClaudeBlockChangesSections: View {
         VStack(alignment: .leading, spacing: CapyTheme.space4) {
             HStack {
                 Text(verbatim: weekTitle(week))
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 Spacer(minLength: 0)
                 Text(changeLabel(week.change))
                     .font(.caption.weight(.semibold))
@@ -88,7 +88,7 @@ struct ClaudeBlockChangesSections: View {
                 if day.isRide {
                     Image(systemName: "bicycle")
                         .font(.caption)
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.ride)
                         .accessibilityHidden(true)
                 }
                 Text(verbatim: dateText(day))
@@ -105,7 +105,7 @@ struct ClaudeBlockChangesSections: View {
                 if !day.exercises.isEmpty {
                     Text("\(day.exercises.count) exercises")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             } else {
                 ForEach(Array(day.exercises.enumerated()), id: \.offset) { _, exercise in
@@ -115,10 +115,27 @@ struct ClaudeBlockChangesSections: View {
             if day.noteChanged {
                 Text("Note changed")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
+            }
+            if day.startChanged {
+                startLine(day.newStartMinute)
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Issue #942: the start time a revision gives the day, or that it takes it away.
+    private func startLine(_ minute: Int?) -> some View {
+        Group {
+            if let minute {
+                Text("Starts at \(PlannedStartTime.label(minute))")
+            } else {
+                Text("Start time removed")
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(CapyTheme.muted)
     }
 
     /// The day's date; a moved day (issue #762) shows where it comes from.
@@ -140,7 +157,7 @@ struct ClaudeBlockChangesSections: View {
         return Text(verbatim: text)
             .font(.caption)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
     }
 
     private func rideText(_ ride: InterchangePlanSummary.RideLine) -> String {
@@ -161,20 +178,20 @@ struct ClaudeBlockChangesSections: View {
                 Text(verbatim: setsText(old))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .strikethrough(exercise.change == .removed)
             }
             if let new = exercise.new, exercise.change != .removed {
                 Text(verbatim: exercise.change == .changed ? "→ \(setsText(new))" : setsText(new))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(exercise.change == .changed ? CapyTheme.accent : .secondary)
+                    .foregroundStyle(exercise.change == .changed ? CapyTheme.accentText : CapyTheme.muted)
             }
             if exercise.change == .changed, let old = exercise.old, let new = exercise.new,
                old.note != new.note {
                 Text("Note changed")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -190,9 +207,9 @@ struct ClaudeBlockChangesSections: View {
 
     private func changeColor(_ change: InterchangeBlockDiff.Change) -> Color {
         switch change {
-        case .added: CapyTheme.accent
+        case .added: CapyTheme.accentText
         case .removed: CapyTheme.cautionText
-        case .changed, .unchanged: .secondary
+        case .changed, .unchanged: CapyTheme.muted
         }
     }
 }

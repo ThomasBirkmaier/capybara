@@ -1,12 +1,14 @@
 import SwiftUI
 import CapybaraTraining
 
-/// Type sizes of the ride view (spec §3, `numRide`): the one scoped exception to "one hero number
-/// per screen". Base sizes at the default text size; views scale them with `@ScaledMetric`
-/// relative to `.largeTitle`.
+/// Type sizes of the ride view: the one scoped exception to "one hero number per screen". Base
+/// sizes at the default text size; views scale them with `@ScaledMetric` relative to
+/// `.largeTitle` and draw them with `Font.capyHero(size:)` (SF Pro Expanded, §3 "Type").
 enum RideTypography {
-    /// Remaining interval time — `.largeTitle` × 1.8.
-    static let heroSize: CGFloat = 61
+    /// Remaining interval time and ride time.
+    static let heroSize: CGFloat = CapyType.heroSize
+    /// The live value on a metric card (power, heart rate, cadence) beside its graph.
+    static let metricSize: CGFloat = 40
 }
 
 extension TargetCorridor.Metric {

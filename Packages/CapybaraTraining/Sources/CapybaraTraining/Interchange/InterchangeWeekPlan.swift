@@ -45,6 +45,8 @@ nonisolated public struct InterchangeWeekPlan: Codable, Equatable, Sendable {
         public var exercises: [InterchangePlan.Slot]?
         /// Not supported in this version — present only to reject it with a clear message.
         public var cycling: InterchangeCyclingSession?
+        /// Issue #942: the session's new start time, `"HH:mm"`; `""` removes it, absent = it stays.
+        public var startTime: String?
     }
 }
 
@@ -164,6 +166,9 @@ nonisolated public struct InterchangeWeekPlanState: Equatable, Sendable {
         /// Issue #919: the fingerprint an export from before that change carried for this day,
         /// when it differs (empty rows of an opened session); nil otherwise.
         public var legacyChecksum: String?
+        /// Issue #942: the day's planned start time in minutes after midnight; nil = none. The app
+        /// fills it from the day, the MCP server from the export's `startTime`, never from `date`.
+        public var startMinute: Int?
 
         /// Whether `sent` is this day's fingerprint, now or as an older export wrote it.
         public func matches(checksum sent: String?) -> Bool {
@@ -226,8 +231,12 @@ nonisolated public struct InterchangeValidatedWeekPlan: Equatable, Sendable {
         public var oldNote: String
         /// nil = the note stays.
         public var newNote: String?
+        /// Issue #942: the start time before and after, in minutes after midnight; nil = none.
+        public var oldStartMinute: Int?
+        public var newStartMinute: Int?
 
         public var movesDate: Bool { oldDate != newDate }
+        public var changesStart: Bool { oldStartMinute != newStartMinute }
     }
 
     public let plan: InterchangeWeekPlan
@@ -418,9 +427,19 @@ nonisolated public enum InterchangeWeekPlanValidator {
             errors.append(.error(.weekDateInPast, path: label, "The new date lies in the past."))
         }
         let newNote = planned.note.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let startChange = PlannedStartTime.Change(field: planned.startTime)
+        if startChange == nil, let text = planned.startTime {
+            errors.append(.error(
+                .invalidStartTime, path: InterchangePlanPath.join(label, "startTime"),
+                "\"startTime\" \"\(text)\" is no time of day — write it as HH:mm (00:00 to 23:59), "
+                    + "or \"\" to remove it."
+            ))
+        }
         let change = InterchangeValidatedWeekPlan.Change(
             dayId: day.id, isCycling: day.isCycling, rideName: day.rideName, oldDate: day.date,
-            newDate: newDate, oldNote: day.note, newNote: newNote == day.note ? nil : newNote
+            newDate: newDate, oldNote: day.note, newNote: newNote == day.note ? nil : newNote,
+            oldStartMinute: day.startMinute,
+            newStartMinute: (startChange ?? .keep).applied(to: day.startMinute)
         )
         return (change, errors)
     }

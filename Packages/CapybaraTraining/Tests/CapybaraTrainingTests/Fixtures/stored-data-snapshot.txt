@@ -182,3 +182,6 @@ TrainingDay.sortOrder: Int
 TrainingDay.startedAt: Date?
 TrainingDay.statusRawValue: String
 TrainingDay.timeToFirstSetSeconds: Double?
+
+## Version 2 (issue #942: a session's planned start time)
+TrainingDay.plannedStartMinute: Int?

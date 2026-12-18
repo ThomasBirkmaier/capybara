@@ -20,13 +20,13 @@ struct ClaudeBlockReplacementSection: View {
         Section {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text(verbatim: replacement.blockName)
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 Text(verbatim: period)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 Text(explanation)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .capyListRow()
             if let onUpdate {

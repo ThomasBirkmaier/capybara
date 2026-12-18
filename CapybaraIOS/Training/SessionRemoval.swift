@@ -106,6 +106,7 @@ private struct SessionDeleteConfirmation: ViewModifier {
                 target.isCycling ? String(localized: "Delete ride") : String(localized: "Delete session"),
                 role: .destructive
             ) {
+                CapyHaptics.play(.deleteConfirmed)
                 let dayID = target.id
                 day = nil
                 SessionRemoval.delete(

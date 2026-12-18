@@ -26,14 +26,15 @@ struct RideTemplateDetailScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 VStack(alignment: .leading, spacing: CapyTheme.space4) {
                     Text(template.caption)
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyLabel.weight(.medium))
+                        .foregroundStyle(CapyTheme.muted)
                     Text(template.name)
-                        .font(.capyDisplay)
+                        .font(.capyTabTitle)
+                        .foregroundStyle(CapyTheme.ink)
                 }
                 .padding(.top, CapyTheme.space8)
 
-                CapyCard(style: .classic) {
+                CapyCard {
                     RideTemplateStrip(template: template, height: 56)
                 }
 
@@ -47,17 +48,17 @@ struct RideTemplateDetailScreen: View {
                         systemImage: "info.circle"
                     )
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 }
 
                 // Issue #936: a hold needs the LTHR to turn its % into a heart-rate band.
                 if !resolution.unheld.isEmpty {
                     Label(RideHoldText.needsThreshold, systemImage: "heart")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 }
 
-                CapyCard(style: .classic) {
+                CapyCard {
                     VStack(alignment: .leading, spacing: CapyTheme.space12) {
                         table(resolution.segments)
                         if resolution.segments.contains(where: \.holdsHeartRate) { RideHoldFootnote() }
@@ -66,20 +67,18 @@ struct RideTemplateDetailScreen: View {
 
                 if let historyKey {
                     NavigationLink(value: RideRoute.history(historyKey)) {
-                        HStack {
-                            Label("All rides of this unit", systemImage: "chart.line.uptrend.xyaxis")
-                                .font(.capyLabel)
+                        // Issue #957: a list row, grey symbol, `ink` title, `faint` chevron.
+                        HStack(spacing: CapyTheme.space12) {
+                            CapyIconBadge(systemImage: "chart.line.uptrend.xyaxis")
+                            Text("All rides of this unit")
+                                .font(.capyRowTitle)
+                                .foregroundStyle(CapyTheme.ink)
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                                .font(.capyCaption.weight(.semibold))
+                                .foregroundStyle(CapyTheme.faint)
                         }
-                        .foregroundStyle(CapyTheme.accent)
-                        .padding(CapyTheme.cardPadding)
-                        .background(
-                            RoundedRectangle(cornerRadius: CapyTheme.radiusCard, style: .continuous)
-                                .fill(CapyTheme.surface)
-                        )
+                        .capyRowCard()
                     }
                     .buttonStyle(.plain)
                     // Issue #856: the template ridden with other segment lengths before.
@@ -88,8 +87,8 @@ struct RideTemplateDetailScreen: View {
 
                 if let note = template.note, !note.isEmpty {
                     Text(note)
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .padding(.horizontal, CapyTheme.screenMargin)
@@ -102,7 +101,10 @@ struct RideTemplateDetailScreen: View {
             if onPlan != nil || onStart != nil {
                 actions
                     .padding(.horizontal, CapyTheme.screenMargin)
-                    .padding(.bottom, CapyTheme.space8)
+                    .padding(.vertical, CapyTheme.space8)
+                    // Opaque like DayPreviewSheet's, so the plan scrolls away behind the button instead of
+                    // showing through its translucent tint wash (design language §6).
+                    .background(CapyTheme.background)
             }
         }
     }
@@ -113,7 +115,7 @@ struct RideTemplateDetailScreen: View {
                 TintedPillButton(title: "Plan into block", systemImage: "calendar.badge.plus", action: onPlan)
             }
             if let onStart {
-                GradientPillButton(title: "Start", systemImage: "play.fill", expands: true) {
+                PrimaryTintButton(title: "Start", systemImage: "play.fill", expands: true) {
                     onStart(scaling)
                 }
             }
@@ -128,32 +130,35 @@ struct RideTemplateDetailScreen: View {
                 Text("Reference")
                 Text("Today")
             }
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .font(.capySubhead.weight(.semibold))
+            .foregroundStyle(CapyTheme.muted)
             ForEach(Array(zip(template.segments, resolved).enumerated()), id: \.offset) { _, pair in
                 let segment = pair.0
                 let ride = pair.1
-                Divider().gridCellUnsizedAxes(.horizontal)
+                RideTableSeparator().gridCellUnsizedAxes(.horizontal)
                 GridRow(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(segment.name)
-                            .font(.capyBody.weight(.semibold))
+                            .font(.capyLabel.weight(.medium))
+                            .foregroundStyle(CapyTheme.ink)
                         if ride.holdsHeartRate { RideHoldStartLine(segment: ride) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(RideFormat.clock(segment.seconds))
-                        .font(.capyNum)
+                        .font(.capyLabel.monospacedDigit())
+                        .foregroundStyle(CapyTheme.ink)
                         .fixedSize()
                     if ride.holdsHeartRate {
                         RideHoldCell(segment: ride, profile: profile)
                     } else {
                         Text(verbatim: segment.power?.text ?? String(localized: "Free"))
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                             .fixedSize()
                     }
                     Text(verbatim: RideFormat.range(ride.power, unit: "W", none: "—"))
-                        .font(.capyNum)
+                        .font(.capyLabel.monospacedDigit())
+                        .foregroundStyle(CapyTheme.ink)
                         .fixedSize()
                 }
                 .accessibilityElement(children: .combine)

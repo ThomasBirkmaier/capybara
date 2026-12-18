@@ -41,8 +41,6 @@ struct RideMetricCard<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var glow = false
-    @State private var bob = false
 
     /// The heart rate's fixed zone scale (issue #836); nil for the other metrics and without zones.
     private var fixedScale: ClosedRange<Double>? {
@@ -67,18 +65,18 @@ struct RideMetricCard<Accessory: View>: View {
                     value: value, isOffTarget: isOffTarget
                 )
             } else if let target {
-                RideTargetBar(metric: metric, band: target, value: value, isOffTarget: isOffTarget)
+                RideTargetBar(
+                    metric: metric, band: target, value: value, isOffTarget: isOffTarget, tint: bandColor(target)
+                )
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, CapyTheme.space12)
         .padding(.horizontal, CapyTheme.cardPadding)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(CapyTheme.surface))
+        .capyCardBackground(CapyTheme.surface)
         .overlay(offTargetGlow)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .modifier(AdjustableCard(onAdjust: onAdjust))
-        .onChange(of: isOffTarget, initial: true) { _, off in startPulses(off) }
-        .onChange(of: reduceMotion) { _, _ in startPulses(isOffTarget) }
     }
 
     @ViewBuilder
@@ -97,13 +95,13 @@ struct RideMetricCard<Accessory: View>: View {
             CapyIconBadge(systemImage: metric.symbol, tint: metric.tint)
             titleText
                 .font(.capyLabel)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
             Spacer(minLength: CapyTheme.space8)
             if let targetText {
                 Text(targetText)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -129,35 +127,30 @@ struct RideMetricCard<Accessory: View>: View {
 
     private var valueColumn: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space4) {
-            HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space4) {
-                Text(valueText)
-                    .font(.system(size: 40, weight: .heavy, design: .rounded).monospacedDigit())
-                    .capyNumericText()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                // Review L42: the small labels follow the text size (the screen caps it at AX1).
-                Text(metric.unit)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .opacity(isPaused ? 0.5 : 1)
+            // The live value is a hero number (§3): SF Pro Expanded, its unit small and muted;
+            // both follow the text size (review L42, the screen caps it at AX1).
+            ValueUnitText(valueText, unit: metric.unit, size: .hero(size: RideTypography.metricSize))
+                .capyNumericText()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .opacity(isPaused ? 0.5 : 1)
             if let zone {
+                // A zone tag (design language §6): `ink` on the zone color at 22 %.
                 Text(RideZoneStyle.chipText(zone))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(RideZoneStyle.color(zone.number))
+                    .font(.capyTag)
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                     .padding(.horizontal, CapyTheme.space8)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(RideZoneStyle.color(zone.number).opacity(0.16)))
+                    .padding(.vertical, CapyTheme.space4)
+                    .capyTagBackground(RideZoneStyle.color(zone.number).opacity(0.22))
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: zone.number)
             }
             if let statusText {
                 Text(statusText)
-                    .font(.footnote.weight(.semibold))
+                    .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(statusColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .offset(y: isOffTarget && bob ? -3 : 0)
             }
         }
     }
@@ -180,38 +173,26 @@ struct RideMetricCard<Accessory: View>: View {
     private var statusColor: Color {
         switch state {
         case .inTarget: return CapyTheme.success
-        case .below, .above: return CapyTheme.accentAlt
-        case .noTarget, .noSignal: return .secondary
+        case .below, .above: return CapyTheme.cautionText
+        case .noTarget, .noSignal: return CapyTheme.muted
         }
+    }
+
+    /// The target band's color (issue #957): the zone the target sits in, else the metric's own
+    /// color (cadence has no zones).
+    private func bandColor(_ target: TargetCorridor.Range) -> Color {
+        guard let zone = zones.last(where: { target.midpoint >= $0.lower }) else { return metric.tint }
+        return RideZoneStyle.color(zone.number)
     }
 
     // MARK: - Motion
 
-    /// Off target: the inner border glows pink, the status arrow bobs. Quiet, never blinking;
-    /// nothing moves under Reduce Motion, the pink status stays.
+    /// Off target: a steady caution edge (no glow, #803, #957) and the caution status. Nothing
+    /// bobs or blinks: motion only answers an action and never repeats (design language §8).
     private var offTargetGlow: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(
-                CapyTheme.accentAlt.opacity(isOffTarget ? (glow ? 0.55 : 0.12) : 0),
-                lineWidth: glow ? 1.5 : 1
-            )
+        RoundedRectangle(cornerRadius: CapyTheme.radiusCard, style: .continuous)
+            .strokeBorder(RideZoneStyle.offTarget.opacity(isOffTarget ? 0.7 : 0), lineWidth: 1)
             .allowsHitTesting(false)
-    }
-
-    private func startPulses(_ off: Bool) {
-        guard off, !reduceMotion else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                glow = off && reduceMotion
-                bob = false
-            }
-            return
-        }
-        glow = false
-        bob = false
-        withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { glow = true }
-        withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { bob = true }
     }
 
     // MARK: - Accessibility
@@ -276,6 +257,8 @@ struct RideTargetBar: View {
     let band: TargetCorridor.Range
     let value: Double?
     let isOffTarget: Bool
+    /// The band's color: the target's zone, else the metric's color.
+    var tint: Color = CapyTheme.muted
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -288,16 +271,11 @@ struct RideTargetBar: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(RideZoneStyle.barTrack)
-                    .frame(height: 6)
+                RideBarTrack()
+                // Issue #957: the band in its zone's color at 45 %, flat, without an edge.
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(RideZoneStyle.barBand.opacity(0.38))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(RideZoneStyle.barBand.opacity(0.8), lineWidth: 1)
-                    )
-                    .frame(width: max(width * placement.width, 6), height: 14)
+                    .fill(tint.opacity(0.45))
+                    .frame(width: max(width * placement.width, 6), height: 8)
                     .offset(x: width * placement.start)
                     .animation(reduceMotion ? nil : Self.slide, value: band)
                 if let marker {
@@ -321,10 +299,10 @@ struct RideBarMarker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Capsule()
-            .fill(isOffTarget ? CapyTheme.accentAlt : Color.primary)
-            .frame(width: 4, height: 20)
-            .offset(x: min(max(width * fraction - 2, 0), width - 4))
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+            .fill(isOffTarget ? RideZoneStyle.offTarget : RideZoneStyle.marker)
+            .frame(width: 3, height: 16)
+            .offset(x: min(max(width * fraction - 1.5, 0), width - 3))
             .animation(reduceMotion ? nil : .smooth(duration: 1), value: fraction)
     }
 }
@@ -347,9 +325,7 @@ struct RideHeartRateZoneBar: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(RideZoneStyle.barTrack)
-                    .frame(height: 6)
+                RideBarTrack()
                 ForEach(zones, id: \.number) { zone in
                     let start = track.fraction(of: zone.lower)
                     let end = track.fraction(of: zone.upper ?? scale.upperBound)
@@ -357,7 +333,7 @@ struct RideHeartRateZoneBar: View {
                         let isCurrent = zone.number == currentZone
                         Rectangle()
                             .fill(RideZoneStyle.color(zone.number).opacity(isCurrent ? 0.6 : 0.22))
-                            .frame(width: max(width * (end - start) - 1, 1), height: isCurrent ? 10 : 6)
+                            .frame(width: max(width * (end - start) - 1, 1), height: isCurrent ? 12 : 8)
                             .offset(x: width * start)
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: currentZone)
                     }
@@ -365,7 +341,7 @@ struct RideHeartRateZoneBar: View {
                 if let target {
                     let band = track.band(for: target)
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .strokeBorder(RideZoneStyle.barBand.opacity(0.8), lineWidth: 1)
+                        .strokeBorder(CapyTheme.ink.opacity(0.7), lineWidth: 1)
                         .frame(width: max(width * band.width, 6), height: 14)
                         .offset(x: width * band.start)
                 }
@@ -377,5 +353,14 @@ struct RideHeartRateZoneBar: View {
         }
         .frame(height: 20)
         .accessibilityHidden(true)
+    }
+}
+
+/// The target bar's track (issue #957): 8 pt of `surfaceRaised` at radius 4.
+private struct RideBarTrack: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(RideZoneStyle.barTrack)
+            .frame(height: 8)
     }
 }

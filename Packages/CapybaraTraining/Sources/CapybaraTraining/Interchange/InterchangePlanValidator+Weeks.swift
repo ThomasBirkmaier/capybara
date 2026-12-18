@@ -43,6 +43,7 @@ extension InterchangePlanValidator.Run {
                     checkWeekday(of: day.date, scheduled: scheduled, seen: &weekdaysInWeek, path: dayPath)
                 }
                 checkDay(day, weekPercent: week.rideScalePercent, path: dayPath)
+                checkStartTime(day.startTime, path: dayPath)
             }
             checkWeekSpan(week, path: weekPath)
         }
@@ -63,6 +64,16 @@ extension InterchangePlanValidator.Run {
                 )
             }
         }
+    }
+
+    /// Issue #942: a day's `startTime` is absent, `""` or `HH:mm` (00:00 to 23:59). Also used by
+    /// a revision's days.
+    nonisolated mutating func checkStartTime(_ text: String?, path: String) {
+        guard let text, !text.isEmpty, PlannedStartTime.minute(from: text) == nil else { return }
+        error(
+            .invalidStartTime, InterchangePlanPath.join(path, "startTime"),
+            "\"startTime\" \"\(text)\" is no time of day — write it as HH:mm (00:00 to 23:59), or \"\" for none."
+        )
     }
 
     /// A week's days lie within seven calendar days, so a cycle stays a week (review L5, as for

@@ -36,7 +36,7 @@ struct TrainingNowView: View {
 
     @State private var confirmations = TrainingConfirmationState()
     @State private var showsDone = false
-    @ScaledMetric(relativeTo: .largeTitle) private var restSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .largeTitle) private var restSize: CGFloat = CapyType.heroCompactSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Issue #734: the athlete's load curves, set by the session screen.
     @Environment(\.loadCurves) private var loadCurves
@@ -131,7 +131,7 @@ struct TrainingNowView: View {
             },
             weightStepKg: weightStepKg
         )
-        // A new identity per exercise: the card's day-form task and breathing restart cleanly.
+        // A new identity per exercise: the card's day-form task restarts cleanly.
         .id(exercise.id)
     }
 
@@ -161,50 +161,58 @@ struct TrainingNowView: View {
 
     // MARK: - Open exercises
 
+    /// "Open" over one list card of the other open exercises (design language §6), each a row
+    /// with its remaining sets and a chevron, then the dashed "Add exercise" row.
     private func openSection(_ queue: [PlannedExercise]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: CapyTheme.space12) {
             if !queue.isEmpty {
-                Text("Open")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, CapyTheme.space4)
-                ForEach(queue) { exercise in
-                    Button {
-                        onSelect(exercise)
-                    } label: {
-                        HStack(spacing: CapyTheme.space12) {
-                            ExerciseAccentDot(accent: ExerciseAccent(exercise.effectiveExercise?.kind))
-                            // Name over values at the accessibility sizes (#698).
-                            CapyAdaptiveStack(spacing: CapyTheme.space8) {
-                                Text(exercise.displayName ?? String(localized: "Choose exercise"))
-                                    .font(.body.weight(.medium))
-                                    .capySingleLine(wrapsTo: 2)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(remainingText(exercise))
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .capySingleLine(wrapsTo: 2)
+                VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+                    Text("Open")
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
+                        .accessibilityAddTraits(.isHeader)
+                    CapyRowGroup {
+                        ForEach(Array(queue.enumerated()), id: \.element.id) { index, exercise in
+                            if index > 0 {
+                                CapyRowDivider()
                             }
+                            openRow(exercise)
                         }
-                        .frame(minHeight: 56)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(Text("Switches to this exercise"))
-                    Divider()
                 }
             }
-            Button {
-                actions.addExercise()
-            } label: {
-                Label("Add exercise", systemImage: "plus")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(CapyTheme.accent)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            AddExerciseCard { actions.addExercise() }
         }
+    }
+
+    private func openRow(_ exercise: PlannedExercise) -> some View {
+        Button {
+            onSelect(exercise)
+        } label: {
+            HStack(spacing: CapyTheme.space12) {
+                ExerciseAccentDot(accent: ExerciseAccent(exercise.effectiveExercise?.kind))
+                // Name over values at the accessibility sizes (#698).
+                CapyAdaptiveStack(spacing: CapyTheme.space8) {
+                    Text(exercise.displayName ?? String(localized: "Choose exercise"))
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
+                        .capySingleLine(wrapsTo: 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // What is still to do is a plan: quiet, its unit small (§3).
+                    ValueUnitText(
+                        formatted: remainingText(exercise), size: .rowValue, emphasis: .planned
+                    )
+                    .capySingleLine(wrapsTo: 2)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(CapyTheme.faint)
+                    .accessibilityHidden(true)
+            }
+            .capyGroupRow()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("Switches to this exercise"))
     }
 
     // MARK: - Finished exercises
@@ -218,53 +226,74 @@ struct TrainingNowView: View {
                     Text(done.count == 1
                         ? String(localized: "1 exercise done")
                         : String(localized: "\(done.count) exercises done"))
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
                     Spacer(minLength: CapyTheme.space8)
                     Image(systemName: showsDone ? "chevron.up" : "chevron.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.faint)
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
                 .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(showsDone ? .isSelected : [])
             if showsDone {
-                ForEach(done) { exercise in
-                    Button {
-                        onSelect(exercise)
-                    } label: {
-                        CapyAdaptiveStack(spacing: CapyTheme.space8) {
-                            Text(exercise.displayName ?? String(localized: "Choose exercise"))
-                                .capySingleLine(wrapsTo: 2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(doneText(exercise))
-                                .monospacedDigit()
-                                .capySingleLine(wrapsTo: 2)
+                CapyRowGroup {
+                    ForEach(Array(done.enumerated()), id: \.element.id) { index, exercise in
+                        if index > 0 {
+                            CapyRowDivider()
                         }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(minHeight: CapyTheme.minTarget)
-                        .contentShape(Rectangle())
+                        doneRow(exercise)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
+    private func doneRow(_ exercise: PlannedExercise) -> some View {
+        Button {
+            onSelect(exercise)
+        } label: {
+            CapyAdaptiveStack(spacing: CapyTheme.space8) {
+                Text(exercise.displayName ?? String(localized: "Choose exercise"))
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
+                    .capySingleLine(wrapsTo: 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(doneText(exercise))
+                    .font(.capyRowValue)
+                    .foregroundStyle(CapyTheme.muted)
+                    .capySingleLine(wrapsTo: 2)
+            }
+            .capyGroupRow()
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Bottom: one button, or the rest at the same spot
 
+    /// Issue #961: the rest card slides up from the bottom edge when a saved set starts the rest
+    /// and back down when it ends, over the button it replaces (a fade under Reduce Motion).
+    /// Nothing waits for the motion: "End rest" takes a tap from the first frame.
     private func bottomBar(_ current: PlannedExercise?) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let rest = restController.runningRest(for: day.id, at: context.date) {
-                restPanel(rest, now: context.date, accent: ExerciseAccent(current?.effectiveExercise?.kind))
-            } else if let onStart {
-                GradientPillButton(title: "Start training", systemImage: "play.fill", expands: true, action: onStart)
-            } else if let current, let primary = primaryAction(for: current) {
-                GradientPillButton(title: primary.title, expands: true, action: primary.run)
+            let rest = restController.runningRest(for: day.id, at: context.date)
+            ZStack(alignment: .bottom) {
+                if let rest {
+                    restPanel(rest, now: context.date)
+                        .transition(.capyFromBottom(reduceMotion: reduceMotion))
+                } else if let onStart {
+                    PrimaryTintButton(
+                        title: "Start training", systemImage: "play.fill", expands: true, action: onStart
+                    )
+                    .transition(.opacity)
+                } else if let current, let primary = primaryAction(for: current) {
+                    PrimaryTintButton(title: primary.title, expands: true, action: primary.run)
+                        .transition(.opacity)
+                }
             }
+            .animation(CapyTheme.Motion.move(reduceMotion: reduceMotion), value: rest != nil)
         }
         .padding(.horizontal, CapyTheme.screenMargin)
         .padding(.top, CapyTheme.space12)
@@ -292,30 +321,31 @@ struct TrainingNowView: View {
         return PrimaryAction(title: "Set done") { actions.openLog(set, exercise) }
     }
 
-    /// The running rest where the button was: big time left, a bar that empties in the current
-    /// exercise's accent, and what comes next. Only its own "End rest" button ends it (live
-    /// review K-4: the whole panel used to be the button, so a palm picking the phone up ended
-    /// the rest); touch and hold offers −15 s / +15 s.
-    private func restPanel(_ rest: RestTimer, now: Date, accent: ExerciseAccent) -> some View {
+    /// The running rest where the button was, as one card: big time left with the whole rest
+    /// small beside it, a bar in the accent that empties, and what comes next. Only its own "End
+    /// rest" button ends it (live review K-4: the whole panel used to be the button, so a palm
+    /// picking the phone up ended the rest); touch and hold offers −15 s / +15 s.
+    private func restPanel(_ rest: RestTimer, now: Date) -> some View {
         let left = rest.remaining(at: now)
         return VStack(alignment: .leading, spacing: CapyTheme.space8) {
             restHeader
-            Text(timerInterval: now...max(now, rest.endsAt), countsDown: true)
-                .font(.system(size: restSize, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(left <= 10 ? CapyTheme.caution : Color.primary)
-                .lineLimit(1)
-            restBar(rest, now: now, accent: accent)
+            restTime(rest, now: now, left: left)
+            restBar(rest, now: now)
             if let next = restController.next {
                 Text("Next: \(next.exerciseName) · \(next.nextSet)")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .capySingleLine(wrapsTo: 2)
             }
             if restController.notificationsUndecided {
                 notificationsRequest
             }
         }
+        .padding(.horizontal, CapyTheme.cardPadding)
+        .padding(.top, CapyTheme.space4)
+        .padding(.bottom, CapyTheme.space12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .capyRimSurface()
         .contentShape(Rectangle())
         .contextMenu {
             Button {
@@ -339,6 +369,23 @@ struct TrainingNowView: View {
         }
     }
 
+    /// The time left as the hero number, the whole rest small and grey beside it ("2:14 of 3:00").
+    private func restTime(_ rest: RestTimer, now: Date, left: TimeInterval) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+            Text(timerInterval: now...max(now, rest.endsAt), countsDown: true)
+                .font(.capyHero(size: restSize))
+                .foregroundStyle(left <= 10 ? CapyTheme.cautionText : CapyTheme.ink)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Text("of \(IOSFormat.hold(rest.duration))")
+                .font(.capyRowValue.weight(.medium))
+                .foregroundStyle(CapyTheme.muted)
+                .lineLimit(1)
+                .accessibilityHidden(true)
+        }
+        .minimumScaleFactor(0.5)
+    }
+
     /// Review L36: before iOS asks, one line says what the notifications are for.
     private var notificationsRequest: some View {
         Button {
@@ -346,7 +393,7 @@ struct TrainingNowView: View {
         } label: {
             Label("Allow notifications to hear the end of a rest with the screen locked", systemImage: "bell")
                 .font(.capyCaption)
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.accentText)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                 .contentShape(Rectangle())
@@ -359,16 +406,16 @@ struct TrainingNowView: View {
     private var restHeader: some View {
         HStack(alignment: .center) {
             Text("Rest")
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .font(.capyRowSubtitle.weight(.semibold))
+                .foregroundStyle(CapyTheme.muted)
             Spacer(minLength: CapyTheme.space8)
             Button {
                 restController.skip()
             } label: {
                 Text("End rest")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
-                    .padding(.horizontal, CapyTheme.space12)
+                    .foregroundStyle(CapyTheme.accentText)
+                    .padding(.leading, CapyTheme.space12)
                     .frame(minHeight: CapyTheme.minTarget)
                     .contentShape(Rectangle())
             }
@@ -377,23 +424,28 @@ struct TrainingNowView: View {
         }
     }
 
-    /// The bar that empties over the rest, in the current exercise's accent.
-    private func restBar(_ rest: RestTimer, now: Date, accent: ExerciseAccent) -> some View {
-        GeometryReader { proxy in
+    /// The bar that empties over the rest: a flat track with the time left in the accent
+    /// (issue #957, the mockup's rest card: no gradient, no per-exercise color).
+    private func restBar(_ rest: RestTimer, now: Date) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
+        return GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(CapyTheme.surfaceRaised)
-                Capsule()
-                    .fill(accent.restFill)
+                shape.fill(CapyTheme.surfaceRaised)
+                shape
+                    .fill(CapyTheme.accent)
                     .frame(width: proxy.size.width * (1 - rest.progress(at: now)))
                     .animation(reduceMotion ? nil : .linear(duration: 1), value: now)
             }
         }
-        .frame(height: 4)
+        .frame(height: 6)
         .accessibilityHidden(true)
     }
+}
 
-    // MARK: - Texts
+// MARK: - Texts
 
+// Kept in an extension so the texts don't count toward the view's type body length.
+extension TrainingNowView {
     /// "3 × 5 · 90 kg": open sets × the next set's reps (or hold) and weight.
     private func remainingText(_ exercise: PlannedExercise) -> String {
         let openSets = exercise.sortedLoggedSets.filter { !TrainingSessionModel.isCompleted($0) }

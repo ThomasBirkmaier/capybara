@@ -206,6 +206,7 @@ public enum InterchangePlanImporter {
                 let isFirstDay = weekIndex == 0 && dayIndex == 0
                 let day = TrainingDay()
                 day.date = calendar.startOfDay(for: planDay.date)
+                day.plannedStartMinute = planDay.startTime.flatMap(PlannedStartTime.minute(from:))
                 day.note = dayNote(planDay.note, blockNote: isFirstDay ? plan.block.note : nil)
                 day.sortOrder = dayIndex
                 day.iterationIndex = 0

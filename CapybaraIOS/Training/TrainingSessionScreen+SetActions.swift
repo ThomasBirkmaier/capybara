@@ -36,6 +36,15 @@ extension TrainingSessionScreen {
         if completing, TrainingSessionModel.isCompleted(set) {
             AccessibilityNotification.Announcement(String(localized: "Set saved")).post()
         }
+        // Issue #958: a saved set is felt; the last of its exercise as a success. The set that
+        // finishes the session leaves it to the session's own cue (`completeDay`).
+        if let cue = SetLogCue.after(
+            completing: completing, isCompleted: TrainingSessionModel.isCompleted(set),
+            exerciseResolved: TrainingSessionModel.isExerciseResolved(exercise),
+            finishesSession: outcome.shouldAutoFinishDay
+        ) {
+            CapyHaptics.play(CapyHaptics.moment(for: cue))
+        }
         if let record = outcome.newRecord {
             withAnimation(.easeOut(duration: 0.25)) {
                 pendingOneRMPrompt = OneRMPrompt(
@@ -172,16 +181,23 @@ extension TrainingSessionScreen {
     /// "Set logged · Undo", shown for a few seconds after a tap logged a set.
     var quickLogBanner: some View {
         HStack(spacing: CapyTheme.space12) {
-            Label("Set logged", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
+            Label {
+                Text("Set logged")
+                    .foregroundStyle(CapyTheme.ink)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(CapyTheme.success)
+            }
+            .font(.subheadline.weight(.semibold))
             Button("Undo", action: undoQuickLog)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.accentText)
         }
         .padding(.horizontal, CapyTheme.space20)
         .padding(.vertical, CapyTheme.space12)
-        .background(Capsule().fill(CapyTheme.surfaceRaised))
-        .shadow(radius: 8, y: 2)
+        // Issue #956: a hairline instead of a shadow, in the control shape (radius 14).
+        .background(CapyTheme.controlShape.fill(CapyTheme.surfaceRaised))
+        .overlay(CapyTheme.controlShape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
     }
 
     /// A tap on an open set logs it with the values the row shows (suggested weight, planned

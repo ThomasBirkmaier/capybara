@@ -35,17 +35,17 @@ struct ClaudeFactorChangesSection: View {
                 Text(verbatim: line)
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
             }
             if change.newMuscleShares != nil, !change.oldMuscleShares.isEmpty {
                 Text(verbatim: String(localized: "Before: \(sharesText(change.oldMuscleShares))"))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Text(verbatim: change.reason)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }

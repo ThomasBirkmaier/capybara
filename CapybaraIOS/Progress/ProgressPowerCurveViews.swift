@@ -16,15 +16,14 @@ struct ProgressPowerCurveCard: View {
     @State private var anchor: Date?
     /// The tapped spoke, an index of `PowerCurve.durations`.
     @State private var selected: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let overview = PowerCurve.overview(rides: rides, scale: scale, anchor: anchor ?? Date())
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                Text("Power curve")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
-                PowerCurveScaleChips(scale: $scale)
+                StatsCardTitle("Power curve")
+                ProgressScaleSegmented(scale: $scale)
                 PowerCurvePager(overview: overview) { page($0) }
                 PowerCurveRadar(overview: overview, selected: selected) { index in
                     selected = selected == index ? nil : index
@@ -35,11 +34,15 @@ struct ProgressPowerCurveCard: View {
                 Button {
                     onOpen(scale, anchor)
                 } label: {
-                    Text("Power curve over time ›")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accent)
-                        .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 2) {
+                        Text("Power curve over time")
+                        Image(systemName: "chevron.right")
+                            .accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CapyTheme.accentText)
+                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -47,8 +50,11 @@ struct ProgressPowerCurveCard: View {
             .simultaneousGesture(PowerCurvePaging.swipe(overview) { page($0) })
         }
         .onChange(of: scale) {
-            anchor = nil
-            selected = nil
+            // Issue #961: in the same motion as the scale switch.
+            withAnimation(ProgressScaleSegmented.animation(reduceMotion: reduceMotion)) {
+                anchor = nil
+                selected = nil
+            }
         }
     }
 
@@ -67,6 +73,7 @@ struct ProgressPowerCurveScreen: View {
     /// The duration picked in the chart, in seconds.
     @State private var selectedSeconds: Double?
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 240
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(rides: [PowerCurve.RideCurve], scale: TrainingTime.Scale, anchor: Date?) {
         self.rides = rides
@@ -84,7 +91,7 @@ struct ProgressPowerCurveScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 CapyCard {
                     VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                        PowerCurveScaleChips(scale: $scale)
+                        ProgressScaleSegmented(scale: $scale)
                         // Swiping pages only on the pager: across the chart a drag picks a duration.
                         PowerCurvePager(overview: overview) { page($0) }
                             .contentShape(Rectangle())
@@ -101,19 +108,22 @@ struct ProgressPowerCurveScreen: View {
                     in Capybara and imported. A second without power counts as 0 W.
                     """)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, CapyTheme.space12)
+            .padding(.top, CapyTheme.space16)
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, CapyTheme.space24)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         .navigationTitle("Power curve")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: scale) {
-            anchor = nil
-            selectedSeconds = nil
+            // Issue #961: in the same motion as the scale switch, so the lines morph in one go.
+            withAnimation(ProgressScaleSegmented.animation(reduceMotion: reduceMotion)) {
+                anchor = nil
+                selectedSeconds = nil
+            }
         }
     }
 
@@ -124,21 +134,6 @@ struct ProgressPowerCurveScreen: View {
 
 // MARK: - Controls
 
-private struct PowerCurveScaleChips: View {
-    @Binding var scale: TrainingTime.Scale
-
-    var body: some View {
-        HStack(spacing: CapyTheme.space8) {
-            // Week, month, year: from the closest look to the widest.
-            ForEach(TrainingTime.Scale.allCases.reversed(), id: \.self) { option in
-                CapyFilterChip(title: TimeText.scaleTitle(option), isSelected: scale == option, fillsWidth: true) {
-                    scale = option
-                }
-            }
-        }
-    }
-}
-
 private struct PowerCurvePager: View {
     let overview: PowerCurve.Overview
     let page: (Int) -> Void
@@ -147,33 +142,18 @@ private struct PowerCurvePager: View {
 
     var body: some View {
         HStack {
-            button("chevron.left", label: "Earlier", enabled: overview.canGoBack) { page(-1) }
+            ProgressPageButton(symbol: "chevron.left", label: "Earlier", enabled: overview.canGoBack) { page(-1) }
             Spacer()
             Text(verbatim: TimeText.periodTitle(overview.scale, overview.interval))
-                .font(.capyCardHeading)
+                .font(.capyCardTitle)
+                .foregroundStyle(CapyTheme.ink)
                 .monospacedDigit()
                 .multilineTextAlignment(.center)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 .minimumScaleFactor(0.7)
             Spacer()
-            button("chevron.right", label: "Later", enabled: overview.canGoForward) { page(1) }
+            ProgressPageButton(symbol: "chevron.right", label: "Later", enabled: overview.canGoForward) { page(1) }
         }
-    }
-
-    private func button(
-        _ symbol: String, label: LocalizedStringKey, enabled: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? CapyTheme.accent : Color.secondary.opacity(0.4))
-                .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
-                .background(Circle().fill(enabled ? CapyTheme.accent.opacity(0.14) : CapyTheme.surface))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(Text(label))
     }
 }
 
@@ -198,12 +178,12 @@ private struct PowerCurveLegend: View {
     var body: some View {
         HStack(spacing: CapyTheme.space12) {
             StatsLegendEntry(
-                color: CapyTheme.accent, label: TimeText.shortPeriodTitle(overview.scale, overview.interval)
+                color: PowerCurveStyle.periodLine, label: TimeText.shortPeriodTitle(overview.scale, overview.interval)
             )
             StatsLegendEntry(color: PowerCurveStyle.allTimeLine, label: String(localized: "All time"))
             if showsPrevious, overview.previous.rides > 0 {
                 StatsLegendEntry(
-                    color: Color.secondary,
+                    color: PowerCurveStyle.previousLine,
                     label: TimeText.shortPeriodTitle(overview.scale, overview.previousInterval)
                 )
             }
@@ -233,38 +213,46 @@ private struct PowerCurveDetail: View {
         VStack(alignment: .leading, spacing: CapyTheme.space4) {
             if let selected {
                 Text(verbatim: PowerCurveText.selectedTitle(overview, index: selected))
-                    .font(.capyLabel)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
                 Text(verbatim: PowerCurveText.selectedDetail(overview, index: selected))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             } else if overview.period.rides > 0 {
                 Text(verbatim: PowerCurveText.ridesCount(overview.period.rides))
-                    .font(.capyLabel)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
                 if let extremes = overview.closestAndFurthest {
                     Text(verbatim: PowerCurveText.extremes(overview, extremes))
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             } else {
                 Text("No ride with power in this period. The pale shape shows your bests of all time.")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CapyTheme.space12)
-        .background(RoundedRectangle(cornerRadius: CapyTheme.radiusControl).fill(CapyTheme.surfaceRaised))
+        .background(
+            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous).fill(CapyTheme.surfaceRaised)
+        )
     }
 }
 
 // MARK: - Radar
 
+/// Ride data in the ride color (#957): the period strong, all time pale, the period before a
+/// dashed grey line; the grid in hairline grey; the three areas on the rim in zone colors.
 private enum PowerCurveStyle {
-    static let periodFill = CapyTheme.accent.opacity(0.45)
-    static let allTimeFill = CapyTheme.accent.opacity(0.14)
-    static let allTimeLine = CapyTheme.accent.opacity(0.45)
-    static let grid = Color.secondary.opacity(0.18)
+    static let periodLine = CapyTheme.ride
+    static let periodFill = CapyTheme.ride.opacity(0.38)
+    static let allTimeFill = CapyTheme.ride.opacity(0.12)
+    static let allTimeLine = CapyTheme.ride.opacity(0.45)
+    static let previousLine = CapyTheme.muted
+    static let grid = CapyTheme.separator
 
     static func color(_ area: PowerCurve.Area) -> Color {
         switch area {
@@ -357,7 +345,9 @@ private struct PowerCurveRadar: View {
         if overview.period.rides > 0 {
             let period = shape(overview.period, scaleMax: scaleMax, center: center, radius: radius)
             context.fill(period, with: .color(PowerCurveStyle.periodFill))
-            context.stroke(period, with: .color(CapyTheme.accent), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+            context.stroke(
+                period, with: .color(PowerCurveStyle.periodLine), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round)
+            )
             for (index, watts) in overview.period.watts.enumerated() {
                 guard let watts else { continue }
                 let distance = radius * PowerCurve.radarRadius(watts: watts, scaleMax: scaleMax)
@@ -365,7 +355,7 @@ private struct PowerCurveRadar: View {
                 let size: CGFloat = index == selected ? 8 : 5
                 let rect = CGRect(x: dot.x - size / 2, y: dot.y - size / 2, width: size, height: size)
                 context.fill(Path(ellipseIn: rect), with: .color(CapyTheme.surface))
-                context.stroke(Path(ellipseIn: rect), with: .color(CapyTheme.accent), lineWidth: 1.4)
+                context.stroke(Path(ellipseIn: rect), with: .color(PowerCurveStyle.periodLine), lineWidth: 1.4)
             }
         }
 
@@ -390,7 +380,7 @@ private struct PowerCurveRadar: View {
             var spoke = Path()
             spoke.move(to: center)
             spoke.addLine(to: Self.point(index, distance: radius, center: center))
-            context.stroke(spoke, with: .color(PowerCurveStyle.grid.opacity(0.7)), lineWidth: 1)
+            context.stroke(spoke, with: .color(PowerCurveStyle.grid), lineWidth: CapyTheme.hairlineWidth)
         }
         for area in PowerCurve.Area.allCases {
             var arc = Path()
@@ -426,12 +416,12 @@ private struct PowerCurveRadar: View {
         let watts = overview.period.rides > 0 ? overview.period.watts[index] : nil
         return VStack(alignment: alignment, spacing: 0) {
             Text(verbatim: PowerCurveText.shortDuration(index))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.capyMicro)
+                .foregroundStyle(CapyTheme.muted)
             Text(verbatim: watts.map(PowerCurveText.watts) ?? "–")
-                .font(.caption.weight(.bold))
+                .font(.caption.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(index == selected ? CapyTheme.accent : Color.primary)
+                .foregroundStyle(index == selected ? CapyTheme.accentText : CapyTheme.ink)
         }
         .lineLimit(1)
         .fixedSize()
@@ -489,7 +479,7 @@ private struct PowerCurveChart: View {
                     yStart: .value("Period", item.low),
                     yEnd: .value("Best", item.high)
                 )
-                .foregroundStyle(CapyTheme.accent.opacity(0.14))
+                .foregroundStyle(PowerCurveStyle.allTimeFill)
                 .interpolationMethod(.monotone)
             }
             ForEach(points(overview.allTime)) { point in
@@ -506,8 +496,8 @@ private struct PowerCurveChart: View {
                     x: .value("Duration", point.seconds), y: .value("Power", point.watts),
                     series: .value("Series", "previous")
                 )
-                .foregroundStyle(Color.secondary)
-                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                .foregroundStyle(PowerCurveStyle.previousLine)
+                .lineStyle(StatsChartStyle.referenceStroke)
                 .interpolationMethod(.monotone)
             }
             ForEach(points(overview.period)) { point in
@@ -515,16 +505,16 @@ private struct PowerCurveChart: View {
                     x: .value("Duration", point.seconds), y: .value("Power", point.watts),
                     series: .value("Series", "period")
                 )
-                .foregroundStyle(CapyTheme.accent)
-                .lineStyle(StrokeStyle(lineWidth: 2.2))
+                .foregroundStyle(PowerCurveStyle.periodLine)
+                .lineStyle(StatsChartStyle.trendStroke)
                 .interpolationMethod(.monotone)
                 PointMark(x: .value("Duration", point.seconds), y: .value("Power", point.watts))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(PowerCurveStyle.periodLine)
                     .symbolSize(point.seconds == selected.map { Double(PowerCurve.durations[$0]) } ? 60 : 20)
             }
             if let selected {
                 RuleMark(x: .value("Duration", Double(PowerCurve.durations[selected])))
-                    .foregroundStyle(CapyTheme.accent.opacity(0.5))
+                    .foregroundStyle(CapyTheme.ink)
                     .lineStyle(StrokeStyle(lineWidth: 1))
             }
         }
@@ -532,22 +522,26 @@ private struct PowerCurveChart: View {
         .chartYScale(domain: domain, type: .log)
         .chartXAxis {
             AxisMarks(values: [15.0, 60, 300, 1_200, 3_600]) { value in
-                AxisGridLine()
+                StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
                 AxisValueLabel {
                     if let seconds = value.as(Double.self) {
                         Text(verbatim: PowerCurveText.shortDuration(PowerCurve.nearestIndex(seconds: seconds)))
                     }
                 }
+                .font(StatsChartStyle.axisFont)
+                .foregroundStyle(CapyTheme.muted)
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: PowerCurveText.wattTicks(in: domain)) { value in
-                AxisGridLine()
+                StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
                 AxisValueLabel {
                     if let watts = value.as(Double.self) {
                         Text(verbatim: "\(Int(watts))")
                     }
                 }
+                .font(StatsChartStyle.axisFont)
+                .foregroundStyle(CapyTheme.muted)
             }
         }
         .chartXSelection(value: $selectedSeconds)
@@ -569,34 +563,35 @@ private struct PowerCurveTable: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     Text("Best").frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .font(.capyOverline)
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 let shares = overview.period.shares(of: overview.allTime)
                 ForEach(PowerCurve.durations.indices, id: \.self) { index in
-                    Divider()
+                    Rectangle()
+                        .fill(CapyTheme.separator)
+                        .frame(height: CapyTheme.hairlineWidth)
                     HStack(alignment: .firstTextBaseline) {
                         Text(verbatim: PowerCurveText.longDuration(index))
                             .font(.capyLabel)
+                            .foregroundStyle(CapyTheme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(verbatim: overview.period.watts[index].map(PowerCurveText.watts) ?? "–")
-                                .font(.capyNum)
+                            ValueUnitText(formatted: overview.period.watts[index].map(PowerCurveText.watts) ?? "–")
                             if let share = shares[index] {
                                 Text(verbatim: PowerCurveText.percent(share))
                                     .font(.capyCaption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(CapyTheme.muted)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(verbatim: overview.allTime.watts[index].map(PowerCurveText.watts) ?? "–")
-                                .font(.capyNum)
+                            ValueUnitText(formatted: overview.allTime.watts[index].map(PowerCurveText.watts) ?? "–")
                             if let date = overview.allTime.dates[index] {
                                 Text(verbatim: PowerCurveText.day(date))
                                     .font(.capyCaption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(CapyTheme.muted)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)

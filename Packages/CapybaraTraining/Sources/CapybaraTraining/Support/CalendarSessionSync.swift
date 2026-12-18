@@ -29,12 +29,15 @@ nonisolated public enum CalendarSessionSync {
         public var rideFinishedAt: Date?
         /// What a finished session did, for the notes (`CalendarEventContent` or the ride summary).
         public var doneNotes: String
+        /// Issue #942: the session's own planned start time in minutes after midnight
+        /// (`TrainingDay.scheduledStartMinute`); it wins over the chosen time. nil = none.
+        public var startMinute: Int?
 
         public init(
             date: Date, status: TrainingDayStatus, isCycling: Bool, rideName: String = "",
             blockName: String = "", note: String = "", startedAt: Date? = nil, latestCompletedAt: Date? = nil,
             durationSeconds: Double? = nil, plannedSeconds: Int? = nil, rideStartedAt: Date? = nil,
-            rideFinishedAt: Date? = nil, doneNotes: String = ""
+            rideFinishedAt: Date? = nil, doneNotes: String = "", startMinute: Int? = nil
         ) {
             self.date = date
             self.status = status
@@ -49,6 +52,7 @@ nonisolated public enum CalendarSessionSync {
             self.rideStartedAt = rideStartedAt
             self.rideFinishedAt = rideFinishedAt
             self.doneNotes = doneNotes
+            self.startMinute = startMinute
         }
     }
 
@@ -86,8 +90,8 @@ nonisolated public enum CalendarSessionSync {
     // MARK: - New entry
 
     /// The entry "Add week to calendar" (or "Add to Calendar") creates: a finished session covers
-    /// exactly its real time; anything else lands on its day at the chosen time for its planned
-    /// length, or all day.
+    /// exactly its real time; anything else lands on its day at its own start time (issue #942),
+    /// else at the chosen time, for its planned length, or all day.
     public static func newEvent(for session: Session, times: Times, calendar: Calendar = .current) -> Event {
         if session.status == .completed, let window = actualWindow(session) {
             return Event(
@@ -95,13 +99,14 @@ nonisolated public enum CalendarSessionSync {
             )
         }
         let day = calendar.startOfDay(for: session.date)
-        let minute = session.isCycling ? times.rideStartMinute : times.strengthStartMinute
-        guard let minute else {
+        let chosen = session.isCycling ? times.rideStartMinute : times.strengthStartMinute
+        guard let minute = session.startMinute ?? chosen else {
             let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
             return Event(title: title(session), notes: notes(session), start: day, end: end, isAllDay: true)
         }
         let length = TimeInterval(session.plannedSeconds.flatMap { $0 > 0 ? $0 : nil } ?? defaultStrengthSeconds)
-        let start = day.addingTimeInterval(TimeInterval(minute * 60))
+        // By the wall clock, so a day the clocks change still starts at the written time.
+        let start = PlannedStartTime.moment(minute: minute, on: day, calendar: calendar)
         return Event(
             title: title(session), notes: notes(session), start: start, end: start + length, isAllDay: false
         )
@@ -188,7 +193,8 @@ extension CalendarSessionSync {
             latestCompletedAt: day.latestCompletedAt, durationSeconds: day.durationSeconds,
             plannedSeconds: day.isCycling ? day.plannedRideSeconds : nil,
             rideStartedAt: result?.startedAt, rideFinishedAt: result?.finishedAt,
-            doneNotes: day.status == .completed ? doneNotes(day, unit: unit) : ""
+            doneNotes: day.status == .completed ? doneNotes(day, unit: unit) : "",
+            startMinute: day.scheduledStartMinute
         )
     }
 

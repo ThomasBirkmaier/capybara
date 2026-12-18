@@ -4,6 +4,17 @@ import CapybaraTraining
 /// Texts of the heart-rate hold (issue #936): a segment whose trainer target follows the heart
 /// rate instead of a fixed number of watts.
 enum RideHoldText {
+    /// `text` in `color` with its "♥" in the heart-rate red: the red is too light to read as text
+    /// (under 4.5:1 on a light card), so only the glyph carries it.
+    static func heartTinted(_ text: String, color: Color) -> AttributedString {
+        var attributed = AttributedString(text)
+        attributed.foregroundColor = color
+        if let heart = attributed.range(of: "♥") {
+            attributed[heart].foregroundColor = CapyTheme.heartRate
+        }
+        return attributed
+    }
+
     /// "♥ Heart-rate hold 40 min" — the day's chip; nil without a hold segment.
     static func chip(_ segments: [RideSegment]) -> String? {
         let seconds = HeartRateHold.holdSeconds(segments)
@@ -126,18 +137,14 @@ struct RideHoldBar: View {
                 .accessibilityHidden(true)
             Text(verbatim: RideHoldText.status(status, band: band))
                 .font(.capyLabel)
+                .foregroundStyle(CapyTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Off", action: switchOff)
-                .buttonStyle(.bordered)
-                .tint(.secondary)
+                .buttonStyle(RideBarButtonStyle())
                 .accessibilityLabel(Text("Switch heart-rate hold off"))
         }
-        .padding(CapyTheme.space12)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(flash ? TargetCorridor.Metric.heartRate.tint.opacity(0.25) : CapyTheme.surfaceRaised)
-        )
+        .rideBarBackground(flash ? TargetCorridor.Metric.heartRate.tint.opacity(0.2) : CapyTheme.surface)
         .accessibilityElement(children: .contain)
         .onChange(of: steppedTarget) { _, new in
             guard new != nil else { return }
@@ -164,9 +171,8 @@ struct RideHoldStartLine: View {
     let segment: RideSegment
 
     var body: some View {
-        Text(verbatim: RideHoldText.startLine(segment))
+        Text(RideHoldText.heartTinted(RideHoldText.startLine(segment), color: CapyTheme.muted))
             .font(.capyCaption)
-            .foregroundStyle(TargetCorridor.Metric.heartRate.tint)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
     }
@@ -177,16 +183,18 @@ struct RideHoldCell: View {
     let segment: RideSegment
     let profile: PowerProfile?
 
+    private var band: String {
+        RideHoldText.percentBand(segment, profile: profile) ?? "♥ \(RideHoldText.bpmBand(segment))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: RideHoldText.percentBand(segment, profile: profile)
-                ?? "♥ \(RideHoldText.bpmBand(segment))")
-                .font(.capyNum)
-                .foregroundStyle(TargetCorridor.Metric.heartRate.tint)
+            Text(RideHoldText.heartTinted(band, color: CapyTheme.ink))
+                .font(.capyLabel.monospacedDigit())
                 .fixedSize()
             Text(verbatim: RideHoldText.bpmBand(segment))
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize()
         }
     }
@@ -197,7 +205,7 @@ struct RideHoldFootnote: View {
     var body: some View {
         Text(RideHoldText.footnote)
             .font(.capyCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -3,8 +3,10 @@ import SwiftData
 import CapybaraTraining
 
 /// The Plan tab (issue #515), replacing the Planning and History tabs, laid out like the Ride tab
-/// (issue #580): the week bar (issue #517), the running block as the gradient card, then
-/// "New block" and "Plan from Claude", the scheduled blocks, the drafts, and the earlier blocks.
+/// (issue #580) and ordered by topic (issue #947): the week bar (issue #517), one group of what
+/// Claude does (the week plan, a block plan, the coach notes), one card of the blocks (the running
+/// one as the header, then the scheduled blocks and the drafts) with "New block" as its last row
+/// (issue #957), the earlier blocks in one card, and the coached athletes.
 /// Which block lands where is `PlanOverview`'s call — a draft is still being planned and never
 /// starts by itself, a scheduled block waits for its first day (issue #574),
 /// exactly one started block runs, and everything closed or superseded is an earlier block.
@@ -12,6 +14,8 @@ struct PlanningScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
     @Environment(CalendarSync.self) private var calendarSync
+    @Environment(ClaudeExchangeController.self) private var exchange
+    @Environment(CoachNotesStore.self) private var coachNotes
     @Query private var blocks: [TrainingBlock]
     @Query private var profiles: [AthleteProfile]
     @Environment(\.scenePhase) private var scenePhase
@@ -21,6 +25,7 @@ struct PlanningScreen: View {
     @State private var blockToDelete: TrainingBlock?
     @State private var scheduleRequest: TrainingBlock?
     @State private var startEarlyRequest: TrainingBlock?
+    @State private var showPlanWithClaude = false
     /// "Today" for the scheduled/started split, refreshed on returning to the foreground so a
     /// scheduled block whose first day has come moves up without a relaunch.
     @State private var now = Date()
@@ -44,32 +49,25 @@ struct PlanningScreen: View {
         let overview = sections
         // Issue #580: built like the Ride tab — one scroll view of cards, the same margins, type,
         // radii and section titles (a List clipped the header's first letters at its row corners).
+        // Issue #517: this week and the next with every session of the running block and the
+        // scheduled blocks, movable by dragging. Drafts don't run (#574), so their days stay out.
+        let weekDays = ([overview.running].compactMap { $0 } + overview.scheduled)
+            .compactMap(block)
+            .flatMap(\.allDays)
         ScrollView {
-            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
-                CapyTabHeader(title: "Plan", date: now)
-                // Issue #517: this week and the next with every session of the running block and
-                // the scheduled blocks, movable by dragging. Drafts don't run (#574), so their
-                // days stay out.
-                let weekDays = ([overview.running].compactMap { $0 } + overview.scheduled)
-                    .compactMap(block)
-                    .flatMap(\.allDays)
-                if !weekDays.isEmpty {
-                    PlanWeekBar(days: weekDays, now: now)
+            // Issue #957: the sections 32 pt apart; the week and Claude's group belong together.
+            VStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
+                VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
+                    CapyTabHeader(title: "Plan", date: now)
+                    if !weekDays.isEmpty {
+                        PlanWeekBar(days: weekDays, now: now)
+                    }
+                    claudeGroup(hasWeek: !weekDays.isEmpty)
                 }
-                if let running = overview.running.flatMap(block) {
-                    runningCard(running)
-                }
-                actionsSection
-                // Issue #662: what Claude noted about the athlete; absent without a notebook.
-                CoachNotesRow(profileID: nil)
-                let scheduled = overview.scheduled.compactMap(block)
-                if !scheduled.isEmpty {
-                    blockSection(String(localized: "Scheduled"), blocks: scheduled)
-                }
-                let drafts = overview.drafts.compactMap(block)
-                if !drafts.isEmpty {
-                    blockSection(String(localized: "Drafts"), blocks: drafts)
-                }
+                blocksSection(
+                    running: overview.running.flatMap(block),
+                    upcoming: overview.scheduled.compactMap(block) + overview.drafts.compactMap(block)
+                )
                 earlierSection(overview.earlier.compactMap(block))
                 // Issue #579: the athletes planned for, below the own plan.
                 CoachedAthletesSection()
@@ -79,9 +77,9 @@ struct PlanningScreen: View {
             .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
-        .background(alignment: .top) { CapyTheme.backgroundWash.ignoresSafeArea() }
-        // Issue #572: no gear (Settings sits on Today) and no "+" ("New block" is an action
-        // below); the tab root hides its bar like Today, pushed screens keep theirs.
+        // Issue #572: no gear (Settings sits on Today) and no "+" in the bar ("New block" is the
+        // plus in the Blocks title, issue #968); the tab root hides its bar like Today, pushed
+        // screens keep theirs.
         .navigationTitle("Plan")
         .toolbarVisibility(.hidden, for: .navigationBar)
         .onChange(of: scenePhase) { _, phase in
@@ -136,6 +134,11 @@ struct PlanningScreen: View {
             }
         }
         #endif
+        .sheet(isPresented: $showPlanWithClaude) {
+            PlanWeekWithClaudeSheet()
+                .environment(exchange)
+                .environment(router)
+        }
         .sheet(isPresented: $showNewBlock) {
             BlockFormSheet(block: nil) { created in
                 router.planningPath.append(.block(created.id))
@@ -155,7 +158,10 @@ struct PlanningScreen: View {
             titleVisibility: .visible,
             presenting: blockToDelete
         ) { block in
-            Button("Delete block", role: .destructive) { delete(block) }
+            Button("Delete block", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete(block)
+            }
         } message: { _ in
             Text("""
                 All weeks, days and logged sets of this block are deleted. \
@@ -166,33 +172,107 @@ struct PlanningScreen: View {
 
     // MARK: - Sections
 
-    /// The running block as the tab's one gradient card, like "Ride free" on the Ride tab.
-    private func runningCard(_ block: TrainingBlock) -> some View {
-        Button {
+    /// Issue #947: everything Claude does for the plan in one group, right below the week it can
+    /// plan. "Plan this week" needs the exchange and a week to plan (as the week bar's button did,
+    /// issue #518); the coach notes only show with a notebook (issue #662).
+    private func claudeGroup(hasWeek: Bool) -> some View {
+        let showsWeek = exchange.isEnabled && hasWeek
+        let showsNotes = coachNotes.notes(for: nil) != nil
+        return CapyRowGroup {
+            if showsWeek {
+                Button {
+                    showPlanWithClaude = true
+                } label: {
+                    PlanBlockRowLabel(
+                        title: String(localized: "Plan this week with Claude"),
+                        caption: String(localized: "Moves days, sets notes and times"),
+                        systemImage: "calendar",
+                        iconTint: CapyTheme.accentText,
+                        card: false
+                    )
+                }
+                .buttonStyle(.plain)
+                CapyRowDivider(afterBadge: true)
+            }
+            Button {
+                router.planningPath.append(.claudeExchange)
+            } label: {
+                PlanBlockRowLabel(
+                    title: String(localized: "Plan a block with Claude"),
+                    caption: String(localized: "Export, import, paste a plan"),
+                    systemImage: "sparkles",
+                    iconTint: CapyTheme.accentText,
+                    card: false
+                )
+            }
+            .buttonStyle(.plain)
+            if showsNotes {
+                CapyRowDivider(afterBadge: true)
+                CoachNotesRow(profileID: nil, card: false)
+            }
+        }
+    }
+
+    /// Issue #947/#957: the running block, the scheduled blocks (next first) and the drafts in one
+    /// card; "New block" is the plus in the section title (issue #968).
+    private func blocksSection(running: TrainingBlock?, upcoming: [TrainingBlock]) -> some View {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+            CapySectionHeader(
+                title: String(localized: "Blocks"),
+                addLabel: String(localized: "New block"),
+                onAdd: { showNewBlock = true }
+            )
+            if running != nil || !upcoming.isEmpty {
+                CapyRowGroup {
+                    if let running {
+                        runningHeader(running)
+                    }
+                    ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, block in
+                        if index > 0 || running != nil {
+                            CapyRowDivider()
+                        }
+                        upcomingRow(block)
+                    }
+                }
+            } else {
+                CapyEmptyState.row("Blocks you plan appear here.", systemImage: "calendar", framed: true)
+            }
+        }
+    }
+
+    /// The running block, the header of the blocks card (issue #957): the name in semibold with a
+    /// "Running" tag and the progress in words, then the progress as a thin line in the strength
+    /// color across the whole card, flat on it (issue #968; the week strip is on Today). The card
+    /// clips its corners, so the long-press preview
+    /// rounds only the top ones.
+    private func runningHeader(_ block: TrainingBlock) -> some View {
+        let radius = CapyTheme.radiusCard
+        let preview = UnevenRoundedRectangle(
+            topLeadingRadius: radius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: radius,
+            style: .continuous
+        )
+        return Button {
             router.planningPath.append(.block(block.id))
         } label: {
-            HStack(spacing: CapyTheme.space12) {
-                Image(systemName: "figure.strengthtraining.traditional")
-                    .font(.system(size: 22, weight: .semibold))
-                    .frame(width: 48, height: 48)
-                    .background(Circle().fill(.white.opacity(0.18)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(block.name.isEmpty ? String(localized: "Unnamed block") : block.name)
-                        .font(.capyCardTitle)
-                    Text(block.progressCaption)
-                        .font(.capyCaption)
-                        .opacity(0.85)
-                        .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                HStack(alignment: .top, spacing: CapyTheme.space12) {
+                    runningSummary(block)
+                    Image(systemName: "chevron.right")
+                        .font(.capyCaption.weight(.semibold))
+                        .foregroundStyle(CapyTheme.faint)
+                        .padding(.top, CapyTheme.space4)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.capyCaption.weight(.semibold))
+                PlanBlockProgressLine(fraction: block.trainedFraction)
             }
-            .foregroundStyle(.white)
-            .padding(CapyTheme.cardPadding)
+            .padding(.horizontal, CapyTheme.cardPadding)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(CapyTheme.gradient))
+            .background(CapyTheme.surface)
             .contentShape(Rectangle())
+            .contentShape(.contextMenuPreview, preview)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -207,38 +287,43 @@ struct PlanningScreen: View {
         }
     }
 
-    private var actionsSection: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
-            actionRow(String(localized: "New block"), systemImage: "plus") { showNewBlock = true }
-            actionRow(String(localized: "Plan from Claude"), systemImage: "sparkles") {
-                router.planningPath.append(.claudeExchange)
+    /// The running block's name with its "Running" tag and its progress in words.
+    private func runningSummary(_ block: TrainingBlock) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                Text(block.name.isEmpty ? String(localized: "Unnamed block") : block.name)
+                    .font(.capyRowTitle.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                CapyTag(label: String(localized: "Running"), tint: CapyTheme.accentText)
             }
+            Text(block.progressCaption)
+                .font(.capyRowSubtitle)
+                .foregroundStyle(CapyTheme.muted)
+                .multilineTextAlignment(.leading)
         }
     }
 
-    /// Scheduled blocks or drafts: neither runs yet, both open in the editor.
-    private func blockSection(_ title: String, blocks: [TrainingBlock]) -> some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
-            CapySectionHeader(title: title)
-            ForEach(blocks) { block in
-                upcomingRow(block)
-            }
-        }
-    }
-
-    /// Issue #577/#580: only the latest few, like "Recent rides", with "All ›" always in the title.
+    /// Issue #577/#580: only the latest few, like "Recent rides", with "All ›" always in the title,
+    /// in one card (issue #957).
     private func earlierSection(_ earlier: [TrainingBlock]) -> some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
             CapySectionHeader(title: String(localized: "Earlier blocks"), link: String(localized: "All")) {
                 router.planningPath.append(.allEarlierBlocks)
             }
             if earlier.isEmpty {
-                Text("Finished blocks appear here.")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(earlier.prefix(Self.recentEarlierCount)) { block in
-                EarlierBlockRow(block: block) { blockToDelete = block }
+                CapyEmptyState.row("Finished blocks appear here.", systemImage: "clock.arrow.circlepath", framed: true)
+            } else {
+                CapyRowGroup {
+                    let recent = Array(earlier.prefix(Self.recentEarlierCount))
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, block in
+                        if index > 0 {
+                            CapyRowDivider()
+                        }
+                        EarlierBlockRow(block: block, card: false) { blockToDelete = block }
+                    }
+                }
             }
         }
     }
@@ -251,7 +336,8 @@ struct PlanningScreen: View {
         } label: {
             PlanBlockRowLabel(
                 title: block.name.isEmpty ? String(localized: "Unnamed block") : block.name,
-                caption: upcomingCaption(block)
+                caption: upcomingCaption(block),
+                card: false
             )
         }
         .buttonStyle(.plain)
@@ -272,18 +358,11 @@ struct PlanningScreen: View {
         }
     }
 
-    private func actionRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            PlanBlockRowLabel(title: title, caption: nil, systemImage: systemImage)
-        }
-        .buttonStyle(.plain)
-    }
-
     private func upcomingCaption(_ block: TrainingBlock) -> String {
         let first = block.lifecycleCandidate.firstDay.formatted(date: .abbreviated, time: .omitted)
         // Issue #574: a draft doesn't start by itself, so its date is only the planned one.
-        guard block.isPlanningFinished else { return String(localized: "Not scheduled yet · from \(first)") }
-        return String(localized: "Starts \(first)")
+        guard block.isPlanningFinished else { return String(localized: "Draft · not scheduled yet · from \(first)") }
+        return String(localized: "Scheduled · starts \(first)")
     }
 
     // MARK: - Actions

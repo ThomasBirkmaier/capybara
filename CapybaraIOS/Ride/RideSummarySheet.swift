@@ -74,6 +74,7 @@ struct RideSummarySheet: View {
                     skippedSection
                 }
             }
+            .textCase(nil)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .background(CapyTheme.background)
@@ -105,7 +106,7 @@ struct RideSummarySheet: View {
                     Text(verbatim: "\(IOSFormat.stopwatch(segment.skip.ridden)) / "
                         + IOSFormat.stopwatch(TimeInterval(segment.skip.planned)))
                         .font(.capyNum)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(CapyTheme.ink)
                 } label: {
                     Text(segment.name)
                     Text("Skipped at \(IOSFormat.stopwatch(segment.skip.skippedAt))")
@@ -127,15 +128,13 @@ struct RideSummarySheet: View {
                 .frame(maxWidth: 96)
                 .focused($focusedField)
             Text(unit)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
     private func measuredRow(_ title: String, _ value: Double, unit: String) -> some View {
         LabeledContent {
-            Text(verbatim: "\(Int(clampingRounded: value)) \(unit)")
-                .font(.capyNum)
-                .foregroundStyle(.primary)
+            ValueUnitText("\(Int(clampingRounded: value))", unit: unit)
         } label: {
             Text(title)
         }

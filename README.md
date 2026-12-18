@@ -49,7 +49,9 @@ The screens use the app's demo data.
 
 - **Plan** blocks of strength and ride days (block → cycle → day → exercise), with progression and deloads.
 - **Train** set by set, with loads from your 1RM and target RPE, PR detection and a rest timer on the lock screen.
-- **Ride** on a smart trainer in ERG mode, with power, cadence and heart rate over Bluetooth.
+- **Ride** on a smart trainer in ERG mode, with power, cadence and heart rate over Bluetooth, the running
+  interval on the lock screen and a light countdown you feel before each interval change.
+- **Look** the way you like: five calm color schemes, each with its own app icon, in light and dark.
 - **Import** rides from a Garmin Edge over Bluetooth, from files or from a Strava archive, without duplicates.
 - **Review** 1RM trends, blocks, training load across lifting and riding, and your power profile.
 - **Learn the athlete**: 1RM from everyday sets, a personal load curve, exercise factors, FTP and LTHR from
@@ -100,15 +102,15 @@ Tests and linting: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 | Path | Contents |
 | --- | --- |
 | `CapybaraIOS/` | SwiftUI app shell, grouped by tab and feature |
-| `CapybaraLiveActivity/`, `CapybaraShared/` | the rest timer's Live Activity on the lock screen |
-| `Packages/CapybaraTraining/` | the whole domain: models, engines, exercise catalog, tests; the app links only this |
+| `CapybaraLiveActivity/`, `CapybaraShared/` | the rest timer's and the ride's Live Activities on the lock screen; a "This week" home-screen widget is built but not yet in the app |
+| `Packages/CapybaraTraining/` | the whole domain: models, engines, exercise catalog, tests; the app links only this. Its small `CapybaraDesignTokens` library (color schemes, contrast) is shared with the lock screen extension |
 | `Packages/CapybaraMCP/` | optional MCP server for Claude Desktop ([setup](docs/interchange/mcp-server.md)) |
 | `docs/interchange/` | file formats and [calculation rules](docs/interchange/calculation-rules.md) |
 | `docs/design/` | the design language the UI follows |
 | `spec/` | requirements with acceptance criteria, each criterion tied to a test, kept with ReqSeq |
 | `tools/recalc/` | a second calculator in Python that recalculates an export from the docs alone |
 
-The Xcode project and scheme are called `Capybara-iOS`, the app itself Capybara. About 2,300 Swift Testing
+The Xcode project and scheme are called `Capybara-iOS`, the app itself Capybara. About 2,700 Swift Testing
 tests cover the domain package and the MCP server, and SwiftLint is kept clean. Its privacy manifest
 (`CapybaraIOS/PrivacyInfo.xcprivacy`) declares no tracking and why each system API is used. [`CLAUDE.md`](CLAUDE.md) holds
 the rules the app is built by. Numbers like #593 in comments and docs refer to the private issue tracker
@@ -120,7 +122,7 @@ A published snapshot of an app I build for my own training, without feature requ
 Fork it and make it yours. [MIT](LICENSE) © 2026 Thomas Birkmaier
 
 The MIT license covers the code and docs. The name Capybara, the logo and the app icon
-(`docs/assets/logo-*`, `hero-banner.png`, `social-preview.png`, `CapybaraIOS/Assets.xcassets/AppIcon.appiconset/`)
+(`docs/assets/logo-*`, `hero-banner.png`, `social-preview.png`, `CapybaraIOS/Assets.xcassets/AppIcon*.appiconset/`)
 are not covered: they stay mine, so a fork needs its own name, logo and icon.
 
 Apple, the Apple logo and App Store are trademarks of Apple Inc., registered in the U.S. and other

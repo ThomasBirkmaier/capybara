@@ -799,6 +799,7 @@ enum TrainingBackupFixture {
         day.rideTemplateId = "threshold-3x8"
         day.ridePlanPercent = 5
         day.rideOriginRaw = "free"
+        day.plannedStartMinute = 1_110
         context.insert(day)
         day.cycle = cycle
         let planned = TrainingDay()

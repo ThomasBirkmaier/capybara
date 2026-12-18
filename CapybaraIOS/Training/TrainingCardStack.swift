@@ -76,7 +76,7 @@ struct TrainingCardStack<Header: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header()
-                LazyVStack(spacing: 14) {
+                LazyVStack(spacing: CapyTheme.cardGap) {
                     ForEach(exercises) { exercise in
                         card(for: exercise, isFocused: true)
                             .disabled(isLocked)
@@ -87,7 +87,7 @@ struct TrainingCardStack<Header: View>: View {
                     }
                 }
                 .padding(.horizontal, CapyTheme.screenMargin)
-                .padding(.bottom, CapyTheme.space20)
+                .padding(.bottom, CapyTheme.sectionGap)
             }
         }
         .trainingConfirmations($confirmations, actions: actions)

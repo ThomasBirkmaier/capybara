@@ -105,7 +105,9 @@ struct ExerciseCardView: View {
     }
 
     var body: some View {
-        CapyCard(padding: 12) {
+        // 12 pt rather than the card's 16: the set rows carry their own 12 pt inset, and the fixed
+        // value columns need the width on the smallest phones.
+        CapyCard(padding: CapyTheme.space12) {
             if isCollapsed {
                 collapsedContent
             } else {
@@ -173,7 +175,7 @@ struct ExerciseCardView: View {
                         // outcomes are also exposed as named accessibility actions.
                         SwipeableRow(
                             rightSystemImage: "square.and.pencil",
-                            rightTint: CapyTheme.accent,
+                            rightTint: CapyTheme.accentText,
                             rightActionLabel: String(localized: "Log set"),
                             leftActionLabel: String(localized: "Remove set")
                         ) {
@@ -219,8 +221,8 @@ struct ExerciseCardView: View {
             }
             if exercise.plannedSets == 0 {
                 Text("Added at the gym")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             }
             if !exercise.sortedLoggedSets.isEmpty {
                 setStrip(height: 22)
@@ -275,34 +277,31 @@ struct ExerciseCardView: View {
 
     // MARK: - Shared header pieces
 
+    /// The exercise's kind symbol in the strength color: the card is strength data (§1.3).
     private var kindIcon: some View {
-        CapyIconBadge(systemImage: kind.symbolName, tint: kind.tint)
+        CapyIconBadge(systemImage: kind.symbolName, tint: CapyTheme.strength)
     }
 
     private var nameText: some View {
         Text(exercise.displayName ?? String(localized: "Choose exercise"))
-            .font(.capyCardHeading)
+            .font(.capyCardTitle)
+            .foregroundStyle(CapyTheme.ink)
     }
 
     @ViewBuilder
     private var substitutedBadge: some View {
         if exercise.loggedExercise != nil {
-            CapyTag(label: String(localized: "substituted"), tint: .orange)
+            CapyTag(label: String(localized: "substituted"), tint: CapyTheme.cautionText)
         }
     }
 
-    /// Issue #415: a quiet capsule marking a skipped exercise, styled like `progressChip` — shown
+    /// Issue #415: a quiet neutral tag marking a skipped exercise, like `progressChip` — shown
     /// next to the name in both the full and collapsed headers, and in read-only mode too (a
     /// skipped exercise stays labeled when viewed from History).
     @ViewBuilder
     private var skippedBadge: some View {
         if isSkipped {
-            Text("Skipped")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, CapyTheme.space8)
-                .padding(.vertical, CapyTheme.space4)
-                .background(Capsule().fill(CapyTheme.surfaceRaised))
+            CapyTag(label: String(localized: "Skipped"))
         }
     }
 
@@ -336,11 +335,12 @@ struct ExerciseCardView: View {
         Menu {
             ExerciseOptionsMenuItems(exercise: exercise, model: model, actions: actions)
         } label: {
+            // A round symbol button on the card: raised grey, the symbol muted (§4).
             Image(systemName: "ellipsis")
                 .font(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
-                .background(Color.secondary.opacity(0.12), in: Circle())
+                .background(CapyTheme.surfaceRaised, in: Circle())
         }
         .accessibilityLabel(Text("Exercise options"))
     }
@@ -384,8 +384,8 @@ struct ExerciseCardView: View {
             Text("RPE")
                 .frame(width: SetColumnWidth.rpe)
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
+        .font(.capyMicro)
+        .foregroundStyle(CapyTheme.muted)
         .padding(.horizontal, 12)
     }
 
@@ -493,33 +493,37 @@ struct ExerciseCardView: View {
         .animation(.easeInOut(duration: 0.2), value: canUndoDelete)
     }
 
+    /// A button inside the card: radius 10, concentric with the card's (§4).
+    private var inCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
+    }
+
     private var undoButton: some View {
         Button(action: actions.undoDelete) {
             Image(systemName: "arrow.uturn.backward")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(CapyTheme.accent)
-                .frame(width: 52)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(CapyTheme.accent.opacity(0.35), lineWidth: 1)
-                )
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(width: 52, height: CapyTheme.minTarget)
+                .background(CapyTheme.surfaceRaised, in: inCardShape)
+                .contentShape(inCardShape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Undo delete"))
     }
 
+    /// Adding is dashed (design language §6): the `CapyDashedButton` outline in the in-card shape.
     private var addSetRow: some View {
         Button(action: actions.addSet) {
             Label("Add set", systemImage: "plus")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(CapyTheme.accentTintQuiet)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+                .overlay(
+                    inCardShape.strokeBorder(
+                        CapyTheme.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                    )
                 )
+                .contentShape(inCardShape)
         }
         .buttonStyle(.plain)
     }
@@ -528,7 +532,7 @@ struct ExerciseCardView: View {
 // MARK: - Set progress (issue #526)
 
 extension ExerciseCardView {
-    /// Issue #526: the sets as a profile strip (`CapyStepStrip`) — done purple, the next set white
+    /// Issue #526: the sets as a profile strip (`CapyStepStrip`) — done in `strength`, the next set ink
     /// and breathing, open raised grey; heights follow the logged weight, else the weight the row
     /// shows (its target, else the suggestion's mid — a range-only plan has no plan weight).
     private func setStrip(height: CGFloat) -> some View {
@@ -568,16 +572,16 @@ extension ExerciseCardView {
         }
     }
 
-    /// Completed/total sets as a capsule chip, styled like the session header's date/stopwatch
+    /// Completed/total sets as a tag (radius 7, issue #956), styled like the session header's date/stopwatch
     /// chips (`SessionHeaderView`). "0/n" (from the plan) before any set is materialized.
     private var progressChip: some View {
         let progress = TrainingSessionModel.completedSetProgress(for: exercise)
         return Text("\(progress.completed)/\(progress.total)")
-            .font(.capyNum)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, CapyTheme.space12)
+            .font(.capyTag)
+            .foregroundStyle(CapyTheme.muted)
+            .padding(.horizontal, CapyTheme.space8)
             .padding(.vertical, CapyTheme.space4)
-            .background(Capsule().fill(CapyTheme.surfaceRaised))
+            .capyTagBackground()
             .accessibilityLabel(Text("\(progress.completed) of \(progress.total) sets completed"))
     }
 }

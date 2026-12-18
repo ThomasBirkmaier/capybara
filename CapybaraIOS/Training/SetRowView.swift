@@ -148,7 +148,7 @@ struct SetRowView: View {
             withHistory(
                 Text("BW")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary),
+                    .foregroundStyle(CapyTheme.muted),
                 history: nil
             )
             .frame(width: SetColumnWidth.weight)
@@ -176,7 +176,7 @@ struct SetRowView: View {
                     Text(rangeText)
                         .font(.subheadline)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary),
+                        .foregroundStyle(CapyTheme.muted),
                     history: nil
                 )
             } else {
@@ -186,15 +186,17 @@ struct SetRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A read-only value: accent + bold on the active row, plain otherwise, with an optional unit
+    /// A read-only value: accent on the active row, strong when logged, quiet while planned, with an optional unit
     /// suffix (weight). Delegates to the shared `ReadOnlyValueLabel` so a value restyle reaches both
     /// this card and `ValueStepCell`'s read-only state (issue #237); the active row maps to highlight.
     private func valueLabel(_ text: String, unit: String? = nil) -> some View {
         ReadOnlyValueLabel(
             text: text,
-            unit: unit.map { LocalizedStringKey($0) },
+            unit: unit,
             isHighlighted: state == .active,
-            isProminent: true
+            isProminent: true,
+            // Issue #955: what was done reads strong, what is still planned quiet.
+            emphasis: state == .completed ? .done : .planned
         )
     }
 
@@ -215,8 +217,8 @@ struct SetRowView: View {
         }
     }
 
-    /// The quiet history line itself: `.caption2`, rounded + monospaced digits (matching the
-    /// numeric value family), tertiary — quieter than the row's own value — no unit suffix. `nil`
+    /// The quiet history line itself: `.caption2`, monospaced digits (matching the numeric
+    /// value family), `muted` and smaller than the row's own value, no unit suffix. `nil`
     /// renders an invisible placeholder that still occupies the line's height.
     private func historyLine(_ text: String?) -> some View {
         Group {
@@ -229,35 +231,34 @@ struct SetRowView: View {
             }
         }
         .font(.caption2)
-        .fontDesign(.rounded)
         .monospacedDigit()
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(CapyTheme.muted)
         .lineLimit(1)
     }
 
     /// Issue #526: a logged set's green check on 16 % green, like the ride's done states.
     private var doneCheck: some View {
         Image(systemName: "checkmark")
-            .font(.caption.weight(.heavy))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(CapyTheme.success)
             .frame(width: 22, height: 22)
-            .background(Circle().fill(CapyTheme.success.opacity(0.16)))
+            .background(Circle().fill(CapyTheme.successTint))
             .accessibilityLabel(Text("Done"))
     }
 
-    /// Issue #526: the next set glows softly — 12 % purple with a breathing purple edge — instead
-    /// of the gradient outline; the screen's one gradient is the Finish button.
+    /// Issue #526: the next set is selected — the quiet `tint` wash with a steady edge in
+    /// `accentText` (issue #957) — instead of the former gradient outline; the screen's one primary
+    /// is the Finish button. Rows sit on the card, so their corners take the in-card radius (10).
     @ViewBuilder
     private var rowBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
         switch state {
         case .active:
             shape
-                .fill(CapyTheme.accentTintQuiet)
+                .fill(CapyTheme.tint)
                 .overlay(
                     shape
-                        .strokeBorder(CapyTheme.accent, lineWidth: 1.5)
-                        .capyBreathe(low: 0.35)
+                        .strokeBorder(CapyTheme.accentText, lineWidth: 1.5)
                 )
         case .completed:
             shape.fill(CapyTheme.surfaceRaised)
@@ -358,7 +359,7 @@ struct SetRowView: View {
         Button(action: action) {
             Image(systemName: "play.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.accentText)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }

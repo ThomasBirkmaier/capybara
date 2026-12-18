@@ -238,14 +238,11 @@ struct TrainingSessionScreen: View {
                     sessionCards(day)
                 }
             } else {
-                ContentUnavailableView(
-                    "Training day not found",
-                    systemImage: "questionmark.circle"
-                )
-                .onAppear(perform: healStrandedSession)
+                CapyEmptyState.page("Training day not found", message: "It may have been deleted.")
+                    .onAppear(perform: healStrandedSession)
             }
         }
-        .background(CapyTheme.sheetBackground)
+        .background(CapyTheme.background)
         .environment(\.loadCurves, loadCurves)
         // Issue #389: pushed onto whichever tab opened it — hides that tab's tab bar ("no tab bar
         // in the gym") and this screen's own navigation-bar BACKGROUND only, deliberately not the
@@ -271,6 +268,7 @@ struct TrainingSessionScreen: View {
         .sessionDeleteConfirmation($dayToDelete)
         .confirmationDialog("Reset this session?", isPresented: $showResetConfirmation, titleVisibility: .visible) {
             Button("Reset session", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
                 if let day { resetStart(day) }
             }
         } message: {
@@ -637,7 +635,7 @@ extension TrainingSessionScreen {
                     } label: {
                         Label("Summary", systemImage: "chevron.left")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                             .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -703,6 +701,8 @@ extension TrainingSessionScreen {
     /// "Show all sets" leads back to the now read-only cards.
     func completeDay(_ day: TrainingDay) {
         flow(day).finish(now: Date())
+        // Issue #958: the finished session is felt.
+        CapyHaptics.play(.sessionFinished)
         showsSetsOfFinishedDay = false
         RestTimerController.shared.endSession(dayID: dayID)
         trainingBackup?.sessionEnded()

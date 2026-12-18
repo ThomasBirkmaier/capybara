@@ -1,9 +1,8 @@
 import SwiftUI
 import CapybaraTraining
 
-/// iOS presentation of the Core `MuscleGroup`: localized name, SF symbol and the fixed tint
-/// the tonnage sheet's group cards and sankey ribbons use. Presentation only — Core stays
-/// UI-free.
+/// iOS presentation of the Core `MuscleGroup`: localized name, SF symbol and the color its
+/// shares are drawn in. Presentation only — Core stays UI-free.
 extension MuscleGroup {
 
     var displayName: String {
@@ -42,21 +41,10 @@ extension MuscleGroup {
         }
     }
 
+    /// A group's share is strength data, so every group draws in `strength` (design language:
+    /// color on data only for strength and ride). Where neighbours must stay apart, the view
+    /// varies the opacity (the sankey's ribbons), never the hue; the name tells the groups apart.
     var tint: Color {
-        switch self {
-        case .chest:             CapyTheme.accentAlt
-        case .shoulders:         .orange
-        case .triceps:           .yellow
-        case .biceps:            .red
-        case .forearms:          .brown
-        case .latsUpperBack:     .blue
-        case .lowerBackErectors: .indigo
-        case .trapsNeck:         .cyan
-        case .core:              .mint
-        case .quads:             CapyTheme.accent
-        case .hamstrings:        .teal
-        case .glutes:            .green
-        case .calves:            .gray
-        }
+        CapyTheme.strength
     }
 }

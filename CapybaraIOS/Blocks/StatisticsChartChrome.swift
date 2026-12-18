@@ -4,32 +4,40 @@ import CapybaraTraining
 
 /// Chart chrome shared by the Statistics screen's Exercise segment surfaces — the block trend
 /// (`LiftProgressionView`) and the all-time history (`ExerciseHistoryView`, issue #431): the
-/// elevated card around a chart, its empty note, its legend key and the y-domain helper.
+/// card around a chart, its empty note, its legend key and the y-domain helper.
 
-/// A ride-style card around one chart (issue #527): heavy rounded title, an optional short
-/// context on the right ("Plan 9–11 t", "ab RPE 7"), the rim card surface from #525.
+/// The card around one chart (issue #527, restyled in #957): the card title, and on the right an
+/// optional short context ("first working set", "Jun – Nov") and the chart's unit, which stands
+/// at the axis instead of in the title or after every value (design language §6, "Charts").
 struct StatsChartCard<Content: View>: View {
     let title: LocalizedStringKey
     var detail: String?
+    var unit: String?
     let content: Content
 
-    init(_ title: LocalizedStringKey, detail: String? = nil, @ViewBuilder content: () -> Content) {
+    init(
+        _ title: LocalizedStringKey, detail: String? = nil, unit: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.detail = detail
+        self.unit = unit
         self.content = content()
     }
 
     var body: some View {
+        let trailing = [detail, unit].compactMap { $0 }.filter { !$0.isEmpty }
         VStack(alignment: .leading, spacing: CapyTheme.rowGap) {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                 Text(title)
-                    .font(.capyCardHeading)
-                    .foregroundStyle(.primary)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: CapyTheme.space8)
-                if let detail {
-                    Text(verbatim: detail)
+                if !trailing.isEmpty {
+                    Text(verbatim: trailing.joined(separator: " · "))
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .lineLimit(1)
                 }
             }
@@ -38,32 +46,64 @@ struct StatsChartCard<Content: View>: View {
         .padding(CapyTheme.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .capyRimSurface()
-        .capyRoundedType()
+        .environment(\.capyInsideCard, true)
+        .monospacedDigit()
     }
 }
 
-/// The ride-style chart vocabulary (issue #527) every statistics chart draws with: quiet axes,
-/// the plan corridor as a soft purple band, muted mini-chart lines, and a plot that draws itself
-/// in (`capyDrawIn`, static under Reduce Motion).
+/// A card's title on the statistics and Progress screens (#957): the card title role in `ink`,
+/// a header for VoiceOver — the former muted uppercase eyebrow.
+struct StatsCardTitle: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.capyCardTitle)
+            .foregroundStyle(CapyTheme.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The chart vocabulary every statistics chart draws with (issue #527, design language §6
+/// "Charts", #957): solid hairline grid lines, small `muted` axis labels, the trend as a 2.2 pt
+/// line in the data color (`strength`, or `ride` for ride data) on a band of the same color at
+/// 12 %, single days as `faint` dots and a tracked reference as a dashed `muted` line. The plot
+/// stands still when it appears: motion only answers an action (design language §8).
 enum StatsChartStyle {
-    /// The planned range behind a line, like the target corridor on the ride cards.
-    static let corridorFill = CapyTheme.accent.opacity(0.16)
+    /// The trend's band (and the legend key of it) in strength's color.
+    static let corridorFill = bandFill(CapyTheme.strength)
+    /// A plan's range behind a planned line: quiet, since a plan isn't done data.
+    static let planCorridorFill = CapyTheme.muted.opacity(0.14)
     /// History charts (issue #724): the trend line in front, single days as quiet dots behind it,
     /// reference lines (best so far, tracked or entered value) thin and dashed.
-    static let trendStroke = StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
-    static let dayDot = CapyTheme.accent.opacity(0.38)
-    static let dayDotSize: CGFloat = 12
+    static let trendStroke = StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+    static let dayDot = CapyTheme.faint
+    static let dayDotSize: CGFloat = 20
     /// A second kind of single reading on the same chart (the FTP read from the heart rate).
-    static let otherDot = Color.secondary.opacity(0.5)
-    static let referenceStroke = StrokeStyle(lineWidth: 1.3, dash: [3, 3])
-    static let referenceColor = Color.secondary
+    static let otherDot = CapyTheme.muted
+    static let referenceStroke = StrokeStyle(lineWidth: 1.2, dash: [3, 3])
+    static let referenceColor = CapyTheme.muted
     static let referenceMarkerSize: CGFloat = 24
-    /// Axis labels: small, bold, muted.
-    static let axisFont = Font.caption2.weight(.bold)
+    /// A planned line: dashed and `muted`, quieter than what was done.
+    static let plannedStroke = StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 3])
+    static let plannedColor = CapyTheme.muted
+    /// A done line that isn't the trend (plan vs. actual): solid in the data color.
+    static let doneStroke = StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+    /// Axis labels: the small medium label role inside graphics, in `muted`.
+    static let axisFont = Font.capyMicro
 
-    /// A barely-there dashed gridline — orientation only, the data stays the loud thing.
+    /// The band behind a trend in `color`.
+    static func bandFill(_ color: Color) -> Color {
+        color.opacity(0.12)
+    }
+
+    /// A solid hairline grid line — orientation only, the data stays the loud thing.
     static var gridLine: AxisGridLine {
-        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+        AxisGridLine(stroke: StrokeStyle(lineWidth: CapyTheme.hairlineWidth))
     }
 
     /// The default value axis in the quiet style.
@@ -71,16 +111,7 @@ enum StatsChartStyle {
     static var quietAxis: some AxisContent {
         AxisMarks { _ in
             gridLine.foregroundStyle(CapyTheme.separator)
-            AxisValueLabel().font(axisFont)
-        }
-    }
-}
-
-extension View {
-    /// The plot area draws itself in from the leading edge when the chart appears (issue #527).
-    func statsChartMotion() -> some View {
-        chartPlotStyle { plot in
-            plot.capyDrawIn()
+            AxisValueLabel().font(axisFont).foregroundStyle(CapyTheme.muted)
         }
     }
 }
@@ -95,8 +126,8 @@ struct StatsEmptyNote: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.capyCaption)
+            .foregroundStyle(CapyTheme.muted)
             .padding(.vertical, CapyTheme.space8)
     }
 }
@@ -110,7 +141,7 @@ struct StatsLegendEntry: View {
     var body: some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 8, height: 8)
-            Text(label).font(.caption).foregroundStyle(Color.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.caption).foregroundStyle(CapyTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 }
@@ -127,11 +158,13 @@ struct StatsLegendKey: View {
 
     let kind: Kind
     let label: String
+    /// The trend's data color: `strength`, or `ride` for ride data.
+    var color: Color = CapyTheme.strength
 
     var body: some View {
         HStack(spacing: 5) {
             swatch
-            Text(label).font(.caption).foregroundStyle(Color.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.caption).foregroundStyle(CapyTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 
@@ -140,9 +173,11 @@ struct StatsLegendKey: View {
         case .trend(let band):
             ZStack {
                 if band {
-                    Capsule().fill(StatsChartStyle.corridorFill).frame(width: 18, height: 8)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(StatsChartStyle.bandFill(color))
+                        .frame(width: 18, height: 8)
                 }
-                Capsule().fill(CapyTheme.accent).frame(width: 16, height: 2.4)
+                RoundedRectangle(cornerRadius: 1, style: .continuous).fill(color).frame(width: 16, height: 2.2)
             }
             .frame(width: 18, height: 10)
         case .dayDots:
@@ -172,12 +207,13 @@ struct StatsLegendRow<Content: View>: View {
     }
 }
 
-/// The trend of a history chart (issue #724): the band as a soft area and the value as the
-/// accent line, both eased between samples, one series per segment so a break stays open.
+/// The trend of a history chart (issue #724): the band as a soft area and the value as a line in
+/// the data color (`strength` unless given, #957), both eased between samples, one series per
+/// segment so a break stays open.
 enum StatsTrendMarks {
     @ChartContentBuilder
     static func trend(
-        _ segments: [[SmoothedTrend.Sample]], showsBand: Bool = true,
+        _ segments: [[SmoothedTrend.Sample]], showsBand: Bool = true, color: Color = CapyTheme.strength,
         formatted: @escaping (Double) -> String = { IOSFormat.weight($0) }
     ) -> some ChartContent {
         ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
@@ -190,7 +226,7 @@ enum StatsTrendMarks {
                         series: .value("Band", "band \(index)")
                     )
                     .interpolationMethod(.monotone)
-                    .foregroundStyle(StatsChartStyle.corridorFill)
+                    .foregroundStyle(StatsChartStyle.bandFill(color))
                 }
                 LineMark(
                     x: .value("Date", sample.date, unit: .day),
@@ -199,7 +235,7 @@ enum StatsTrendMarks {
                 )
                 .interpolationMethod(.monotone)
                 .lineStyle(StatsChartStyle.trendStroke)
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(color)
                 .accessibilityLabel(Text(sample.date.formatted(date: .abbreviated, time: .omitted)))
                 .accessibilityValue(Text(verbatim: "\(String(localized: "Trend")) \(formatted(sample.value))"))
             }

@@ -24,22 +24,22 @@ struct RideHistoryLink: View {
                 showsSheet = true
             }
         } label: {
-            CapyCard(style: .classic, padding: CapyTheme.space12) {
-                HStack(spacing: CapyTheme.space8) {
-                    Image(systemName: "chart.line.uptrend.xyaxis")
-                    Text(title)
-                    Spacer(minLength: 0)
-                    Text("\(rideCount) rides")
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+            // Issue #957: a list row on its own card: grey symbol, `ink` title, the count as the
+            // row's value, a `faint` chevron.
+            HStack(spacing: CapyTheme.space12) {
+                CapyIconBadge(systemImage: "chart.line.uptrend.xyaxis")
+                Text(title)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                Spacer(minLength: 0)
+                Text("\(rideCount) rides")
+                    .font(.capyRowValue)
+                    .foregroundStyle(CapyTheme.muted)
+                Image(systemName: "chevron.right")
+                    .font(.capyCaption.weight(.semibold))
+                    .foregroundStyle(CapyTheme.faint)
             }
+            .capyRowCard()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

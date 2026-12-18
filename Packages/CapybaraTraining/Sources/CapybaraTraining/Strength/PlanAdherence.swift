@@ -89,11 +89,44 @@ public enum PlanAdherence {
         public var rpeDeviation: Double?
     }
 
+    /// The two groups the weekly RPE line splits into (issue #949): main lifts with their
+    /// variations, and accessories. Warm-ups, mobility, stretches and rehab belong to neither.
+    public enum RPEGroup: Equatable, Sendable {
+        case main
+        case accessory
+
+        init?(_ kind: ExerciseKind) {
+            switch kind {
+            case .mainLift, .variation: self = .main
+            case .accessory: self = .accessory
+            case .warmUp, .mobility, .stretch, .rehab: return nil
+            }
+        }
+    }
+
+    /// One week's RPE deviation per group (issue #949), same rule as `Summary.rpeDeviation`.
+    public struct WeekRPE: Equatable, Identifiable {
+        /// The week's `TrainingCycle.id`.
+        public var id: UUID
+        /// Raw cycle name, possibly empty.
+        public var name: String
+        public var isDeload: Bool
+        /// Mean of `actual − planned` RPE over the week's main-lift and variation sets; nil
+        /// without such a set.
+        public var main: Double?
+        public var mainSets: Int
+        /// The same over the week's accessory sets.
+        public var accessory: Double?
+        public var accessorySets: Int
+    }
+
     /// One planned-vs-actual RPE comparison: the difference in RPE points, tagged with the
-    /// slot's main lift (nil for anything else) for the per-lift breakdown.
+    /// slot's main lift (nil for anything else) for the per-lift breakdown and with the group of
+    /// the exercise done for the weekly line.
     private struct RPEPair {
         var deviation: Double
         var mainLiftID: UUID?
+        var group: RPEGroup?
     }
 
     /// Raw counts/pairs before the final ratio/mean reduction — shared shape for a
@@ -157,6 +190,28 @@ public enum PlanAdherence {
             mainLifts: mainLiftDeviations(blockBasis),
             days: breakdowns
         )
+    }
+
+    /// The RPE deviation per week of the block (issue #949), one entry per cycle in `cycles`'
+    /// order, split into main lifts with variations and accessories. Same pairs as `summary`:
+    /// strength days that aren't planned any more, sets with both a planned and a logged RPE,
+    /// grouped by the exercise done. A day without a cycle counts in `summary` but in no week.
+    public static func weeklyRPE(days: [TrainingDay], cycles: [TrainingCycle]) -> [WeekRPE] {
+        var pairsByCycle: [UUID: [RPEPair]] = [:]
+        for day in days where !day.isCycling && day.status != .planned {
+            guard let cycleID = day.cycle?.id else { continue }
+            pairsByCycle[cycleID, default: []] += dayBasis(day).rpePairs
+        }
+        return cycles.map { cycle in
+            let pairs = pairsByCycle[cycle.id] ?? []
+            let main = pairs.filter { $0.group == .main }.map(\.deviation)
+            let accessory = pairs.filter { $0.group == .accessory }.map(\.deviation)
+            return WeekRPE(
+                id: cycle.id, name: cycle.name, isDeload: cycle.isDeloadWeek,
+                main: mean(main), mainSets: main.count,
+                accessory: mean(accessory), accessorySets: accessory.count
+            )
+        }
     }
 
     /// Groups the RPE pairs by main lift — one `LiftDeviation` per lift with any pair, by name.
@@ -242,6 +297,7 @@ public enum PlanAdherence {
 
         let target = slot.effectiveExercise?.target ?? .reps
         let mainLift = slot.effectiveExercise.flatMap { $0.kind == .mainLift ? $0 : nil }
+        let group = slot.effectiveExercise.flatMap { RPEGroup($0.kind) }
         if let mainLift { basis.mainLiftNames[mainLift.id] = mainLift.name }
         for (index, plan) in slot.resolvedSetPlans.enumerated() {
             guard let actual = performed.first(where: { $0.setIndex == index }) else { continue }
@@ -250,7 +306,9 @@ public enum PlanAdherence {
                 if actual.reps >= plan.reps { basis.fullRepsSets += 1 }
             }
             if plan.rpe > 0, let actualRPE = actual.rpe, actualRPE > 0 {
-                basis.rpePairs.append(RPEPair(deviation: actualRPE - plan.rpe, mainLiftID: mainLift?.id))
+                basis.rpePairs.append(RPEPair(
+                    deviation: actualRPE - plan.rpe, mainLiftID: mainLift?.id, group: group
+                ))
             }
         }
     }

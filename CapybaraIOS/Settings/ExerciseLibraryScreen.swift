@@ -68,12 +68,9 @@ struct ExerciseLibraryScreen: View {
     var body: some View {
         List {
             if exercises.isEmpty {
-                ContentUnavailableView(
+                CapyEmptyState.page(
                     "No exercises yet",
-                    systemImage: "books.vertical",
-                    description: Text(
-                        "Main lifts carry a 1RM, variations derive theirs via a factor."
-                    )
+                    message: "Main lifts carry a 1RM, variations derive theirs via a factor."
                 )
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -107,6 +104,7 @@ struct ExerciseLibraryScreen: View {
                 }
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .searchable(text: $searchText, prompt: Text("Search or create an exercise"))
         // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
@@ -135,7 +133,10 @@ struct ExerciseLibraryScreen: View {
             titleVisibility: .visible,
             presenting: exerciseToDelete
         ) { exercise in
-            Button("Delete exercise", role: .destructive) { delete(exercise) }
+            Button("Delete exercise", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete(exercise)
+            }
         } message: { exercise in
             Text(deleteMessage(for: exercise))
         }
@@ -176,26 +177,26 @@ struct ExerciseLibraryScreen: View {
 
     private func row(_ exercise: Exercise) -> some View {
         HStack(spacing: CapyTheme.space12) {
-            CapyIconBadge(systemImage: exercise.kind.symbolName, tint: exercise.kind.tint)
+            CapyIconBadge(systemImage: exercise.kind.symbolName)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(exercise.name)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     if isBuiltIn(exercise) {
                         builtInBadge
                     }
                 }
                 Text(kindCaption(exercise))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer()
             if let oneRM = OneRepMax.effective(
                 for: exercise, allMetrics: allMetrics, snapshot: snapshot
             ) {
-                Text(verbatim: "\(IOSFormat.weight(oneRM, unit: prefs.unit)) \(prefs.unit.unitLabel)")
-                    .font(.capyNum)
-                    .foregroundStyle(.secondary)
+                ValueUnitText(IOSFormat.weight(oneRM, unit: prefs.unit), unit: prefs.unit.unitLabel, size: .rowValue)
             }
         }
     }
@@ -203,12 +204,7 @@ struct ExerciseLibraryScreen: View {
     /// Small marking on the default-library exercises — distinguishes them from athlete-authored
     /// ones at a glance (they're the exercises with no delete swipe).
     private var builtInBadge: some View {
-        Text("Built-in")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(CapyTheme.surfaceRaised))
+        CapyTag(label: String(localized: "Built-in"))
             .accessibilityLabel(Text("Built-in exercise"))
     }
 

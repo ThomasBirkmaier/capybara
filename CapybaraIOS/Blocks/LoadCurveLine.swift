@@ -13,8 +13,8 @@ struct LoadCurveLine: View {
         } icon: {
             Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .font(.capyCaption)
+        .foregroundStyle(CapyTheme.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }

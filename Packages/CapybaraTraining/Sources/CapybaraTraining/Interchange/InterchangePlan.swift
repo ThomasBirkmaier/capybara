@@ -160,6 +160,9 @@ extension InterchangePlan {
         public var exercises: [Slot]?
         /// A ride day's plan (export schema, issue #446); its `result` isn't imported.
         public var cycling: InterchangeCyclingSession?
+        /// Issue #942: the session's start time, `"HH:mm"` on the phone's clock; absent or `""` =
+        /// none.
+        public var startTime: String?
 
         /// `sessionType`, or the one its content implies when absent.
         var effectiveSessionType: String {

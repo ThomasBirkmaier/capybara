@@ -109,14 +109,17 @@ struct RideDayScreen: View {
                                 .padding(.horizontal, CapyTheme.screenMargin)
                                 .padding(.bottom, CapyTheme.sectionGap)
                         } else {
-                            ContentUnavailableView("Ride not found", systemImage: "bicycle")
+                            CapyEmptyState.page("Ride not found", message: "It may have been deleted.")
                         }
                     }
                     .safeAreaInset(edge: .bottom) {
                         if allowsStart, let day, day.status == .planned, day.hasRidePlan {
                             startButton(day)
                                 .padding(.horizontal, CapyTheme.screenMargin)
-                                .padding(.bottom, CapyTheme.space8)
+                                .padding(.vertical, CapyTheme.space8)
+                                // Opaque like DayPreviewSheet's, so the plan scrolls away behind the button instead of
+                                // showing through its translucent tint wash (design language §6).
+                                .background(CapyTheme.background)
                         }
                     }
                     // Issue #831: "Edit RPE" brings the unlocked scale into view.
@@ -128,7 +131,6 @@ struct RideDayScreen: View {
             }
         }
         .background(CapyTheme.background)
-        .background(alignment: .top) { CapyTheme.backgroundWash.ignoresSafeArea() }
         // Issue #464/#485: a ride from the Ride tab, or one opened with "Ride now", opens on the
         // ride screen, ready to start.
         .task(id: dayID) {
@@ -282,12 +284,12 @@ struct RideDayScreen: View {
     @ViewBuilder
     private func startButton(_ day: TrainingDay) -> some View {
         if hostsSession {
-            GradientPillButton(title: "Start ride", systemImage: "play.fill", expands: true) {
+            PrimaryTintButton(title: "Start ride", systemImage: "play.fill", expands: true) {
                 isReady = true
             }
         } else {
             let underWay = isUnderWay(day)
-            GradientPillButton(title: underWay ? "Back to ride" : "Ride now", systemImage: "bicycle", expands: true) {
+            PrimaryTintButton(title: underWay ? "Back to ride" : "Ride now", systemImage: "bicycle", expands: true) {
                 if !underWay { router.readyRideDayID = dayID }
                 router.openWorkout(dayID: dayID)
             }
@@ -318,6 +320,8 @@ struct RideDayScreen: View {
             return
         }
         failedSave = nil
+        // Issue #958: the saved ride is felt like a finished session.
+        CapyHaptics.play(.sessionFinished)
         trainingBackup?.sessionEnded()
         // Issue #473: the route stays and shows the ride's overview; its "Done" pops it.
     }
@@ -330,8 +334,8 @@ struct RideDayScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 HStack {
                     Text("\(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · Ride")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyLabel.weight(.medium))
+                        .foregroundStyle(CapyTheme.muted)
                     Spacer(minLength: CapyTheme.space8)
                     // Issue #788: a planned ride moves to any day from here, before the block's
                     // start too (which starts the block, after a question).
@@ -340,7 +344,8 @@ struct RideDayScreen: View {
                     }
                 }
                 Text(day.rideName.isEmpty ? String(localized: "Ride") : day.rideName)
-                    .font(.capyDisplay)
+                    .font(.capyTabTitle)
+                    .foregroundStyle(CapyTheme.ink)
             }
             .padding(.top, CapyTheme.space8)
 
@@ -372,13 +377,14 @@ struct RideDayScreen: View {
     @ViewBuilder
     private func planNote(_ day: TrainingDay) -> some View {
         if !day.note.isEmpty {
-            CapyCard(style: .classic) {
+            CapyCard {
                 VStack(alignment: .leading, spacing: CapyTheme.space8) {
                     Text("Note")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Text(day.note)
-                        .font(.capyBody)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -388,10 +394,10 @@ struct RideDayScreen: View {
     @ViewBuilder
     private func plan(_ segments: [RideSegment]) -> some View {
         if !segments.isEmpty {
-            CapyCard(style: .classic) {
-                RideProfileStrip(segments: segments, height: 44)
+            CapyCard {
+                RideProfileStrip(segments: segments, height: 58, profile: currentPowerProfile)
             }
-            CapyCard(style: .classic) {
+            CapyCard {
                 // The four columns don't fit beside each other at the accessibility sizes (#698).
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
                     if dynamicTypeSize.isAccessibilitySize {
@@ -404,10 +410,10 @@ struct RideDayScreen: View {
                 }
             }
         } else {
-            CapyCard(style: .classic) {
+            CapyCard {
                 Text("This ride has no segments.")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -416,8 +422,8 @@ struct RideDayScreen: View {
     private func targetCell(_ range: TargetCorridor.Range?, metric: TargetCorridor.Metric) -> some View {
         let free = String(localized: "Free")
         return Text(RideFormat.range(range, unit: "", none: free))
-            .font(.capyNum)
-            .foregroundStyle(range == nil ? .secondary : .primary)
+            .font(.capyLabel.monospacedDigit())
+            .foregroundStyle(range == nil ? CapyTheme.muted : CapyTheme.ink)
             .fixedSize()
             .accessibilityLabel(Text(verbatim: RideFormat.range(range, unit: metric.unit, none: free)))
     }
@@ -426,13 +432,14 @@ struct RideDayScreen: View {
     private func segmentList(_ segments: [RideSegment]) -> some View {
         VStack(alignment: .leading, spacing: CapyTheme.space12) {
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
-                if index > 0 { Divider() }
+                if index > 0 { RideTableSeparator() }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(segment.name)
-                        .font(.capyBody.weight(.semibold))
+                        .font(.capyRowTitle.weight(.medium))
+                        .foregroundStyle(CapyTheme.ink)
                     Text(verbatim: RideFormat.segmentLine(segment, profile: currentPowerProfile))
-                        .font(.capyNum)
-                        .foregroundStyle(.secondary)
+                        .font(.capyLabel.monospacedDigit())
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
@@ -449,14 +456,15 @@ struct RideDayScreen: View {
                 Text(verbatim: "\(TargetCorridor.Metric.power.title) \(TargetCorridor.Metric.power.unit)")
                 Text(verbatim: TargetCorridor.Metric.cadence.unit)
             }
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .font(.capySubhead.weight(.semibold))
+            .foregroundStyle(CapyTheme.muted)
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                Divider().gridCellUnsizedAxes(.horizontal)
+                RideTableSeparator().gridCellUnsizedAxes(.horizontal)
                 GridRow(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(segment.name)
-                            .font(.capyBody.weight(.semibold))
+                            .font(.capyLabel.weight(.medium))
+                            .foregroundStyle(CapyTheme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if segment.holdsHeartRate {
                             RideHoldStartLine(segment: segment)
@@ -464,13 +472,14 @@ struct RideDayScreen: View {
                             let unit = TargetCorridor.Metric.heartRate.unit
                             Text("♥ \(RideFormat.range(heartRate, unit: unit, none: ""))")
                                 .font(.capyCaption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
                     }
                     Text(RideFormat.clock(segment.seconds))
-                        .font(.capyNum)
+                        .font(.capyLabel.monospacedDigit())
+                        .foregroundStyle(CapyTheme.ink)
                         .fixedSize()
                     if segment.holdsHeartRate {
                         RideHoldCell(segment: segment, profile: currentPowerProfile)
@@ -563,14 +572,14 @@ extension RideDayScreen {
                         systemImage: "info.circle"
                     )
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 }
                 // Issue #936: a hold segment that will ride without the hold (no LTHR or FTP) is
                 // named before the start, as in the library.
                 if !resolution.unheld.isEmpty {
                     Label(RideHoldText.needsThreshold, systemImage: "heart")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         } else if let scaling = day.rideScaling?.scaling, scaling.overallPercent != 0 {
@@ -704,5 +713,15 @@ private struct RideSaveFailureAlert: ViewModifier {
                 iPhone and end the ride once more.
                 """))
         }
+    }
+}
+
+/// The hairline between two rows of a table inside a card (issue #957): `separator`, 0.5 pt.
+struct RideTableSeparator: View {
+    var body: some View {
+        Rectangle()
+            .fill(CapyTheme.separator)
+            .frame(height: CapyTheme.hairlineWidth)
+            .accessibilityHidden(true)
     }
 }

@@ -14,11 +14,11 @@ struct ClaudeFocusPreview: View {
         Section {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text("Focus")
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 if let createdBy = focus.plan.createdBy, !createdBy.isEmpty {
                     Text("Set by \(createdBy)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -71,15 +71,15 @@ struct ClaudeFocusPreview: View {
             CapyIconBadge(systemImage: isRide ? "bicycle" : "dumbbell.fill")
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: isRide ? String(localized: "Bike") : change.name)
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 if let new = change.new {
                     Text(verbatim: FocusText.entry(new, isRide: isRide, unit: unit))
                         .font(.subheadline.weight(change.isChanged ? .semibold : .regular))
-                        .foregroundStyle(change.isChanged ? CapyTheme.accent : .secondary)
+                        .foregroundStyle(change.isChanged ? CapyTheme.accentText : CapyTheme.muted)
                 } else {
                     Text("Removed from the focus")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accentAlt)
+                        .foregroundStyle(CapyTheme.cautionText)
                 }
                 oldLine(change, isRide: isRide)
             }
@@ -93,15 +93,15 @@ struct ClaudeFocusPreview: View {
         if !change.isChanged {
             Text("Unchanged")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(CapyTheme.muted)
         } else if let old = change.old {
             Text("Was: \(FocusText.entry(old, isRide: isRide, unit: unit))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         } else {
             Text("New")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -110,12 +110,12 @@ struct ClaudeFocusPreview: View {
             let goal = AthleteFocus.WeeklyGoal(measure: change.measure, minimum: change.new ?? change.old ?? 0)
             Text(verbatim: FocusText.weeklyTitle(goal))
                 .font(.capyLabel)
-                .foregroundStyle(change.new == nil ? .secondary : .primary)
+                .foregroundStyle(change.new == nil ? CapyTheme.muted : CapyTheme.ink)
                 .strikethrough(change.new == nil)
             Spacer(minLength: CapyTheme.space8)
             Text(verbatim: weeklyChangeText(change))
                 .font(.caption)
-                .foregroundStyle(change.isChanged ? CapyTheme.accent : .secondary)
+                .foregroundStyle(change.isChanged ? CapyTheme.accentText : CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -139,7 +139,7 @@ struct ClaudeFocusPreview: View {
                 .font(.footnote)
         } icon: {
             Image(systemName: isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isError ? Color.red : CapyTheme.cautionText)
+                .foregroundStyle(isError ? CapyTheme.destructive : CapyTheme.cautionText)
         }
     }
 }

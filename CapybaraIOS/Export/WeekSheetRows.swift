@@ -316,11 +316,10 @@ private struct WeekSheetWeekHeader: View {
                         if sheet.isDeload {
                             Text("Deload")
                                 .font(.system(size: 6.5, weight: .bold))
-                                .textCase(.uppercase)
                                 .foregroundStyle(accent)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
-                                .overlay(Capsule().strokeBorder(accent, lineWidth: 0.6))
+                                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(accent, lineWidth: 0.6))
                         }
                         if sheet.sheetCount > 1 {
                             Text("Sheet \(sheet.sheetNumber) of \(sheet.sheetCount)")
@@ -418,7 +417,6 @@ private struct WeekSheetWriteLine: View {
         HStack(alignment: .bottom, spacing: 4) {
             Text(verbatim: caption)
                 .font(.system(size: size, weight: .semibold))
-                .textCase(.uppercase)
                 .foregroundStyle(ExportStyle.secondary)
                 .lineLimit(1)
                 .fixedSize()
@@ -493,7 +491,6 @@ private struct WeekSheetTableHeader: View {
     private func fieldCaption(_ text: String, width: Double) -> some View {
         Text(verbatim: text)
             .font(.system(size: 5, weight: .semibold))
-            .textCase(.uppercase)
             .foregroundStyle(WeekSheetStyle.faint)
             .lineLimit(1)
             .minimumScaleFactor(0.6)

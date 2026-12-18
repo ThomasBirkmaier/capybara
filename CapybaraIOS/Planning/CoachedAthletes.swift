@@ -3,7 +3,8 @@ import SwiftData
 import CapybaraTraining
 
 /// Issue #579: "Coached athletes" at the bottom of the Plan tab — one row per athlete the user
-/// plans for, with what their plan is doing, and "Add athlete". Their blocks, 1RMs and exercises
+/// plans for, with what their plan is doing, in one card (issue #947), "Add athlete" the plus in
+/// the section title (issue #968). Their blocks, 1RMs and exercises
 /// are their own profile's; nothing here reaches Today, Training, Ride or the calendar. Progress
 /// shows them only once picked in its header (issue #714).
 struct CoachedAthletesSection: View {
@@ -27,28 +28,35 @@ struct CoachedAthletesSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
-            CapySectionHeader(title: String(localized: "Coached athletes"))
-            ForEach(athletes) { athlete in
-                Button {
-                    router.planningPath.append(.coachedAthlete(athlete.id))
-                } label: {
-                    PlanBlockRowLabel(
-                        title: athlete.name,
-                        caption: CoachedAthleteCaption.text(for: athlete, blocks: blocks),
-                        systemImage: "person"
-                    )
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+            CapySectionHeader(
+                title: String(localized: "Coached athletes"),
+                addLabel: String(localized: "Add athlete"),
+                onAdd: { showAdd = true }
+            )
+            // Issue #947/#957: the athletes in one card like the blocks.
+            if athletes.isEmpty {
+                CapyEmptyState.row("Athletes you plan for appear here.", systemImage: "person", framed: true)
+            } else {
+                CapyRowGroup {
+                    ForEach(Array(athletes.enumerated()), id: \.element.id) { index, athlete in
+                        if index > 0 {
+                            CapyRowDivider(afterBadge: true)
+                        }
+                        Button {
+                            router.planningPath.append(.coachedAthlete(athlete.id))
+                        } label: {
+                            PlanBlockRowLabel(
+                                title: athlete.name,
+                                caption: CoachedAthleteCaption.text(for: athlete, blocks: blocks),
+                                systemImage: "person",
+                                card: false
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
-            Button {
-                showAdd = true
-            } label: {
-                PlanBlockRowLabel(
-                    title: String(localized: "Add athlete"), caption: nil, systemImage: "person.badge.plus"
-                )
-            }
-            .buttonStyle(.plain)
         }
         .sheet(isPresented: $showAdd) {
             AthleteNameSheet(title: String(localized: "New athlete"), initialName: "") { name in
@@ -140,6 +148,8 @@ struct AthleteNameSheet: View {
                     .focused($focused)
                     .onSubmit(save)
             }
+            .textCase(nil)
+            .capyListBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -224,7 +234,7 @@ struct CoachedAthleteScreen: View {
 
     private var page: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
+            VStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
                 if athlete != nil {
                     // Issue #662: what Claude noted about this athlete; absent without a notebook.
                     CoachNotesRow(profileID: athleteID)
@@ -293,7 +303,7 @@ struct CoachedAthleteScreen: View {
                 isPresented: $showDelete,
                 titleVisibility: .visible
             ) {
-                Button("Delete athlete", role: .destructive, action: deleteAthlete)
+                Button("Delete athlete", role: .destructive) { deleteAthlete() }
             } message: {
                 Text("""
                     Their blocks, 1RMs and exercises are deleted. This can't be undone. \
@@ -326,70 +336,102 @@ struct CoachedAthleteScreen: View {
     // MARK: - Sections
 
     private var oneRepMaxSection: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
             CapySectionHeader(title: String(localized: "1-rep maxes"), link: String(localized: "Edit")) {
                 router.planningPath.append(.coachedAthleteOneRepMaxes(athleteID))
             }
-            VStack(spacing: CapyTheme.space8) {
-                if mainLifts.isEmpty {
-                    Text("No main lifts yet.")
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                ForEach(mainLifts) { lift in
-                    HStack {
-                        Text(lift.name)
-                        Spacer()
-                        let value = OneRepMax.effective(for: lift, allMetrics: allMetrics, snapshot: currentSnapshot)
-                        if let value {
-                            Text(verbatim: "\(IOSFormat.weight(value, unit: prefs.unit)) \(prefs.unit.unitLabel)")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Not set")
-                                .foregroundStyle(.secondary)
+            if mainLifts.isEmpty {
+                CapyEmptyState.row("No main lifts yet.", systemImage: "scalemass", framed: true)
+            } else {
+                CapyRowGroup {
+                    ForEach(Array(mainLifts.enumerated()), id: \.element.id) { index, lift in
+                        if index > 0 {
+                            CapyRowDivider()
                         }
+                        oneRepMaxRow(lift)
                     }
-                    .font(.capyBody)
                 }
             }
-            .capyRowCard()
         }
+    }
+
+    /// One main lift's effective 1RM, as a row of the 1-rep max card (issue #957).
+    private func oneRepMaxRow(_ lift: Exercise) -> some View {
+        HStack {
+            Text(lift.name)
+                .font(.capyRowTitle)
+                .foregroundStyle(CapyTheme.ink)
+            Spacer()
+            if let value = OneRepMax.effective(for: lift, allMetrics: allMetrics, snapshot: currentSnapshot) {
+                ValueUnitText(IOSFormat.weight(value, unit: prefs.unit), unit: prefs.unit.unitLabel, size: .rowValue)
+            } else {
+                Text("Not set")
+                    .font(.capyRowValue)
+                    .foregroundStyle(CapyTheme.muted)
+            }
+        }
+        .capyGroupRow()
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One open block of the athlete with its caption, a row of the blocks card.
+    private struct OpenBlockEntry: Identifiable {
+        let block: TrainingBlock
+        let caption: String
+        var id: UUID { block.id }
     }
 
     private var blocksSection: some View {
         let overview = sections
-        return VStack(alignment: .leading, spacing: CapyTheme.space8) {
-            CapySectionHeader(title: String(localized: "Blocks"))
-            if let running = overview.running.flatMap(block) {
-                blockRow(running, caption: running.progressCaption)
+        // Each open block with its caption: the running one, then scheduled, then drafts.
+        var open: [OpenBlockEntry] = []
+        if let running = overview.running.flatMap(block) {
+            open.append(OpenBlockEntry(block: running, caption: running.progressCaption))
+        }
+        for scheduled in overview.scheduled.compactMap(block) {
+            let first = scheduled.lifecycleCandidate.firstDay.formatted(date: .abbreviated, time: .omitted)
+            open.append(OpenBlockEntry(block: scheduled, caption: String(localized: "Starts \(first)")))
+        }
+        for draft in overview.drafts.compactMap(block) {
+            let first = draft.lifecycleCandidate.firstDay.formatted(date: .abbreviated, time: .omitted)
+            open.append(OpenBlockEntry(block: draft, caption: String(localized: "Not scheduled yet · from \(first)")))
+        }
+        let earlier = overview.earlier.compactMap(block)
+        return VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+            // Issue #957/#968: the open blocks in one card, "New block" the plus in the title as
+            // on the Plan tab.
+            CapySectionHeader(
+                title: String(localized: "Blocks"),
+                addLabel: String(localized: "New block"),
+                onAdd: { showNewBlock = true }
+            )
+            if open.isEmpty {
+                CapyEmptyState.row("Blocks you plan appear here.", systemImage: "calendar", framed: true)
+            } else {
+                CapyRowGroup {
+                    ForEach(Array(open.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 {
+                            CapyRowDivider()
+                        }
+                        blockRow(entry.block, caption: entry.caption)
+                    }
+                }
             }
-            ForEach(overview.scheduled.compactMap(block)) { scheduled in
-                let first = scheduled.lifecycleCandidate.firstDay.formatted(date: .abbreviated, time: .omitted)
-                blockRow(scheduled, caption: String(localized: "Starts \(first)"))
-            }
-            ForEach(overview.drafts.compactMap(block)) { draft in
-                let first = draft.lifecycleCandidate.firstDay.formatted(date: .abbreviated, time: .omitted)
-                blockRow(draft, caption: String(localized: "Not scheduled yet · from \(first)"))
-            }
-            Button {
-                showNewBlock = true
-            } label: {
-                PlanBlockRowLabel(title: String(localized: "New block"), caption: nil, systemImage: "plus")
-            }
-            .buttonStyle(.plain)
-            let earlier = overview.earlier.compactMap(block)
             if !earlier.isEmpty {
                 CapySectionHeader(title: String(localized: "Earlier blocks"))
-                    .padding(.top, CapyTheme.space8)
-                ForEach(earlier) { block in
-                    EarlierBlockRow(block: block) { blockToDelete = block }
+                    .padding(.top, CapyTheme.sectionGap - CapyTheme.sectionTitleGap)
+                CapyRowGroup {
+                    ForEach(Array(earlier.enumerated()), id: \.element.id) { index, block in
+                        if index > 0 {
+                            CapyRowDivider()
+                        }
+                        EarlierBlockRow(block: block, card: false) { blockToDelete = block }
+                    }
                 }
             }
             Text("Open a block to plan its days or share it as a PDF.")
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -397,13 +439,13 @@ struct CoachedAthleteScreen: View {
     @ViewBuilder
     private var sheetColorSection: some View {
         if let athlete {
-            VStack(alignment: .leading, spacing: CapyTheme.space8) {
+            VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
                 CapySectionHeader(title: String(localized: "Sheet color"))
                 ExportAccentPicker(profile: athlete)
                     .capyRowCard()
                 Text("The accent color of \(athlete.name)'s printed week sheets.")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -414,7 +456,8 @@ struct CoachedAthleteScreen: View {
         } label: {
             PlanBlockRowLabel(
                 title: block.name.isEmpty ? String(localized: "Unnamed block") : block.name,
-                caption: caption
+                caption: caption,
+                card: false
             )
         }
         .buttonStyle(.plain)
@@ -454,6 +497,7 @@ struct CoachedAthleteScreen: View {
     /// Pops back to the Plan tab and hands the delete to `CoachedAthletesSection`, which hides the
     /// athlete's row at once and deletes them once no pushed screen of theirs is left.
     private func deleteAthlete() {
+        CapyHaptics.play(.deleteConfirmed)
         router.deletingAthleteID = athleteID
         router.planningPath.removeAll()
         // Issue #714: the Progress tab goes back to the own profile instead of showing them.
@@ -464,6 +508,7 @@ struct CoachedAthleteScreen: View {
     }
 
     private func delete(_ block: TrainingBlock) {
+        CapyHaptics.play(.deleteConfirmed)
         router.delete(block, context: modelContext, calendarSync: calendarSync)
         blockToDelete = nil
     }

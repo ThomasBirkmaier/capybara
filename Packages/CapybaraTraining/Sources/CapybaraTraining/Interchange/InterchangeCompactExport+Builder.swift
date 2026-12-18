@@ -220,7 +220,8 @@ nonisolated extension InterchangeCompactExport {
             tonnageKg: day.tonnageKg > 0 ? rounded(day.tonnageKg) : nil,
             exercises: day.exercises.isEmpty ? nil : day.exercises.map { slot($0, timeBase: base) },
             cycling: cycling,
-            checksum: InterchangeDayChecksum.checksum(of: day)
+            checksum: InterchangeDayChecksum.checksum(of: day),
+            startTime: day.startTime
         )
     }
 

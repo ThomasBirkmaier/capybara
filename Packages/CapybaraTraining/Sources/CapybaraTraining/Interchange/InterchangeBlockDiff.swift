@@ -32,6 +32,10 @@ nonisolated public struct InterchangeBlockDiff: Equatable, Sendable {
         /// Issue #762: the day's date before a revision moved it; nil when it stays (and in a
         /// replaced block, whose days pair up by date).
         public var oldDate: Date?
+        /// Issue #942: the plan gives the day a start time, or takes it away (`newStartMinute`
+        /// nil); false when it stays.
+        public var startChanged = false
+        public var newStartMinute: Int?
 
         /// The day moves to another date (issue #762).
         public var movesDate: Bool { oldDate != nil }
@@ -148,7 +152,7 @@ nonisolated public struct InterchangeBlockDiff: Equatable, Sendable {
         DayChange(
             date: day.date, isRide: day.ride != nil, change: .added, oldNote: nil, newNote: day.note,
             exercises: day.exercises.map { ExerciseChange(name: $0.name, change: .added, old: nil, new: $0) },
-            oldRide: nil, newRide: day.ride
+            oldRide: nil, newRide: day.ride, startChanged: day.startMinute != nil, newStartMinute: day.startMinute
         )
     }
 
@@ -178,10 +182,12 @@ nonisolated public struct InterchangeBlockDiff: Equatable, Sendable {
             }
         }
         exercises += remaining.map { ExerciseChange(name: $0.name, change: .removed, old: $0, new: nil) }
-        let same = exercises.isEmpty && old.note == new.note && old.ride == new.ride
+        let startChanged = old.startMinute != new.startMinute
+        let same = exercises.isEmpty && old.note == new.note && old.ride == new.ride && !startChanged
         return DayChange(
             date: new.date, isRide: new.ride != nil, change: same ? .unchanged : .changed,
-            oldNote: old.note, newNote: new.note, exercises: exercises, oldRide: old.ride, newRide: new.ride
+            oldNote: old.note, newNote: new.note, exercises: exercises, oldRide: old.ride, newRide: new.ride,
+            startChanged: startChanged, newStartMinute: new.startMinute
         )
     }
 }

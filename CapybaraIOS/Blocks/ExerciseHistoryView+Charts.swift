@@ -42,7 +42,7 @@ extension ExerciseHistoryView {
     ) -> ChartReadoutContent<Date>? {
         DayChartReadout.content(at: date, [
             DayChartReadout.Series(
-                label: String(localized: "Trend"), color: CapyTheme.accent, kind: .trend(trend), format: format
+                label: String(localized: "Trend"), color: CapyTheme.strength, kind: .trend(trend), format: format
             ),
             DayChartReadout.Series(
                 label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
@@ -73,7 +73,7 @@ extension ExerciseHistoryView {
     // MARK: - Estimated 1RM
 
     /// The estimated 1RM over time in the calm history style (issue #724). In front, the running
-    /// estimate (issue #664, `OneRepMaxEstimate.states`) as the accent line on its 80 % band; behind
+    /// estimate (issue #664, `OneRepMaxEstimate.states`) as the line in strength's color on its 80 % band; behind
     /// it, the estimated 1RM each day's best-rated set implies as a quiet dot, with a small ★ where
     /// `isRecord` holds. A main lift additionally draws its tracked 1RM as a thin dashed step line
     /// over the same date range (`ExerciseHistory.trackedSteps`), marking each real change: a circle
@@ -101,7 +101,7 @@ extension ExerciseHistoryView {
         let allValues = points.compactMap { $0.estimatedOneRM.map(fromKg) }
             + steps.map { fromKg($0.kilograms) }
             + trend.joined().flatMap { sample in [sample.low, sample.high] }
-        StatsChartCard("Estimated 1RM · \(prefs.unit.unitLabel)") {
+        StatsChartCard("Estimated 1RM", unit: prefs.unit.unitLabel) {
             if allValues.isEmpty {
                 StatsEmptyNote("Log a set at RPE 7 or higher with up to 8 reps to see its estimated 1RM.")
             } else {
@@ -124,7 +124,6 @@ extension ExerciseHistoryView {
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     estimatedLegend(points, steps: steps, hasTrend: !trend.isEmpty)
                 }
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("Estimated 1RM"))
                 estimatedNotes(points, steps: steps, running: running)
@@ -141,7 +140,7 @@ extension ExerciseHistoryView {
         let fromKg = prefs.unit.fromKg
         return DayChartReadout.content(at: date, [
             DayChartReadout.Series(
-                label: estimateLabel, color: CapyTheme.accent, kind: .trend(trend), format: weightText
+                label: estimateLabel, color: CapyTheme.strength, kind: .trend(trend), format: weightText
             ),
             DayChartReadout.Series(
                 label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
@@ -183,8 +182,8 @@ extension ExerciseHistoryView {
     ) -> some View {
         if let today = OneRepMaxEstimate.current(running, now: Date()) {
             Text(verbatim: today.summaryText(unit: prefs.unit))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
         }
         let changes = steps.filter(\.isChange)
         let keys = [
@@ -195,8 +194,8 @@ extension ExerciseHistoryView {
         ].compactMap { $0 }
         if !keys.isEmpty {
             Text(verbatim: keys.joined(separator: " · "))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -263,6 +262,8 @@ extension ExerciseHistoryView {
                             Text(verbatim: "\(Int(displayValue))")
                         }
                     }
+                    .font(StatsChartStyle.axisFont)
+                    .foregroundStyle(CapyTheme.muted)
                 }
             }
             .chartReadout(Date.self) { date in
@@ -272,7 +273,6 @@ extension ExerciseHistoryView {
                 )
             }
             .chartLegend(position: .bottom, alignment: .leading, spacing: 8) { dayLegend(hasTrend: !trend.isEmpty) }
-            .statsChartMotion()
             .frame(height: chartHeight)
             .accessibilityLabel(Text("Max reps"))
         }
@@ -302,6 +302,8 @@ extension ExerciseHistoryView {
                             Text(verbatim: IOSFormat.hold(displayValue))
                         }
                     }
+                    .font(StatsChartStyle.axisFont)
+                    .foregroundStyle(CapyTheme.muted)
                 }
             }
             .chartReadout(Date.self) { date in
@@ -310,7 +312,6 @@ extension ExerciseHistoryView {
                 )
             }
             .chartLegend(position: .bottom, alignment: .leading, spacing: 8) { dayLegend(hasTrend: !trend.isEmpty) }
-            .statsChartMotion()
             .frame(height: chartHeight)
             .accessibilityLabel(Text("Longest hold"))
         }
@@ -322,7 +323,7 @@ enum ExerciseHistoryMarks {
 
     /// The single days of a history chart behind its trend (issue #724): a small, quiet dot per
     /// day that carries a value, no line between them. With `showsRecords`, a day whose
-    /// `isRecord` holds gets an accent dot with a small ★ above it.
+    /// `isRecord` holds gets a dot in strength's color with a small ★ above it.
     @ChartContentBuilder
     static func dayDots(
         _ points: [ExerciseHistory.Point], label: String,
@@ -335,11 +336,11 @@ enum ExerciseHistoryMarks {
                 if showsRecords && point.isRecord {
                     PointMark(x: .value("Date", point.date, unit: .day), y: .value("Value", y))
                         .symbolSize(StatsChartStyle.referenceMarkerSize)
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.strength)
                         .annotation(position: .top, spacing: 1) {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 8))
-                                .foregroundStyle(CapyTheme.accent)
+                                .foregroundStyle(CapyTheme.strength)
                         }
                         .accessibilityLabel(Text(pointAccessibilityLabel(point)))
                         .accessibilityValue(Text(verbatim: "\(label) \(formatted(y))"))
@@ -363,7 +364,8 @@ enum ExerciseHistoryMarks {
 /// The logged-max card (issue #431, calm style #724): the day's top-set weight over time. In front,
 /// its trend (`SmoothedTrend`, about five weeks) with a band for how far the days stray; behind
 /// it, each day as a quiet dot; a thin dashed step line of the best weight so far
-/// (`bestWeightToDate`) with a small accent dot where a day raised it (`ExerciseHistory.newBests`).
+/// (`bestWeightToDate`) with a small dot in strength's color where a day raised it
+/// (`ExerciseHistory.newBests`).
 /// Touching and holding the chart shows the shared readout (issue #865) at the nearest day: the
 /// trend, the day's top set ("100 kg × 5") and the best so far. Every mark carries its own style
 /// (no style scale).
@@ -385,7 +387,7 @@ struct ExerciseHistoryLoggedMaxChart: View {
         let allValues = points.compactMap { $0.topWeight.map(fromKg) }
             + trend.joined().flatMap { sample in [sample.low, sample.high] }
         let hasBest = points.count > 1 && points.contains { $0.bestWeightToDate != nil }
-        StatsChartCard("Logged max · \(unit.unitLabel)") {
+        StatsChartCard("Logged max", unit: unit.unitLabel) {
             Chart {
                 StatsTrendMarks.trend(trend, formatted: { "\(IOSFormat.weight($0)) \(unit.unitLabel)" })
                 ExerciseHistoryMarks.dayDots(
@@ -409,7 +411,7 @@ struct ExerciseHistoryLoggedMaxChart: View {
                         if let best = point.bestWeightToDate {
                             PointMark(x: .value("Date", point.date, unit: .day), y: .value("Value", fromKg(best)))
                                 .symbolSize(StatsChartStyle.referenceMarkerSize)
-                                .foregroundStyle(CapyTheme.accent)
+                                .foregroundStyle(CapyTheme.strength)
                         }
                     }
                 }
@@ -430,7 +432,6 @@ struct ExerciseHistoryLoggedMaxChart: View {
                     if hasBest { StatsLegendKey(kind: .reference, label: bestLabel) }
                 }
             }
-            .statsChartMotion()
             .frame(height: height)
             .accessibilityLabel(Text("Logged max"))
         }
@@ -446,7 +447,9 @@ struct ExerciseHistoryLoggedMaxChart: View {
         let day = days[index]
         var rows: [ChartReadoutRow] = []
         if let sample = ChartReadout.trendSample(at: day.date, in: trend) {
-            rows.append(ChartReadoutRow(trendLabel, weightText(sample.value), color: CapyTheme.accent, y: sample.value))
+            rows.append(ChartReadoutRow(
+                trendLabel, weightText(sample.value), color: CapyTheme.strength, y: sample.value
+            ))
         }
         if let weight = day.topWeight.map(fromKg) {
             rows.append(ChartReadoutRow(

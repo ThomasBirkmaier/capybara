@@ -2,8 +2,8 @@ import SwiftUI
 import CapybaraTraining
 
 /// iOS presentation of the domain `ExerciseKind`: the localized label the exercise editor and
-/// library show, plus the SF Symbol and tint the exercise cards and picker use. Presentation only
-/// — the package stays UI-free (mirrors `MuscleGroup+UI`).
+/// library show, plus the SF Symbol the exercise cards and picker show in grey (issue #956).
+/// Presentation only — the package stays UI-free (mirrors `MuscleGroup+UI`).
 extension ExerciseKind {
     var displayName: String {
         switch self {
@@ -27,20 +27,6 @@ extension ExerciseKind {
         case .mobility:  "figure.cooldown"
         case .stretch:   "figure.flexibility"
         case .rehab:     "cross.case.fill"
-        }
-    }
-
-    /// The fixed tint paired with `symbolName` — lift kinds share a purple→blue family,
-    /// movement kinds get separated hues.
-    var tint: Color {
-        switch self {
-        case .mainLift:  CapyTheme.accent
-        case .variation: .indigo
-        case .accessory: .blue
-        case .warmUp:    .orange
-        case .mobility:  .teal
-        case .stretch:   .green
-        case .rehab:     CapyTheme.accentAlt
         }
     }
 }

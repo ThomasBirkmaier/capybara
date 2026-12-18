@@ -27,7 +27,7 @@ struct SettingsHeaderButton: View {
         } label: {
             Image(systemName: "gearshape")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(CapyTheme.ink)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Circle())
         }

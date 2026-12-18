@@ -33,7 +33,8 @@ struct DeviceBatteryChip: View {
             .padding(.leading, CapyTheme.space4)
             .padding(.trailing, display?.shownPercent == nil ? CapyTheme.space4 : CapyTheme.space12)
             .frame(height: 40)
-            .background(Capsule().fill(CapyTheme.surfaceRaised))
+            // Issue #957: the chip shape, `surface` with a hairline, radius 10.
+            .capyChipBackground(isSelected: false)
             .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
@@ -79,7 +80,7 @@ struct DeviceBatteryChip: View {
         ZStack {
             Circle()
                 .stroke(
-                    Color.primary.opacity(0.14),
+                    CapyTheme.ink.opacity(0.14),
                     style: StrokeStyle(lineWidth: Self.lineWidth, dash: isDashed ? [2, 3] : [])
                 )
             if let display, !isDashed || display.isStale {
@@ -121,21 +122,17 @@ struct DeviceBatteryChip: View {
     private static let arcStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round)
 
     private var symbolColor: Color {
-        if isTrainer { return link == .connected ? CapyTheme.success : .secondary }
+        if isTrainer { return link == .connected ? CapyTheme.success : CapyTheme.muted }
         if let band = display?.band, band != .fine, display?.isStale == false { return Self.ringColor(band) }
-        return link == .notFound || isDashed ? .secondary : .primary
+        return link == .notFound || isDashed ? CapyTheme.muted : CapyTheme.ink
     }
 
     // MARK: Colours
 
     /// Low: the ride's zone-5 orange (yellow is the power's colour on the ride screens).
-    static let low = Color(red: 255 / 255, green: 159 / 255, blue: 92 / 255)
-    /// Low as text: the orange on dark surfaces, a deep orange in light mode (≥ 4.5:1 on white).
-    static let lowText = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 255 / 255, green: 159 / 255, blue: 92 / 255, alpha: 1)
-            : UIColor(red: 166 / 255, green: 80 / 255, blue: 0, alpha: 1)
-    })
+    static let low = CapyTheme.zone(5)
+    /// Low as text: the caution text color (issue #954), ≥ 4.5:1 on every card.
+    static let lowText = CapyTheme.cautionText
 
     static func ringColor(_ band: BatteryBand) -> Color {
         switch band {
@@ -147,7 +144,7 @@ struct DeviceBatteryChip: View {
 
     static func textColor(_ band: BatteryBand) -> Color {
         switch band {
-        case .fine: .secondary
+        case .fine: CapyTheme.muted
         case .low: lowText
         case .critical: CapyTheme.destructive
         }
@@ -177,10 +174,11 @@ struct DeviceBatteryDetails: View {
         VStack(alignment: .leading, spacing: CapyTheme.space12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Self.title(of: kind, sensors: sensors))
-                    .font(.capyBody.weight(.semibold))
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text(verbatim: deviceLine)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             if let display, !display.cells.isEmpty {
                 ForEach(Array(display.cells.enumerated()), id: \.offset) { _, cell in
@@ -189,7 +187,7 @@ struct DeviceBatteryDetails: View {
             }
             Text(footnote)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(CapyTheme.space16)
@@ -238,18 +236,18 @@ struct DeviceBatteryDetails: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(Self.label(cell.side))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 Spacer(minLength: 0)
                 Text(verbatim: "\(cell.level) %")
                     .fontWeight(.semibold)
                     .monospacedDigit()
-                    .foregroundStyle(band == .fine ? Color.primary : DeviceBatteryChip.textColor(band))
+                    .foregroundStyle(band == .fine ? CapyTheme.ink : DeviceBatteryChip.textColor(band))
             }
             .font(.capyCaption)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.12))
-                    Capsule().fill(DeviceBatteryChip.ringColor(band))
+                    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(CapyTheme.surfaceRaised)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(DeviceBatteryChip.ringColor(band))
                         .frame(width: proxy.size.width * CGFloat(cell.level) / 100)
                 }
             }

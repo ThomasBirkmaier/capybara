@@ -108,6 +108,7 @@ public enum InterchangeWeekPlanImporter {
         for (day, change) in targets {
             if change.movesDate { WeekPlan.move(day, to: change.newDate, calendar: calendar) }
             if let note = change.newNote { day.note = note }
+            if change.changesStart { day.plannedStartMinute = change.newStartMinute }
         }
         try context.saveChangesOrThrow()
         // Issue #692: the main context holds these days and exercises with their old values.
@@ -132,6 +133,7 @@ public enum InterchangeWeekPlanImporter {
             content: withContent ? InterchangePlanLibrary.ExistingBlock.dayLine(day) : nil
         )
         state.legacyChecksum = legacy == checksum ? nil : legacy
+        state.startMinute = day.plannedStartMinute
         return state
     }
 }

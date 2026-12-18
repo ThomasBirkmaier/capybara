@@ -20,10 +20,10 @@ struct PlanAdherenceDayGrid: View {
                 Text("Reps")
                 Text("RPE")
             }
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .capySubhead()
+            .foregroundStyle(CapyTheme.muted)
             GridRow {
-                Divider().gridCellColumns(5)
+                hairline
             }
             if showsCycleHeaders, let firstDay = summary.days.first {
                 cycleHeaderRow(for: firstDay)
@@ -31,7 +31,7 @@ struct PlanAdherenceDayGrid: View {
             ForEach(Array(summary.days.enumerated()), id: \.element.dayID) { index, day in
                 if showsCycleHeaders, index > 0, day.cycleID != summary.days[index - 1].cycleID {
                     GridRow {
-                        Divider().gridCellColumns(5)
+                        hairline
                     }
                     cycleHeaderRow(for: day)
                 }
@@ -42,10 +42,18 @@ struct PlanAdherenceDayGrid: View {
                     Text(dayRepsText(day))
                     Text(dayRPEText(day))
                 }
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.capyRowSubtitle.monospacedDigit())
+                .foregroundStyle(CapyTheme.muted)
             }
         }
+    }
+
+    /// A hairline across all five columns, between the header and the days and between cycles.
+    private var hairline: some View {
+        Rectangle()
+            .fill(CapyTheme.hairline)
+            .frame(height: CapyTheme.hairlineWidth)
+            .gridCellColumns(5)
     }
 
     /// One cycle-eyebrow row (issue #296) — the app-wide `name.isEmpty ? "Week" : name` fallback,
@@ -54,8 +62,10 @@ struct PlanAdherenceDayGrid: View {
     private func cycleHeaderRow(for day: PlanAdherence.DayBreakdown) -> some View {
         GridRow {
             Text(cycleHeaderLabel(for: day))
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .fontWeight(.semibold)
+                .foregroundStyle(CapyTheme.ink)
+                .padding(.top, CapyTheme.space4)
                 .gridCellColumns(5)
         }
     }
@@ -68,9 +78,9 @@ struct PlanAdherenceDayGrid: View {
     private func dayLabel(_ day: PlanAdherence.DayBreakdown) -> some View {
         HStack(spacing: 6) {
             Image(systemName: day.status.symbolName)
-                .foregroundStyle(day.status == .skipped ? Color.secondary : CapyTheme.accent)
+                .foregroundStyle(day.status == .skipped ? CapyTheme.faint : CapyTheme.strength)
             Text(day.date.formatted(.dateTime.day().month(.abbreviated)))
-                .foregroundStyle(.primary)
+                .foregroundStyle(CapyTheme.ink)
         }
     }
 

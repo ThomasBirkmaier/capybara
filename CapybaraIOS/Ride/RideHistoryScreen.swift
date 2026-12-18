@@ -108,14 +108,15 @@ struct RideHistoryScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 if let first = points.first {
                     Text("\(points.count) rides · since \(first.date.formatted(.dateTime.day().month(.abbreviated)))")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 Text(title)
                     .font(.capyScreenTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text(RideHistoryText.headline(RideTrend.headline(points)))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(RideTrend.Metric.charts, id: \.self) { metric in
@@ -126,11 +127,15 @@ struct RideHistoryScreen: View {
             Button {
                 withAnimation { page = 1 }
             } label: {
-                Text("Swipe for figures and all rides ›")
-                    .font(.capyCaption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
+                HStack(spacing: 2) {
+                    Text("Swipe for figures and all rides")
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
+                }
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(.bottom, CapyTheme.space32)
@@ -157,8 +162,8 @@ struct RideHistoryScreen: View {
                 Text(last.formatted(.dateTime.day().month(.abbreviated)))
             }
         }
-        .font(.capyOverline)
-        .foregroundStyle(.secondary)
+        .font(.capyMicro)
+        .foregroundStyle(CapyTheme.muted)
     }
 
     // MARK: - Page 2
@@ -171,11 +176,11 @@ struct RideHistoryScreen: View {
                         tile(metric)
                     }
                 }
-                CapyCard(style: .classic) {
+                CapyCard {
                     VStack(alignment: .leading, spacing: CapyTheme.space12) {
                         Text("All rides")
-                            .capyOverline()
-                            .foregroundStyle(.secondary)
+                            .font(.capyCardTitle)
+                            .foregroundStyle(CapyTheme.ink)
                         ridesTable
                     }
                 }
@@ -191,21 +196,21 @@ struct RideHistoryScreen: View {
     private func tile(_ metric: RideTrend.Metric) -> some View {
         let change = RideTrend.change(points, metric)
         let last = points.last.flatMap { metric.value($0) }
-        return CapyCard(style: .classic, padding: CapyTheme.space12) {
+        return CapyCard(padding: CapyTheme.space12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: last.map { RideHistoryText.value($0, metric) } ?? "—")
-                    .font(.capyNumL)
+                ValueUnitText(formatted: last.map { RideHistoryText.value($0, metric) } ?? "—",
+                              size: .prominent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(RideHistoryText.title(metric))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                 if let change {
                     Text(verbatim: RideHistoryText.delta(change.delta, metric))
                         .font(.capyCaption.weight(.semibold))
                         .foregroundStyle(RideHistoryText.isZero(change.delta, metric)
-                            ? Color.secondary : RideHistoryText.tint(change.verdict))
+                            ? CapyTheme.muted : RideHistoryText.tint(change.verdict))
                 }
             }
         }
@@ -222,24 +227,25 @@ struct RideHistoryScreen: View {
                 Text(verbatim: "rpm")
                 Text("W/beat")
             }
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .capySubhead()
+            .foregroundStyle(CapyTheme.muted)
             ForEach(points.reversed(), id: \.dayID) { point in
                 let isSelected = selection.contains(point.dayID)
                 GridRow(alignment: .center) {
                     Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
+                        .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.muted)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(point.date.formatted(.dateTime.day().month(.abbreviated)))
                             .font(.capyLabel)
+                            .foregroundStyle(CapyTheme.ink)
                         if point.formPercent != 0 {
                             Text(String(localized: "Form \(PercentFormat.signed(point.formPercent))"))
-                                .font(.capyOverline)
-                                .foregroundStyle(.secondary)
+                                .font(.capyMicro)
+                                .foregroundStyle(CapyTheme.muted)
                         } else if let note = RideHistory.noteLine(point.note) {
                             Text(verbatim: note)
-                                .font(.capyOverline)
-                                .foregroundStyle(.secondary)
+                                .font(.capyMicro)
+                                .foregroundStyle(CapyTheme.muted)
                                 .lineLimit(1)
                         }
                     }
@@ -260,7 +266,7 @@ struct RideHistoryScreen: View {
     private func cell(_ value: Double?, _ format: String) -> some View {
         Text(verbatim: value.map { String(format: format, locale: .current, $0) } ?? "—")
             .font(.capyNum)
-            .foregroundStyle(value == nil ? .secondary : .primary)
+            .foregroundStyle(value == nil ? CapyTheme.muted : CapyTheme.ink)
             .fixedSize()
     }
 
@@ -271,7 +277,7 @@ struct RideHistoryScreen: View {
         let title: LocalizedStringKey = dates.count == 2
             ? "Compare \(dates[0]) with \(dates[1])"
             : "Tick two rides to compare"
-        return GradientPillButton(title: title, systemImage: "square.split.2x1", expands: true) {
+        return PrimaryTintButton(title: title, systemImage: "square.split.2x1", expands: true) {
             guard picked.count == 2 else { return }
             comparing = ComparePair(newer: picked[0].dayID, older: picked[1].dayID)
         }
@@ -305,7 +311,7 @@ struct RideHistorySheet: View {
 // MARK: - One chart
 
 /// One figure over the rides: a coloured dot, title and a short explanation, the change since
-/// the first ride (efficiency: since the first two, issue #748; green better, pink worse, none
+/// the first ride (efficiency: since the first two, issue #748; green better, caution worse, none
 /// for cadence), and the line with a point per
 /// ride; values only at the first and last point. The line draws in once.
 struct RideTrendRow: View {
@@ -337,16 +343,17 @@ struct RideTrendRow: View {
                 Circle().fill(RideHistoryText.color(metric)).frame(width: 8, height: 8)
                 Text(RideHistoryText.title(metric))
                     .font(.capyLabel)
+                    .foregroundStyle(CapyTheme.ink)
                 Text(RideHistoryText.explanation(metric, inIntervals: inIntervals))
-                    .font(.capyOverline)
-                    .foregroundStyle(.secondary)
+                    .font(.capyMicro)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let change {
                     Text(verbatim: RideHistoryText.delta(change.delta, metric))
                         .font(.capyCaption.weight(.semibold))
                         .foregroundStyle(RideHistoryText.isZero(change.delta, metric)
-                            ? Color.secondary : RideHistoryText.tint(change.verdict))
+                            ? CapyTheme.muted : RideHistoryText.tint(change.verdict))
                 }
             }
             Canvas { context, size in draw(context, size) }
@@ -433,7 +440,7 @@ struct RideTrendRow: View {
             marker.move(to: CGPoint(x: x(testedAt), y: 0))
             marker.addLine(to: CGPoint(x: x(testedAt), y: size.height))
             context.stroke(
-                marker, with: .color(TargetCorridor.Metric.power.tint.opacity(0.8)),
+                marker, with: .color(CapyTheme.muted),
                 style: StrokeStyle(lineWidth: 1, dash: [3, 3])
             )
         }
@@ -443,15 +450,15 @@ struct RideTrendRow: View {
             let point = CGPoint(x: x(entry.date), y: y(entry.value))
             if index == 0 { line.move(to: point) } else { line.addLine(to: point) }
         }
-        context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+        context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
         for (index, entry) in shown.enumerated() {
             let point = CGPoint(x: x(entry.date), y: y(entry.value))
             let dot = CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)
             context.fill(Path(ellipseIn: dot), with: .color(color))
             guard index == 0 || index == shown.count - 1 else { continue }
             let label = Text(verbatim: RideHistoryText.value(entry.value, metric))
-                .font(.capyOverline)
-                .foregroundStyle(.secondary)
+                .font(.capyMicro)
+                .foregroundStyle(CapyTheme.muted)
             let above = point.y > size.height / 2
             context.draw(label, at: CGPoint(x: point.x, y: point.y + (above ? -9 : 9)))
         }
@@ -520,13 +527,13 @@ enum RideHistoryText {
 
     static func color(_ metric: RideTrend.Metric) -> Color {
         switch metric {
-        case .efficiency: return CapyTheme.accent
+        case .efficiency: return CapyTheme.ride
         case .power: return TargetCorridor.Metric.power.tint
         case .heartRate, .recovery, .heartRateDrift: return TargetCorridor.Metric.heartRate.tint
         case .cadence: return TargetCorridor.Metric.cadence.tint
         case .decoupling: return RideZoneStyle.color(5)
         case .inTarget: return CapyTheme.success
-        case .rpe: return CapyTheme.accentAlt
+        case .rpe: return CapyTheme.muted
         }
     }
 
@@ -569,8 +576,8 @@ enum RideHistoryText {
     static func tint(_ verdict: RideTrend.Verdict) -> Color {
         switch verdict {
         case .better: return CapyTheme.success
-        case .worse: return CapyTheme.accentAlt
-        case .same, .unrated: return .secondary
+        case .worse: return CapyTheme.cautionText
+        case .same, .unrated: return CapyTheme.muted
         }
     }
 }

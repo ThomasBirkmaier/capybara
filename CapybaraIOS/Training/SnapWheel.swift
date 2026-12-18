@@ -46,11 +46,14 @@ struct SnapWheel<Value: Hashable>: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.self) { value in
+                        let distance = distanceFromCenter(value)
                         Text(verbatim: label(value))
+                            .fontWeight(distance == 0 ? .semibold : .regular)
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             .frame(maxWidth: .infinity)
                             .frame(height: Self.rowHeight)
+                            .opacity(Self.opacity(atDistance: distance))
                             .id(value)
                     }
                 }
@@ -81,23 +84,16 @@ struct SnapWheel<Value: Hashable>: View {
                 guard phase == .idle else { return }
                 reader.scrollTo(selection, anchor: .center)
             }
-            .sensoryFeedback(.selection, trigger: position)
+            .capyHaptic(.wheelDetent, trigger: position)
+            // The chosen row as a quiet raised tile on the wheels' card (issue #957); the rows
+            // around it fade by their distance instead of under a gradient mask.
             .background {
-                RoundedRectangle(cornerRadius: CapyTheme.radiusControl / 1.5, style: .continuous)
-                    .fill(CapyTheme.surface)
+                RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
+                    .fill(CapyTheme.surfaceRaised)
                     .frame(height: Self.rowHeight)
+                    .padding(.horizontal, CapyTheme.space4)
             }
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.3),
-                        .init(color: .black, location: 0.7),
-                        .init(color: .clear, location: 1)
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
+            .clipped()
             }
         }
         .onDisappear { isMoving = false }
@@ -113,6 +109,26 @@ struct SnapWheel<Value: Hashable>: View {
             case .decrement: if index > 0 { selection = rows[index - 1] }
             @unknown default: break
             }
+        }
+    }
+
+    /// How many rows `value` sits from the one under the center line (the one in the athlete's
+    /// hand while turning, else the selection).
+    private func distanceFromCenter(_ value: Value) -> Int {
+        let center = position ?? selection
+        guard let index = rows.firstIndex(of: value), let centerIndex = rows.firstIndex(of: center) else {
+            return value == center ? 0 : Int.max
+        }
+        return abs(index - centerIndex)
+    }
+
+    /// The mockup's fade: the chosen row full, its neighbours at 45 %, the next ones at 18 %.
+    private static func opacity(atDistance distance: Int) -> Double {
+        switch distance {
+        case 0: 1
+        case 1: 0.45
+        case 2: 0.18
+        default: 0.08
         }
     }
 

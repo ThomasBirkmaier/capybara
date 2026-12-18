@@ -51,7 +51,7 @@ struct PowerProfileHistoryCharts: View {
                 let values = heartRatePoints.map { Double($0.aerobicWatts) }
                     + trend.joined().flatMap { sample in [sample.low, sample.high] }
                 Chart {
-                    StatsTrendMarks.trend(trend, formatted: { "\(Int($0.rounded())) W" })
+                    StatsTrendMarks.trend(trend, color: CapyTheme.ride, formatted: { "\(Int($0.rounded())) W" })
                     ForEach(Array(heartRatePoints.enumerated()), id: \.offset) { _, point in
                         PointMark(x: .value("Date", point.date, unit: .day), y: .value("Watts", point.aerobicWatts))
                             .symbolSize(StatsChartStyle.dayDotSize)
@@ -65,7 +65,7 @@ struct PowerProfileHistoryCharts: View {
                 .chartReadout(Date.self) { date in
                     DayChartReadout.content(at: date, [
                         DayChartReadout.Series(
-                            label: trendLabel, color: CapyTheme.accent, kind: .trend(trend), format: { Self.watts($0) }
+                            label: trendLabel, color: CapyTheme.ride, kind: .trend(trend), format: { Self.watts($0) }
                         ),
                         DayChartReadout.Series(
                             label: ReadoutText.thisDay, color: StatsChartStyle.dayDot,
@@ -82,12 +82,11 @@ struct PowerProfileHistoryCharts: View {
                         StatsLegendKey(kind: .dayDots, label: String(localized: "Single days"))
                     }
                 }
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("Aerobic power over time"))
                 Text("The power you hold at \(aerobicHeartRate) bpm, from the steady parts of 12 weeks of rides.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -116,7 +115,7 @@ struct PowerProfileHistoryCharts: View {
                     + trend.joined().flatMap { sample in [sample.low, sample.high] }
                 let unit = value == .thresholdHeartRate ? "bpm" : "W"
                 Chart {
-                    StatsTrendMarks.trend(trend, formatted: { "\(Int($0.rounded())) \(unit)" })
+                    StatsTrendMarks.trend(trend, color: CapyTheme.ride, formatted: { "\(Int($0.rounded())) \(unit)" })
                     dots(estimates, axisLabel: axisLabel, color: StatsChartStyle.dayDot)
                     dots(fromHeartRate, axisLabel: axisLabel, color: StatsChartStyle.otherDot)
                     enteredMarks(steps, axisLabel: axisLabel)
@@ -136,7 +135,6 @@ struct PowerProfileHistoryCharts: View {
                         if !entered.isEmpty { StatsLegendKey(kind: .reference, label: enteredLabel) }
                     }
                 }
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text(accessibility))
                 footnote(value)
@@ -216,7 +214,7 @@ struct PowerProfileHistoryCharts: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(CapyTheme.muted)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -228,7 +226,7 @@ struct PowerProfileHistoryCharts: View {
     ) -> ChartReadoutContent<Date>? {
         let format: (Double) -> String = { "\(Int($0.rounded())) \(unit)" }
         return DayChartReadout.content(at: date, [
-            DayChartReadout.Series(label: trendLabel, color: CapyTheme.accent, kind: .trend(trend), format: format),
+            DayChartReadout.Series(label: trendLabel, color: CapyTheme.ride, kind: .trend(trend), format: format),
             DayChartReadout.Series(
                 label: estimatedLabel, color: StatsChartStyle.dayDot, kind: .dots(Self.readings(dots.estimates)),
                 format: format

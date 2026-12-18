@@ -15,7 +15,7 @@ struct DailyFormCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline) {
@@ -37,7 +37,7 @@ struct DailyFormCard: View {
                 if let profile {
                     ForEach(PowerProfile.Reference.allCases.reversed(), id: \.self) { reference in
                         if let watts = profile.scaledWatts(for: reference, scaling: scaling) {
-                            Divider()
+                            RideTableSeparator()
                             row(
                                 title: reference.shortTitle,
                                 percent: scaling.percent(for: reference),
@@ -52,14 +52,14 @@ struct DailyFormCard: View {
 
     private var header: some View {
         Text("Form today")
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .font(.capyCardTitle)
+            .foregroundStyle(CapyTheme.ink)
     }
 
     private var headerNote: some View {
         Text("Applies to this ride only")
             .font(.capyCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
     }
 
     private func row(title: String, percent: Int, result: String?, step: @escaping (Int) -> Void) -> some View {
@@ -70,12 +70,13 @@ struct DailyFormCard: View {
         return layout {
             HStack(spacing: CapyTheme.space12) {
                 Text(title)
-                    .font(.capyBody)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let result {
                     Text(verbatim: result)
-                        .font(.capyNum)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowValue)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             RideStepper(
@@ -97,36 +98,47 @@ struct RideStepper: View {
     /// Names the value for VoiceOver ("Increase All values").
     let accessibilityName: String
     let onStep: (Int) -> Void
+    /// Counts the athlete's own steps, so a value changed from elsewhere isn't felt as one.
+    @State private var steps = 0
 
     var body: some View {
         HStack(spacing: CapyTheme.space4) {
             button("minus", direction: -1, enabled: canDecrease)
             Text(verbatim: value)
                 .font(.capyNum)
+                .foregroundStyle(CapyTheme.ink)
                 .lineLimit(1)
                 .fixedSize()
                 .frame(minWidth: 56)
                 .capyNumericText()
             button("plus", direction: 1, enabled: canIncrease)
         }
+        // Issue #958: each step is felt, as on every other form's ±.
+        .capyHaptic(.formStep, trigger: steps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibilityName))
         .accessibilityValue(Text(verbatim: value))
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: if canIncrease { onStep(1) }
-            case .decrement: if canDecrease { onStep(-1) }
+            case .increment: if canIncrease { step(1) }
+            case .decrement: if canDecrease { step(-1) }
             @unknown default: break
             }
         }
     }
 
+    private func step(_ direction: Int) {
+        steps += 1
+        onStep(direction)
+    }
+
     private func button(_ symbol: String, direction: Int, enabled: Bool) -> some View {
         Button {
-            onStep(direction)
+            step(direction)
         } label: {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
+                .foregroundStyle(CapyTheme.ink)
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(CapyTheme.surfaceRaised))
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)

@@ -33,7 +33,7 @@ struct ExportAccentPicker: View {
                 .overlay {
                     if isSelected {
                         Image(systemName: "checkmark")
-                            .font(.caption.weight(.bold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(.white)
                     }
                 }

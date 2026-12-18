@@ -34,6 +34,7 @@ struct PlanWeekWithClaudeSheet: View {
                     .capyListRow()
                 }
             }
+            .textCase(nil)
             .capyListBackground()
             .navigationTitle("Plan week with Claude")
             .navigationBarTitleDisplayMode(.inline)
@@ -59,9 +60,8 @@ struct PlanWeekWithClaudeSheet: View {
     private func step(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space12) {
             Text(verbatim: "\(number)")
-                .font(.headline)
-                .monospacedDigit()
-                .foregroundStyle(CapyTheme.accent)
+                .font(.capyNum)
+                .foregroundStyle(CapyTheme.accentText)
             Text(verbatim: text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)

@@ -46,14 +46,14 @@ struct ClaudeTrainingLogPreview: View {
         Section {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text(verbatim: log.blockName.isEmpty ? String(localized: "Unnamed block") : log.blockName)
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 Text(verbatim: overviewLine)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 if let source = log.log.source, !source.isEmpty {
                     Text("From \(source)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -116,10 +116,9 @@ struct ClaudeTrainingLogPreview: View {
                         Text(verbatim: recordSource(record))
                             .font(.caption)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
-                .tint(CapyTheme.accent)
                 .capyListRow()
             }
         } header: {
@@ -134,13 +133,13 @@ struct ClaudeTrainingLogPreview: View {
             if day.isSkipped {
                 Text("Skipped, not trained")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .capyListRow()
             }
             if let note = day.note {
                 Text("Note: \(note)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .capyListRow()
             }
             ForEach(day.exercises, id: \.index) { exercise in
@@ -151,7 +150,7 @@ struct ClaudeTrainingLogPreview: View {
                 Text(verbatim: dayText(day.date, besides: day.plannedDate))
                 if day.movesDate {
                     Text("moved from \(dayText(day.plannedDate, besides: day.date))")
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                 }
             }
         }
@@ -167,7 +166,7 @@ struct ClaudeTrainingLogPreview: View {
             if exercise.isExtra {
                 Text("Extra")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
             }
         }
         .capyListRow()
@@ -194,7 +193,7 @@ struct ClaudeTrainingLogPreview: View {
         return HStack(spacing: CapyTheme.space8) {
             Text(verbatim: "\(number)")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(minWidth: 18, alignment: .leading)
             if let weight = weightCell(values, load: exercise.load) {
                 valueText(weight, isUncertain: uncertain.contains(.weight))
@@ -219,7 +218,7 @@ struct ClaudeTrainingLogPreview: View {
             } else {
                 Image(systemName: "pencil")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(CapyTheme.faint)
                     .accessibilityHidden(true)
             }
         }
@@ -230,7 +229,7 @@ struct ClaudeTrainingLogPreview: View {
         Text(verbatim: text)
             .font(.callout.weight(isUncertain ? .semibold : .regular))
             .monospacedDigit()
-            .foregroundStyle(isUncertain ? CapyTheme.cautionText : Color.primary)
+            .foregroundStyle(isUncertain ? CapyTheme.cautionText : CapyTheme.ink)
     }
 
     private func weightCell(_ values: InterchangeTrainingLog.LoggedValues, load: SetLoad) -> String? {
@@ -281,7 +280,7 @@ struct ClaudeTrainingLogPreview: View {
                 .font(.footnote)
         } icon: {
             Image(systemName: isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isError ? Color.red : CapyTheme.cautionText)
+                .foregroundStyle(isError ? CapyTheme.destructive : CapyTheme.cautionText)
         }
     }
 }
@@ -322,6 +321,8 @@ struct ClaudeLoggedSetEditor: View {
     var body: some View {
         NavigationStack {
             Form { fields }
+                .textCase(nil)
+                .capyListBackground()
                 .navigationTitle(Text(verbatim: target.name))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -349,7 +350,7 @@ struct ClaudeLoggedSetEditor: View {
                         .keyboardType(.decimalPad)
                         .monospacedDigit()
                     Text(verbatim: unit.unitLabel)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             } header: {
                 Text(verbatim: weightLabel)

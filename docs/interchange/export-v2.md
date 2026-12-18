@@ -149,7 +149,9 @@ start. History file: all blocks, sorted by start. The structure is the same in b
   `exercises[]` (missing if empty), `cycling`, `checksum` (since #518: 16 hex digits over the day's
   date, status, note, exercises with plan and log, and ride; since #919 a logged set without a
   recorded value (no `t`, no weight, no duration: a row the app laid out when the session was opened)
-  doesn't count; a week plan returns it unchanged, see `plan-v1.md` › "Week plan").
+  doesn't count; a week plan returns it unchanged, see `plan-v1.md` › "Week plan"), `startTime`
+  (since #942: the planned start time `"HH:mm"` on the iPhone's clock, only for a planned day that
+  is not started and has nothing logged; missing otherwise; part of the checksum when present).
 - **Exercise on the day:** `exerciseId` (missing if the exercise was deleted; then `name` is
   given), `loggedExerciseId` (only for a substitute), `status`, `note` (missing if empty), `plan`
   (rows), `log` (rows, missing without logged sets). Order = order on the day.

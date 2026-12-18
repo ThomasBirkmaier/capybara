@@ -36,8 +36,8 @@ struct StrengthSessionOverview: View {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 if let summary {
                     Text(text.headline(summary.headline))
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .overviewAppear(0, shown, reduceMotion)
                     tiles(summary).overviewAppear(1, shown, reduceMotion)
@@ -53,7 +53,7 @@ struct StrengthSessionOverview: View {
                 buttons
             }
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, CapyTheme.space24)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .onAppear {
             refresh()
@@ -80,12 +80,12 @@ struct StrengthSessionOverview: View {
 
     private func overline(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .capySubhead()
+            .foregroundStyle(CapyTheme.muted)
     }
 
     private func tiles(_ summary: StrengthSessionSummary.Summary) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             CapyTileRow {
                 RideStatTile(
                     title: String(localized: "Duration"),
@@ -102,20 +102,22 @@ struct StrengthSessionOverview: View {
     }
 
     private func recordsCard(_ records: [StrengthSessionSummary.Record]) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 overline("New bests")
                 ForEach(records) { record in
                     HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                        // A record is the app's one green (design language §2.3).
                         Image(systemName: "star.fill")
                             .font(.caption)
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.success)
                         Text(record.name)
                             .font(.capyLabel)
+                            .foregroundStyle(CapyTheme.ink)
                         Spacer(minLength: CapyTheme.space8)
                         Text(text.record(record.kind))
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                             .multilineTextAlignment(.trailing)
                     }
                     .accessibilityElement(children: .combine)
@@ -125,16 +127,17 @@ struct StrengthSessionOverview: View {
     }
 
     private func mainLiftCard(_ lift: StrengthSessionSummary.MainLift) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 CapyAdaptiveStack(alignment: .firstTextBaseline) {
                     Text(lift.name)
-                        .font(.capyLabel)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let topSet = lift.topSet {
                         Text(verbatim: text.topSet(topSet))
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 CapyTileRow {
@@ -151,7 +154,7 @@ struct StrengthSessionOverview: View {
                 if let deviation = lift.rpeDeviation {
                     Text("RPE vs. plan: \(IOSFormat.signedRPEPoints(deviation))")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 if lift.estimatedOneRM == nil {
                     Label(
@@ -159,34 +162,36 @@ struct StrengthSessionOverview: View {
                         systemImage: "info.circle"
                     )
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
     }
 
-    /// Today's estimate with its change since the last time, green when up, pink when down.
+    /// Today's estimate with its change since the last time, green when up, caution when down.
     private func oneRMTile(_ lift: StrengthSessionSummary.MainLift) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             // A tenth is precision enough for an estimate (raw values read "135.32 kg").
-            Text(verbatim: lift.estimatedOneRM.map { text.weight(text.roundedToTenth($0)) } ?? "—")
-                .font(.capyNumL)
+            ValueUnitText(formatted: lift.estimatedOneRM.map { text.weight(text.roundedToTenth($0)) } ?? "—",
+                          size: .prominent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             // Caption right under the value, as in the neighbouring RPE tiles.
             Text("e1RM")
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             if let change = lift.oneRMChange {
                 let rounded = text.roundedChange(change)
-                let tint: Color = rounded == 0 ? .secondary : rounded > 0 ? CapyTheme.success : CapyTheme.accentAlt
+                let tint: Color = rounded == 0
+                    ? CapyTheme.muted
+                    : rounded > 0 ? CapyTheme.success : CapyTheme.cautionText
                 Text(verbatim: text.signedWeight(change))
                     .font(.capyCaption)
                     .foregroundStyle(tint)
                 if let date = lift.previousDate {
                     Text("since \(date.formatted(.dateTime.day().month(.abbreviated)))")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -199,17 +204,21 @@ struct StrengthSessionOverview: View {
     private var buttons: some View {
         VStack(spacing: CapyTheme.space12) {
             Button(action: onShowSets) {
-                Text("Show all sets ›")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
-                    .contentShape(Rectangle())
+                HStack(spacing: 2) {
+                    Text("Show all sets")
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             Button(action: onDone) {
                 Text("Done")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
                     .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
                     .contentShape(Rectangle())
             }

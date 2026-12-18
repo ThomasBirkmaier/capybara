@@ -81,7 +81,8 @@ struct SwipeableRow<Content: View>: View {
         Image(systemName: systemImage)
             .font(.title3)
             .foregroundStyle(tint)
-            .padding(.horizontal, 10)
+            // Issue #956: the revealed symbol stands at the card's text inset.
+            .padding(.horizontal, CapyTheme.textInset)
             .opacity(visible ? 1 : 0)
     }
 

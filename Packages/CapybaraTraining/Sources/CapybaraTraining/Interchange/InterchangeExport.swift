@@ -282,6 +282,10 @@ extension InterchangeExport {
         public var exercises: [ExerciseSlot]
         /// Present exactly when `sessionType == "cycling"` (issue #446).
         public var cycling: InterchangeCyclingSession?
+        /// Issue #942: the planned start time (`"HH:mm"`, the phone's clock) of a day that is
+        /// planned, not started and has nothing logged; absent otherwise, so the checksum of a day
+        /// without one stays as it was before start times existed.
+        public var startTime: String?
     }
 
     /// One exercise slot of a day: the plan (per set) and the log (per set).

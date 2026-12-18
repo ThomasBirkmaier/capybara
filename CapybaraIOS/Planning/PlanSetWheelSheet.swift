@@ -55,8 +55,8 @@ struct PlanSetWheelSheet: View {
         NavigationStack {
             VStack(spacing: CapyTheme.space24) {
                 Text(scopeTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 wheels
                 Spacer(minLength: 0)
@@ -64,7 +64,7 @@ struct PlanSetWheelSheet: View {
             }
             .padding(CapyTheme.space20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(CapyTheme.sheetBackground)
+            .background(CapyTheme.background)
             .navigationTitle(request.exercise.displayName ?? String(localized: "Plan sets"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -179,12 +179,12 @@ struct PlanSetWheelSheet: View {
     private func wheel(_ caption: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: CapyTheme.space4) {
             Text(caption)
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             content()
-                .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
+                .font(.capyNumL)
                 .frame(maxWidth: .infinity)
                 .frame(height: 160)
                 // Wheels side by side otherwise steal each other's drags.
@@ -196,11 +196,10 @@ struct PlanSetWheelSheet: View {
 
     private var applyButton: some View {
         // Never while a wheel still turns, so Apply writes what the wheels show.
-        GradientPillButton(title: "Apply", expands: true) {
+        PrimaryTintButton(title: "Apply", expands: true) {
             onApply(values)
             dismiss()
         }
         .disabled(wheelsMoving)
-        .opacity(wheelsMoving ? 0.4 : 1)
     }
 }

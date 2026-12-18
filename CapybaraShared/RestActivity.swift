@@ -22,6 +22,10 @@ nonisolated struct RestActivityAttributes: ActivityAttributes {
 
     /// The training day this activity belongs to.
     var dayID: UUID
+    /// Issue #962: the athlete's color scheme (`AppearanceTheme.rawValue`) when the rest began,
+    /// for the activity's accent. Optional, so an activity started by an older build still
+    /// decodes; nil reads as Lavender.
+    var themeRawValue: String?
 }
 
 /// −15 s on the rest, from the Lock Screen or the Dynamic Island. Two parameterless intents

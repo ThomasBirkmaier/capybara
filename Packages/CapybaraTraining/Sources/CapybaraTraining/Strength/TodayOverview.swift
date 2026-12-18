@@ -187,3 +187,14 @@ nonisolated public enum TodayOverview {
         }
     }
 }
+
+@MainActor
+extension TodayOverview {
+    /// Moves a missed `day` onto today's calendar day, keeping its time of day. Its planned start
+    /// time (issue #942) is dropped: it named an hour of the missed day, and today it would show a
+    /// time that may already have passed. The caller saves.
+    public static func moveToToday(_ day: TrainingDay, today: Date = Date(), calendar: Calendar = .current) {
+        day.date = movedToToday(day.date, today: today, calendar: calendar)
+        day.plannedStartMinute = nil
+    }
+}

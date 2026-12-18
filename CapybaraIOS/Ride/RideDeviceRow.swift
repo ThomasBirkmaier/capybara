@@ -16,13 +16,13 @@ struct RideDeviceRow: View {
                 if let problem = sensors.deviceProblem {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .lineLimit(3)
                 }
                 if let hint = trainerHint {
                     Label(hint, systemImage: "exclamationmark.triangle")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .lineLimit(2)
                 }
             }

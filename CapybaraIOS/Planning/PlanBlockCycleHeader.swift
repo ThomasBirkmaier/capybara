@@ -12,7 +12,7 @@ struct CycleHeaderRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(cycle.name.isEmpty ? String(localized: "Week") : cycle.name)
-                .font(.capyCardHeading)
+                .font(.capyCardTitle)
             if cycle.isDeloadWeek {
                 CapyChip(label: String(localized: "Deload"))
             }
@@ -32,7 +32,7 @@ struct CycleHeaderRow: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }

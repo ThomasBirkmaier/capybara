@@ -170,6 +170,16 @@ struct InterchangeTrainingLogTests {
     @Test("A sheet printed before its week's strength days changed is refused; an old code without check reads")
     func sr_81b42f66_ak_pzp0_sheetPrintedBeforeAChange() throws {
         let graph = try makeGraph()
+        // The check is two hex digits, so random ids would collide for one run in 256. These
+        // fixed ids give "95" for the printed order and "EF" once Saturday moves first.
+        func fixed(_ suffix: String) throws -> UUID {
+            try #require(UUID(uuidString: "00000000-0000-0000-0000-0000000000" + suffix))
+        }
+        graph.week.id = try fixed("A1")
+        graph.monday.id = try fixed("D1")
+        graph.wednesday.id = try fixed("D3")
+        graph.saturday.id = try fixed("D6")
+        try graph.context.save()
         let printed = InterchangeSheetCode(
             profileID: graph.profile.id, blockID: graph.block.id, weekNumber: 1, weekID: graph.week.id,
             strengthDayIDs: [graph.monday.id, graph.wednesday.id, graph.saturday.id]

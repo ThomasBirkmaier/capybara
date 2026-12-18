@@ -20,26 +20,28 @@ struct StorageErrorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: CapyTheme.space16) {
                 Label("Your training data couldn't be opened", systemImage: "exclamationmark.triangle.fill")
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                     .foregroundStyle(CapyTheme.cautionText)
                 Text("Nothing was deleted. Your training data is still on this iPhone.")
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
                 Text("Don't delete Capybara: that would delete your data with it.")
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
                 VStack(alignment: .leading, spacing: CapyTheme.space8) {
                     Text("Try this:")
-                        .font(.capyLabel.weight(.heavy))
+                        .font(.capyLabel.weight(.semibold))
                     Text("• Free up storage on your iPhone, then tap Try again.")
                     Text("• Close Capybara completely and open it again.")
                     Text("• Update Capybara to the newest version.")
                     Text("• If nothing helps, share the data files and keep them safe.")
                 }
                 .font(.capyLabel)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 if let error {
                     Text("Error code: \(PersistenceController.errorCode(error))")
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .textSelection(.enabled)
                 }
                 if retryFailed {
@@ -51,23 +53,28 @@ struct StorageErrorView: View {
                     retryFailed = !retry()
                 } label: {
                     Text("Try again")
-                        .font(.capyLabel.weight(.heavy))
-                        .foregroundStyle(Color.black)
+                        .font(.capyLabel.weight(.semibold))
+                        // A caution wash with its readable text color, not a full caution fill.
+                        .foregroundStyle(CapyTheme.cautionText)
                         .padding(.horizontal, CapyTheme.space16)
                         .frame(minHeight: CapyTheme.minTarget)
-                        .background(Capsule().fill(CapyTheme.caution))
+                        .background(
+                            RoundedRectangle(cornerRadius: CapyTheme.radiusControlFiligree, style: .continuous)
+                                .fill(CapyTheme.caution.opacity(0.14))
+                        )
                 }
                 .buttonStyle(.plain)
                 let files = PersistenceController.storeFiles
                 if !files.isEmpty {
                     ShareLink(items: files) {
                         Label("Share data files", systemImage: "square.and.arrow.up")
-                            .font(.capyLabel.weight(.heavy))
+                            .font(.capyLabel.weight(.semibold))
                             .frame(minHeight: CapyTheme.minTarget)
                     }
                 }
             }
-            .padding(CapyTheme.space24)
+            .padding(.horizontal, CapyTheme.screenMargin)
+            .padding(.vertical, CapyTheme.space24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(CapyTheme.background)

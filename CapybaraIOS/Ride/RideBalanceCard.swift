@@ -33,16 +33,16 @@ struct RideBalanceCard: View {
     }
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Left / Right")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Spacer()
                     Text("Pedals · while pedaling only")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 headline
                 RideBalanceSplitBar(left: left)
@@ -50,7 +50,7 @@ struct RideBalanceCard: View {
                 if let sentence {
                     Text(sentence)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -62,28 +62,25 @@ struct RideBalanceCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Whole ride")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 Text(verbatim: RideBalanceText.split(left))
                     .font(.capyNumL)
+                    .foregroundStyle(CapyTheme.ink)
             }
             Spacer()
+            // A tag (design language §6): success on its wash, else the caution text on yellow.
             Text(RideBalanceText.verdict(left))
-                .font(.capyLabel)
-                .foregroundStyle(tint)
-                .padding(.horizontal, CapyTheme.space12)
+                .font(.capyTag)
+                .foregroundStyle(RideBalance.isBalanced(left) ? CapyTheme.success : CapyTheme.cautionText)
+                .padding(.horizontal, CapyTheme.space8)
                 .padding(.vertical, CapyTheme.space4)
-                .background(
-                    RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                        .fill(tint.opacity(0.16))
+                .capyTagBackground(
+                    RideBalance.isBalanced(left) ? CapyTheme.successTint : CapyTheme.caution.opacity(0.16)
                 )
         }
         .accessibilityElement(children: .combine)
     }
 
-    /// Green when balanced, yellow otherwise.
-    private var tint: Color {
-        RideBalance.isBalanced(left) ? CapyTheme.success : RideZoneStyle.color(4)
-    }
 }
 
 // MARK: - Wording
@@ -124,7 +121,7 @@ enum RideBalanceText {
 
 // MARK: - Split bar
 
-/// One capsule split at the left share: left in the accent colour, right quieter.
+/// One bar split at the left share (issue #957): left in the ride color, right quieter.
 struct RideBalanceSplitBar: View {
     let left: Double
 
@@ -134,18 +131,18 @@ struct RideBalanceSplitBar: View {
             GeometryReader { proxy in
                 HStack(spacing: 2) {
                     Rectangle()
-                        .fill(CapyTheme.accent)
+                        .fill(CapyTheme.ride)
                         .frame(width: max(0, proxy.size.width * CGFloat(min(max(left, 0), 100) / 100) - 1))
                     Rectangle()
-                        .fill(CapyTheme.accent.opacity(0.35))
+                        .fill(CapyTheme.ride.opacity(0.38))
                 }
             }
             .frame(height: 8)
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             Text(verbatim: "R")
         }
-        .font(.capyOverline)
-        .foregroundStyle(.secondary)
+        .font(.capyMicro)
+        .foregroundStyle(CapyTheme.muted)
         .accessibilityHidden(true)
     }
 }
@@ -220,11 +217,11 @@ struct RideBalanceChart: View {
         var rows: [ChartReadoutRow] = []
         if let left = trace[index] {
             rows.append(ChartReadoutRow(
-                String(localized: "Left"), "\(Int(left.rounded())) %", color: RideZoneStyle.corridorLine,
+                String(localized: "Left"), "\(Int(left.rounded())) %", color: CapyTheme.ride,
                 y: Double(y(left, 1))
             ))
             rows.append(ChartReadoutRow(
-                String(localized: "Right"), "\(Int((100 - left).rounded())) %", color: .secondary
+                String(localized: "Right"), "\(Int((100 - left).rounded())) %", color: CapyTheme.muted
             ))
         }
         return ChartReadoutContent(
@@ -260,7 +257,7 @@ struct RideBalanceChart: View {
         middle.move(to: CGPoint(x: 0, y: y(50, size.height)))
         middle.addLine(to: CGPoint(x: size.width, y: y(50, size.height)))
         context.stroke(
-            middle, with: .color(.secondary.opacity(0.6)), style: StrokeStyle(lineWidth: 0.5, dash: [3, 3])
+            middle, with: .color(CapyTheme.muted.opacity(0.6)), style: StrokeStyle(lineWidth: 0.5, dash: [3, 3])
         )
     }
 
@@ -277,7 +274,7 @@ struct RideBalanceChart: View {
             isDrawing = true
         }
         context.stroke(
-            path, with: .color(RideZoneStyle.corridorLine), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)
+            path, with: .color(CapyTheme.ride), style: StrokeStyle(lineWidth: 2, lineJoin: .round)
         )
     }
 
@@ -292,8 +289,8 @@ struct RideBalanceChart: View {
             Spacer()
             Text("more right")
         }
-        .font(.capyOverline)
-        .foregroundStyle(.secondary)
+        .font(.capyMicro)
+        .foregroundStyle(CapyTheme.muted)
         .allowsHitTesting(false)
     }
 
@@ -308,7 +305,7 @@ struct RideBalanceChart: View {
                 Text(verbatim: label(mark))
             }
         }
-        .font(.capyOverline)
-        .foregroundStyle(.secondary)
+        .font(.capyMicro)
+        .foregroundStyle(CapyTheme.muted)
     }
 }

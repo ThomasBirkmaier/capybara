@@ -14,13 +14,14 @@ struct ProgressBikeScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 if rides.isEmpty {
                     CapyCard {
-                        VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                        VStack(alignment: .leading, spacing: CapyTheme.space8) {
                             Text("Power curve")
-                                .capyOverline()
-                                .foregroundStyle(.secondary)
+                                .font(.capyCardTitle)
+                                .foregroundStyle(CapyTheme.ink)
+                                .accessibilityAddTraits(.isHeader)
                             Text("Ride or import a ride with power to see your power curve.")
-                                .font(.capyBody)
-                                .foregroundStyle(.secondary)
+                                .font(.capyLabel)
+                                .foregroundStyle(CapyTheme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -30,15 +31,15 @@ struct ProgressBikeScreen: View {
                         router.progressPath.append(.powerCurve(scale, anchor))
                     }
                 }
-                CapyCard {
+                CapyRowGroup {
                     ProgressLinkRow("Power profile", systemImage: "bolt") {
                         router.progressPath.append(.powerProfile)
                     }
                 }
             }
-            .padding(.top, CapyTheme.space12)
+            .padding(.top, CapyTheme.space16)
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, CapyTheme.space24)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         .navigationTitle("Bike")
@@ -46,7 +47,8 @@ struct ProgressBikeScreen: View {
     }
 }
 
-/// A row that opens a page of the Progress tab: symbol, title, chevron.
+/// A row that opens a page of the Progress tab, one row of a `CapyRowGroup` (#957): the grey
+/// symbol, the title, the chevron.
 struct ProgressLinkRow: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -61,19 +63,17 @@ struct ProgressLinkRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: CapyTheme.space12) {
-                Image(systemName: systemImage)
-                    .foregroundStyle(CapyTheme.accent)
-                    .frame(width: 24)
+                CapyIconBadge(systemImage: systemImage)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.capyLabel)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.capyCaption.weight(.semibold))
+                    .foregroundStyle(CapyTheme.faint)
             }
-            .frame(minHeight: CapyTheme.minTarget)
-            .contentShape(Rectangle())
+            .capyGroupRow()
         }
         .buttonStyle(.plain)
     }

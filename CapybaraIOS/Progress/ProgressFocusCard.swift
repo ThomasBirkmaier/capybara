@@ -21,17 +21,16 @@ struct ProgressFocusCard: View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Where you stand")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                    StatsCardTitle("Where you stand")
                     Spacer(minLength: CapyTheme.space8)
                     Text(FocusText.applied(version))
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 if let note = version.focus.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
                     Text(verbatim: note)
-                        .font(.capyBody)
+                        .font(.capyLabel)
+                        .foregroundStyle(CapyTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(standing.weekly) { row in
@@ -43,8 +42,9 @@ struct ProgressFocusCard: View {
                 let others = lifts.filter { lift in !version.focus.lifts.contains { $0.exerciseId == lift.id } }
                 if !others.isEmpty {
                     Text("Not in the focus")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
+                        .padding(.top, CapyTheme.space4)
                     ForEach(others) { lift in
                         Button {
                             openLift(lift.id)
@@ -61,7 +61,7 @@ struct ProgressFocusCard: View {
                     the focus; ask it to change it.
                     """)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -97,19 +97,21 @@ struct ProgressFocusCard: View {
             CapyAdaptiveStack(spacing: CapyTheme.space8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lift.name)
-                        .font(.capyLabel)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     if let latest = lift.trend.latest {
                         Text(verbatim: ProgressText.weight(latest.value, unit: unit))
-                            .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .font(.capyRowSubtitle)
+                            .monospacedDigit()
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 CapyTag(label: ProgressText.direction(lift.trend), tint: ProgressText.tint(lift.trend.direction))
             }
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .font(.capyCaption.weight(.semibold))
+                .foregroundStyle(CapyTheme.faint)
         }
         .frame(minHeight: CapyTheme.minTarget)
         .contentShape(Rectangle())
@@ -129,25 +131,32 @@ private struct FocusItemRow: View {
     let showsChevron: Bool
 
     private var isRide: Bool { item.subject == .ride }
-    private var tint: Color { item.isLimited ? .secondary : CapyTheme.accent }
+    /// The bar in the item's data color (#957): strength for a lift, ride for the bike; a
+    /// limited one grey.
+    private var tint: Color {
+        if item.isLimited { return CapyTheme.faint }
+        return isRide ? CapyTheme.ride : CapyTheme.strength
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                 Text(name)
-                    .font(.capyLabel)
-                    .foregroundStyle(item.isLimited ? .secondary : .primary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(item.isLimited ? CapyTheme.muted : CapyTheme.ink)
                 CapyTag(label: FocusText.stance(item), tint: FocusText.tint(item))
                 Spacer(minLength: CapyTheme.space8)
                 if let current = item.current {
-                    Text(verbatim: FocusText.value(current.value, isRide: isRide, unit: unit))
-                        .font(.capyNum)
-                        .foregroundStyle(item.isLimited ? .secondary : .primary)
+                    // The value strong, its unit small (§3); a limited one reads quiet.
+                    ValueUnitText(
+                        formatted: FocusText.value(current.value, isRide: isRide, unit: unit),
+                        emphasis: item.isLimited ? .planned : .done
+                    )
                 }
                 if showsChevron {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .font(.capyCaption.weight(.semibold))
+                        .foregroundStyle(CapyTheme.faint)
                 }
             }
             if item.scale != nil {
@@ -157,12 +166,12 @@ private struct FocusItemRow: View {
             }
             Text(verbatim: FocusText.details(item, isRide: isRide, unit: unit))
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let trend, !item.isLimited {
                 Text(verbatim: trend)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
         .frame(minHeight: CapyTheme.minTarget)
@@ -171,32 +180,39 @@ private struct FocusItemRow: View {
     }
 }
 
-/// The bar of one item: the track up to the best, now filled, floor and goal as ticks.
+/// The bar of one item: the track up to the best, now filled, floor and goal as ticks; flat
+/// bars at a small radius (#957), the floor in the caution color, the goal in `success`.
 private struct FocusBar: View {
     let item: FocusStanding.Item
     let tint: Color
+
+    private var track: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(CapyTheme.separator)
+                track
+                    .fill(CapyTheme.surfaceRaised)
                 if let best = item.best {
-                    Capsule()
+                    track
                         .fill(tint.opacity(0.25))
                         .frame(width: width * item.position(of: best.value))
                 }
                 if let current = item.current {
-                    Capsule()
+                    track
                         .fill(tint)
                         .frame(width: max(6, width * item.position(of: current.value)))
                 }
                 if let floor = item.entry.floor {
-                    tick(at: width * item.position(of: floor), color: item.isLimited ? .secondary : CapyTheme.accentAlt)
+                    let color = item.isLimited ? CapyTheme.muted : CapyTheme.caution
+                    tick(at: width * item.position(of: floor), color: color)
                 }
                 if let goal = item.entry.goal?.value {
-                    tick(at: width * item.position(of: goal), color: item.isLimited ? .secondary : CapyTheme.success)
+                    let color = item.isLimited ? CapyTheme.muted : CapyTheme.success
+                    tick(at: width * item.position(of: goal), color: color)
                 }
             }
         }
@@ -220,14 +236,14 @@ private struct FocusWeeklyRow: View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                 Text(FocusText.weeklyTitle(row.goal))
-                    .font(.capyLabel)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer(minLength: CapyTheme.space8)
                 if let current = row.weeks.last {
-                    Text(verbatim: FocusText.weeklyValue(current.value, row.goal.measure))
-                        .font(.capyNum)
+                    ValueUnitText(formatted: FocusText.weeklyValue(current.value, row.goal.measure))
                     Text("this week")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             HStack(spacing: 4) {
@@ -247,7 +263,7 @@ private struct FocusWeeklyRow: View {
             .accessibilityHidden(true)
             Text("Reached in \(row.metCount) of the last \(row.weeks.count) weeks")
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -255,7 +271,7 @@ private struct FocusWeeklyRow: View {
     private func color(_ state: FocusStanding.WeekState) -> Color {
         switch state {
         case .met: return CapyTheme.success
-        case .missed: return CapyTheme.separator
+        case .missed: return CapyTheme.surfaceRaised
         case .open: return .clear
         }
     }
@@ -293,10 +309,12 @@ enum FocusText {
         return label
     }
 
-    static func tint(_ item: FocusStanding.Item) -> Color {
-        if item.isLimited { return .secondary }
-        if item.isBelowFloor { return CapyTheme.accentAlt }
-        return item.entry.stance == .build ? CapyTheme.success : CapyTheme.accent
+    /// The stance tag's color (#957): build in `success`, below the floor in `cautionText`, the
+    /// rest the neutral tag (nil).
+    static func tint(_ item: FocusStanding.Item) -> Color? {
+        if item.isLimited { return nil }
+        if item.isBelowFloor { return CapyTheme.cautionText }
+        return item.entry.stance == .build ? CapyTheme.success : nil
     }
 
     /// "142.5 kg", "180 W"

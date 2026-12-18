@@ -61,6 +61,7 @@ struct WeekCalendarSheet: View {
                     grantedContent
                 }
             }
+            .textCase(nil)
             .capyListBackground()
             .navigationTitle("Add week to calendar")
             .navigationBarTitleDisplayMode(.inline)
@@ -91,8 +92,7 @@ struct WeekCalendarSheet: View {
     private var grantedContent: some View {
         Section {
             if pending.isEmpty {
-                Text("Nothing left to add this week.")
-                    .foregroundStyle(.secondary)
+                CapyEmptyState.row("Nothing left to add this week.", systemImage: "calendar")
                     .capyListRow()
             }
             ForEach(pending, id: \.id) { day in
@@ -130,7 +130,7 @@ struct WeekCalendarSheet: View {
             } footer: {
                 if let errorText {
                     Text(verbatim: errorText)
-                        .foregroundStyle(CapyTheme.caution)
+                        .foregroundStyle(CapyTheme.cautionText)
                 }
             }
         }
@@ -143,10 +143,11 @@ struct WeekCalendarSheet: View {
                 Text(verbatim: day.isCycling
                     ? (day.rideName.isEmpty ? String(localized: "Ride") : day.rideName)
                     : String(localized: "Strength"))
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text(verbatim: day.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

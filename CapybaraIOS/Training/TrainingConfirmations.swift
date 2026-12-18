@@ -52,6 +52,7 @@ private struct TrainingConfirmationsModifier: ViewModifier {
                 presenting: state.deletion
             ) { deletion in
                 Button("Delete", role: .destructive) {
+                    CapyHaptics.play(.deleteConfirmed)
                     actions.deleteSet(deletion.set, deletion.exercise)
                 }
             }
@@ -82,6 +83,7 @@ private struct TrainingConfirmationsModifier: ViewModifier {
                 presenting: state.removal
             ) { removal in
                 Button("Remove exercise", role: .destructive) {
+                    CapyHaptics.play(.deleteConfirmed)
                     state.removal = nil
                     actions.removeExercise(removal.exercise)
                 }

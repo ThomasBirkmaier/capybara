@@ -3,9 +3,9 @@ import CapybaraTraining
 
 /// Overlay shown the moment a completed set implies a new personal record on a main lift.
 /// Replaces the plain "Adopt new 1RM?" alert: a calm standard card and a single success haptic
-/// frame the decision — "Adopt" records the new dated value, "Not now" dismisses. The value in
-/// `capyNumXL` is the loud thing; color stays budgeted to the gain capsule (`success`) and the
-/// Adopt button (the screen's one gradient) — the earlier confetti/gold dressing is gone (#212).
+/// frame the decision — "Adopt" records the new dated value, "Not now" dismisses. The value as a
+/// large `ValueUnitText` is the loud thing; color stays budgeted to the gain capsule (`success`) and the
+/// Adopt button (the screen's one primary) — the earlier confetti/gold dressing is gone (#212).
 /// The block-freeze caveat stays as a footnote so nothing is lost from the old copy.
 ///
 /// Issue #356: `newValue` is an `OneRepMax.estimated` projection from one logged set, not a
@@ -62,32 +62,28 @@ struct OneRepMaxCelebrationView: View {
                 String(localized: "Estimated new max for \(exerciseName): \(value)")
             ).post()
         }
-        .sensoryFeedback(.success, trigger: appeared)
+        .capyHaptic(.personalRecord, trigger: appeared)
     }
 
     private var card: some View {
         VStack(spacing: CapyTheme.space16) {
             VStack(spacing: CapyTheme.space4) {
                 Text("Estimated new max")
-                    .font(.capySectionTitle)
+                    .capySectionTitle()
+                    .foregroundStyle(CapyTheme.ink)
                     .multilineTextAlignment(.center)
                 Text(exerciseName)
-                    .font(.capyCardHeading)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.muted)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: IOSFormat.weight(newValue, unit: prefs.unit))
-                    .font(.capyNumXL.weight(.heavy))
-                Text(verbatim: prefs.unit.unitLabel)
-                    .font(.system(.title3, design: .rounded, weight: .heavy))
-                    .foregroundStyle(.secondary)
-            }
+            ValueUnitText(IOSFormat.weight(newValue, unit: prefs.unit), unit: prefs.unit.unitLabel,
+                          size: .large)
 
             // swiftlint:disable:next line_length
             Text("from \(IOSFormat.weight(sourceWeight, unit: prefs.unit)) \(prefs.unit.unitLabel) × \(sourceReps) @ RPE \(IOSFormat.rpe(sourceRPE))")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .multilineTextAlignment(.center)
 
             if gain > 0 {
@@ -100,33 +96,28 @@ struct OneRepMaxCelebrationView: View {
                 .foregroundStyle(CapyTheme.success)
                 .padding(.horizontal, CapyTheme.space12)
                 .padding(.vertical, 6)
-                .background(CapyTheme.success.opacity(0.15), in: Capsule())
+                .background(
+                    CapyTheme.successTint,
+                    in: RoundedRectangle(cornerRadius: CapyTheme.radiusTag, style: .continuous)
+                )
             }
 
             Text("Previous best \(IOSFormat.weight(previousValue, unit: prefs.unit)) \(prefs.unit.unitLabel)")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
 
             VStack(spacing: 10) {
-                Button(action: onAdopt) {
-                    Text("Adopt new max")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(CapyTheme.gradient, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                PrimaryTintButton(title: "Adopt new max", expands: true, action: onAdopt)
 
                 Button("Not now", action: onDismiss)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .padding(.top, CapyTheme.space4)
 
             Text("This block keeps its plan; new blocks use the new value.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
                 .multilineTextAlignment(.center)
         }
         .padding(CapyTheme.space24)

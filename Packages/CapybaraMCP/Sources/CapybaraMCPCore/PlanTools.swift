@@ -170,7 +170,8 @@ public struct PlanTools {
                     "ride": .text(change.rideName),
                     "from": .string(ExchangeDates.day(change.oldDate, calendar: calendar)),
                     "to": .string(ExchangeDates.day(change.newDate, calendar: calendar)),
-                    "newNote": .text(change.newNote)
+                    "newNote": .text(change.newNote),
+                    "startTime": Self.startTime(changes: change.changesStart, to: change.newStartMinute)
                 ])
             }
             let value: JSONValue = .object([
@@ -257,9 +258,19 @@ public struct PlanTools {
             "from": .text(operation.oldDate.map { ExchangeDates.day($0, calendar: calendar) }),
             "to": .text(operation.kind == .remove ? nil : ExchangeDates.day(operation.newDate, calendar: calendar)),
             "newNote": .text(operation.newNote),
+            "startTime": Self.startTime(
+                changes: operation.kind != .remove && operation.changesStart, to: operation.newStartMinute
+            ),
             "exercises": exercises,
             "ride": ride
         ])
+    }
+
+    /// Issue #942: the start time a plan gives a day (`"HH:mm"`), `"none"` when it takes it away,
+    /// null when it stays.
+    static func startTime(changes: Bool, to minute: Int?) -> JSONValue {
+        guard changes else { return .null }
+        return .string(minute.map(PlannedStartTime.text) ?? "none")
     }
 
     /// Issue #590: past training with its performed sets, checked against the library and every

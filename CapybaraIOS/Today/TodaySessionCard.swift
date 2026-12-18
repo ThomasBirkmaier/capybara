@@ -3,8 +3,8 @@ import CapybaraTraining
 
 /// One session on the Today tab (issue #512): a kind badge, the title (ride name or "Strength")
 /// over "Block · Week", the read-only plan and one start button. Today's first session carries
-/// the screen's one gradient button; every other start (a second session today, "Train now
-/// anyway" on the next one) uses the quiet tinted pill. The first session of a block that hasn't
+/// the screen's one primary button; every other start (a second session today, "Train now
+/// anyway" on the next one) uses the quiet secondary button. The first session of a block that hasn't
 /// started yet shows without a button (issue #613).
 struct TodaySessionCard: View {
     let day: TrainingDay
@@ -23,8 +23,8 @@ struct TodaySessionCard: View {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 if let eyebrow {
                     Text(verbatim: eyebrow)
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 TodaySessionHeader(day: day)
                 TodayPlanContent(day: day, lines: lines, segmentLimit: 5)
@@ -49,16 +49,16 @@ struct TodaySessionCard: View {
         Button(action: action) {
             HStack(spacing: CapyTheme.space8) {
                 Text("Enter your 1-rep maxes to get suggested weights.")
-                    .font(.subheadline)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.accentText)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(CapyTheme.faint)
                     .accessibilityHidden(true)
             }
-            .foregroundStyle(CapyTheme.accent)
-            .frame(minHeight: 44)
+            .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -67,7 +67,7 @@ struct TodaySessionCard: View {
     @ViewBuilder
     private func pillButton(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
         if isPrimary {
-            GradientPillButton(title: title, systemImage: symbol, expands: true, action: action)
+            PrimaryTintButton(title: title, systemImage: symbol, expands: true, action: action)
         } else {
             TintedPillButton(title: title, systemImage: symbol, action: action)
                 .frame(maxWidth: .infinity)
@@ -79,7 +79,8 @@ struct TodaySessionCard: View {
 struct TodaySessionHeader: View {
     let day: TrainingDay
 
-    private var tint: Color { day.isCycling ? CapyTheme.accent : CapyTheme.accentAlt }
+    /// The kind's data color (issue #956): its symbol says strength or ride.
+    private var tint: Color { day.isCycling ? CapyTheme.ride : CapyTheme.strength }
 
     private var title: String {
         if day.isCycling {
@@ -100,14 +101,21 @@ struct TodaySessionHeader: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title)
-                    .font(.capySectionTitle)
+                    .capySectionTitle()
+                    .foregroundStyle(CapyTheme.ink)
                 if !subtitle.isEmpty {
                     Text(verbatim: subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             Spacer(minLength: 0)
+            // Issue #942: the start time a plan gave the session, while it is still planned.
+            if let time = day.startTimeLabel {
+                Text(verbatim: time)
+                    .font(.capyRowValue)
+                    .foregroundStyle(CapyTheme.muted)
+            }
         }
         .accessibilityElement(children: .combine)
     }

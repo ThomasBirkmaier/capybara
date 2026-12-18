@@ -64,18 +64,20 @@ struct SetLogSheet: View {
             VStack(spacing: CapyTheme.space24) {
                 if let setProgress {
                     Text("Set \(setProgress.current) of \(setProgress.total)")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                editor
-                stepRow
+                VStack(spacing: CapyTheme.space4) {
+                    editor
+                    weightToolsRow
+                }
                 Spacer(minLength: 0)
                 confirmButton
             }
             .padding(CapyTheme.space20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(CapyTheme.sheetBackground)
+            .background(CapyTheme.background)
             .navigationTitle(exercise.displayName ?? String(localized: "Log set"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -120,31 +122,32 @@ struct SetLogSheet: View {
 
     // MARK: - Wheels (issue #606)
 
-    /// Weight, reps and RPE as three wheels side by side. The weight wheel runs on the
-    /// exercise's plate grid (`weightStepKg`); every wheel keeps the staged value as a row even
-    /// when it is off the grid, so opening the sheet never changes a value by itself.
+    /// Weight, reps and RPE as three wheels side by side on one card (issue #957). The weight
+    /// wheel runs on the exercise's plate grid (`weightStepKg`); every wheel keeps the staged
+    /// value as a row even when it is off the grid, so opening the sheet never changes a value by
+    /// itself.
     private var wheels: some View {
         HStack(alignment: .top, spacing: CapyTheme.space8) {
             if load.recordsWeight {
-                VStack(spacing: 0) {
-                    wheel(String(localized: "Weight \(unit.unitLabel)")) { weightWheel }
-                    typeWeightButton
-                }
+                wheel(String(localized: "Weight \(unit.unitLabel)")) { weightWheel }
             }
             wheel(isAMRAP ? String(localized: "AMRAP") : String(localized: "Reps")) { repsWheel }
             wheel(String(localized: "RPE")) { rpeWheel }
         }
+        .padding(.horizontal, CapyTheme.space8)
+        .padding(.vertical, CapyTheme.space12)
+        .capyRimSurface()
     }
 
     private func wheel(_ caption: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: CapyTheme.space4) {
             Text(caption)
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             content()
-                .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
+                .font(.capyNumL)
                 .frame(maxWidth: .infinity)
                 .frame(height: 160)
                 // Wheels side by side otherwise steal each other's drags.
@@ -182,8 +185,9 @@ struct SetLogSheet: View {
         } label: {
             Text("Type")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+                .foregroundStyle(CapyTheme.accentText)
+                .padding(.trailing, CapyTheme.space16)
+                .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -253,7 +257,7 @@ struct SetLogSheet: View {
         column(String(localized: "Target")) {
             ValueStepCell(
                 text: targetWeightText,
-                unit: showsTargetUnit ? LocalizedStringKey(unit.unitLabel) : nil,
+                unit: showsTargetUnit ? unit.unitLabel : nil,
                 isHighlighted: true,
                 fieldName: String(localized: "target weight"),
                 onStep: { delta in
@@ -295,6 +299,19 @@ struct SetLogSheet: View {
 
     // MARK: - Weight step (issue #510)
 
+    /// Below the wheels: "Type" on the left, the weight step quiet on the right (issue #957).
+    @ViewBuilder
+    private var weightToolsRow: some View {
+        if target != .time, load.recordsWeight {
+            HStack(spacing: CapyTheme.space8) {
+                typeWeightButton
+                Spacer(minLength: 0)
+                stepRow
+            }
+            .padding(.horizontal, CapyTheme.space4)
+        }
+    }
+
     /// "Step  2.5 kg ⌃⌄" — the exercise's own weight step, picked from a menu right where the
     /// athlete notices that a machine moves in other steps than the barbell. Stored on the
     /// exercise actually performed (a substitute keeps its own step); like the global step it is
@@ -331,20 +348,19 @@ struct SetLogSheet: View {
                     }
                 }
             } label: {
-                HStack(spacing: CapyTheme.space8) {
+                HStack(spacing: CapyTheme.space4) {
                     Text("Step")
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
                     Text(verbatim: stepLabel(kilograms: weightStepKg))
                         .monospacedDigit()
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
                 }
-                .font(.subheadline)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(CapyTheme.muted)
+                .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())
             }
-            .tint(Color.primary)
+            .tint(CapyTheme.muted)
             .accessibilityLabel(Text("Weight step"))
             .accessibilityValue(Text(verbatim: stepLabel(kilograms: weightStepKg)))
         }
@@ -394,7 +410,7 @@ struct SetLogSheet: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(verbatim: IOSFormat.hold(holdCountdown.remaining(at: context.date)))
                         .font(.capyNumL)
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                         .monospacedDigit()
                 }
             } else {
@@ -435,12 +451,15 @@ struct SetLogSheet: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// A round symbol button in the primary's colors: `tint` with the symbol in `accentText`
+    /// (design language §6), so it reads in every scheme, Graphite's white accent included.
     private func holdGlyph(_ name: String) -> some View {
         Image(systemName: name)
             .font(.title2.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(CapyTheme.accentText)
             .frame(width: 56, height: 56)
-            .background(CapyTheme.accent, in: Circle())
+            .background(CapyTheme.tint, in: Circle())
+            .overlay(Circle().strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
             .contentShape(Circle())
     }
 
@@ -449,15 +468,12 @@ struct SetLogSheet: View {
     private func column(_ caption: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: CapyTheme.space8) {
             Text(caption)
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
             content()
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, CapyTheme.space12)
-                .background(
-                    RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-                        .fill(CapyTheme.surface)
-                )
+                .capyRimSurface(radius: CapyTheme.radiusControl)
         }
         .frame(maxWidth: .infinity)
     }
@@ -467,11 +483,10 @@ struct SetLogSheet: View {
         // starts the rest), or saves an edit of a logged one.
         // Live review K-1: never while a wheel still turns, so Save logs what the wheels show.
         let blocked = lacksRequiredValues || wheelsMoving
-        return GradientPillButton(
+        return PrimaryTintButton(
             title: TrainingSessionModel.isCompleted(set) ? "Save" : "Save set",
             expands: true, action: onConfirm
         )
         .disabled(blocked)
-        .opacity(blocked ? 0.4 : 1)
     }
 }

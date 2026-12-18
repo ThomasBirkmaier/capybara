@@ -57,6 +57,30 @@ nonisolated public struct RestTimer: Codable, Equatable, Sendable {
         return copy
     }
 
+    // MARK: - Last 10 seconds (design language §7)
+
+    /// How much is left when a running rest gives its one light tap.
+    public static let finalStretch: TimeInterval = 10
+
+    /// One rest, whatever its length: the set that started it and when. ±15 s and a new "next"
+    /// keep it; the next logged set starts another.
+    nonisolated public struct Identity: Equatable, Sendable {
+        public let setID: UUID
+        public let startedAt: Date
+    }
+
+    public var identity: Identity { Identity(setID: setID, startedAt: startedAt) }
+
+    /// When the "10 s left" tap is due: the moment the time left runs down to `finalStretch`.
+    /// Nil when that moment is not ahead of `now` (a rest of 10 s or less, a −15 s that jumped
+    /// past it, a relaunch inside the last 10 s), and when `cuedRest` is this rest, which already
+    /// had its tap, so a +15 s after it never brings a second one.
+    public func finalStretchCue(at now: Date, cuedRest: Identity?) -> Date? {
+        guard cuedRest != identity else { return nil }
+        let cueAt = endsAt.addingTimeInterval(-Self.finalStretch)
+        return cueAt > now ? cueAt : nil
+    }
+
     public func encoded() -> String {
         guard let data = try? JSONEncoder().encode(self) else { return "" }
         return String(bytes: data, encoding: .utf8) ?? ""

@@ -32,6 +32,8 @@ struct RiddenRidePage: View {
     @State private var photoStatus: String?
     /// Issue #627: the unit and how many rides its history shows; nil with no other ride.
     @State private var history: (key: String, count: Int)?
+    /// Issue #946: the RPO 1-12 test of this ride; nil when it is none.
+    @State private var test: RecordPowerTest.Evaluation?
     @FocusState private var noteFocused: Bool
 
     /// Computed once per result: decoding the recordings is not free.
@@ -61,9 +63,12 @@ struct RiddenRidePage: View {
             if let analysis {
                 let summary = analysis.summary
                 Text(RideSummaryText.headline(analysis.headline))
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .appear(0, shown, reduceMotion)
+                if let test {
+                    testCard(test).appear(1, shown, reduceMotion)
+                }
                 RideActivityCards(
                     rideID: day.id, riddenAt: RideHistory.riddenAt(day), page: analysis.page,
                     extraTiles: extraTiles(summary),
@@ -132,6 +137,8 @@ struct RiddenRidePage: View {
             comparison: previous.map { RideAnalysis.compare(summary, with: $0.1) },
             previousDate: previous.map { RideHistory.riddenAt($0.0) }
         )
+        let owner = day.cycle?.block?.profile ?? profiles.ownProfile
+        test = RecordPowerTest.evaluate(day, history: owner?.powerProfileHistory, days: days)
         history = RideHistory.key(of: day).flatMap { key in
             let rides = RideHistory.rides(ofKey: key, days: days, activities: activities)
             // An imported ride without samples has no point in the history.
@@ -142,10 +149,11 @@ struct RiddenRidePage: View {
 
     // MARK: - Sections
 
+    /// A card's title (issue #957).
     private func overline(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .font(.capyCardTitle)
+            .foregroundStyle(CapyTheme.ink)
     }
 
     /// What only a ride against a plan has: the share of the time in the power and the cadence
@@ -162,7 +170,7 @@ struct RiddenRidePage: View {
     }
 
     private func settingsCard(_ rows: [RideSettings.Row]) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 overline("Ridden with")
                 LazyVGrid(
@@ -182,19 +190,19 @@ struct RiddenRidePage: View {
                 ).enumerated()), id: \.offset) { _, line in
                     Text(verbatim: line)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
     }
 
     private func comparisonCard(_ comparison: RideAnalysis.Comparison, since date: Date?) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 if let date {
                     Text("Compared with \(date.formatted(.dateTime.day().month(.abbreviated)))")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 CapyTileRow {
                     deltaTile(
@@ -211,7 +219,7 @@ struct RiddenRidePage: View {
         }
     }
 
-    /// The change, green when better, pink when worse; a change that rounds to nothing at the
+    /// The change, green when better, caution when worse; a change that rounds to nothing at the
     /// shown `step` reads "±0" in grey.
     private func deltaTile(
         _ title: String, _ delta: RideAnalysis.Delta?, higherIsBetter: Bool, step: Double,
@@ -221,16 +229,16 @@ struct RiddenRidePage: View {
             if let delta {
                 let change = (delta.change / step).rounded() * step
                 let better = higherIsBetter ? change > 0 : change < 0
-                let tint: Color = change == 0 ? .secondary : better ? CapyTheme.success : CapyTheme.accentAlt
+                let tint: Color = change == 0 ? CapyTheme.muted : better ? CapyTheme.success : CapyTheme.cautionText
                 Text(verbatim: change == 0 ? "±0" : format(change))
                     .font(.capyNum)
                     .foregroundStyle(tint)
             } else {
-                Text(verbatim: "—").font(.capyNum).foregroundStyle(.secondary)
+                Text(verbatim: "—").font(.capyNum).foregroundStyle(CapyTheme.muted)
             }
             Text(title)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -244,7 +252,7 @@ struct RiddenRidePage: View {
     private var currentRPE: Int? { day.rideResult?.rpe.map { Int($0.rounded()) } }
 
     private var feedbackCard: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack {
                     overline("How hard was it?")
@@ -252,7 +260,7 @@ struct RiddenRidePage: View {
                     if let rpe = currentRPE {
                         Text(verbatim: RideSummaryText.rpe(rpe))
                             .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                             .accessibilityIdentifier("rideRPEValue")
                     }
                     if editsRPE {
@@ -261,7 +269,7 @@ struct RiddenRidePage: View {
                         } label: {
                             Text("Done")
                                 .font(.capyLabel)
-                                .foregroundStyle(CapyTheme.accent)
+                                .foregroundStyle(CapyTheme.accentText)
                                 .contentShape(Rectangle().inset(by: -12))
                         }
                         .buttonStyle(.plain)
@@ -276,12 +284,12 @@ struct RiddenRidePage: View {
                             saveFeedback(rpe: isSelected ? nil : value)
                         } label: {
                             Text(verbatim: "\(value)")
-                                .font(.capyLabel)
-                                .foregroundStyle(isSelected ? CapyTheme.accent : .secondary)
+                                .font(.capyLabel.weight(isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
                                 .frame(maxWidth: .infinity, minHeight: 40)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(isSelected ? CapyTheme.accent.opacity(0.24) : CapyTheme.surfaceRaised)
+                                    RoundedRectangle(cornerRadius: CapyTheme.radiusSegment, style: .continuous)
+                                        .fill(isSelected ? CapyTheme.tint : CapyTheme.surfaceRaised)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -293,7 +301,7 @@ struct RiddenRidePage: View {
                 .opacity(editsRPE ? 1 : 0.45)
                 .animation(.easeOut(duration: 0.2), value: editsRPE)
                 TextField("Note", text: $note, axis: .vertical)
-                    .font(.capyBody)
+                    .font(.capyRowTitle)
                     .lineLimit(1...4)
                     .focused($noteFocused)
             }
@@ -310,15 +318,15 @@ struct RiddenRidePage: View {
     private var buttons: some View {
         VStack(spacing: CapyTheme.space12) {
             if let analysis, analysis.summary.isRecorded {
-                GradientPillButton(title: "As image", systemImage: "photo", expands: true) {
+                PrimaryTintButton(title: "As image", systemImage: "photo", expands: true) {
                     shareImage(analysis)
                 }
                 Button {
                     saveToPhotos(analysis)
                 } label: {
                     Label("Save to Photos", systemImage: "square.and.arrow.down")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accent)
+                        .font(.capyLabel.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accentText)
                         .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
                 }
@@ -326,14 +334,14 @@ struct RiddenRidePage: View {
                 if let photoStatus {
                     Text(photoStatus)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .frame(maxWidth: .infinity)
                 }
             }
             Button(action: onDone) {
                 Text("Done")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.accentText)
                     .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
                     .contentShape(Rectangle())
             }
@@ -348,7 +356,8 @@ struct RiddenRidePage: View {
 extension RiddenRidePage {
     private func bestSuggestions(_ summary: RideAnalysis.Summary) -> [RideBests.Suggestion] {
         RideBests.suggestions(
-            summary.bests, profile: profiles.ownProfile?.powerProfile, riddenAt: RideHistory.riddenAt(day)
+            summary.bests, profile: profiles.ownProfile?.powerProfile, riddenAt: RideHistory.riddenAt(day),
+            isThresholdTest: test != nil
         )
     }
 
@@ -365,11 +374,40 @@ extension RiddenRidePage {
     }
 }
 
+// MARK: - RPO 1-12 test (issue #946)
+
+extension RiddenRidePage {
+    private func testCard(_ test: RecordPowerTest.Evaluation) -> some View {
+        let riddenAt = RideHistory.riddenAt(day)
+        let current = profiles.ownProfile?.powerProfile
+        let isOwn = RideHistory.isOwnTraining(day)
+        return RideTestCard(
+            evaluation: test,
+            isApplied: isOwn && RecordPowerTest.isApplied(test, profile: current, riddenAt: riddenAt),
+            canApply: RecordPowerTest.canApply(test, isOwnTraining: isOwn, profile: current, riddenAt: riddenAt),
+            onApply: { applyTest(test) }
+        )
+    }
+
+    /// Writes the test's FTP into the own profile and its history from the ride's start, also a
+    /// lower one; the card then shows it as applied.
+    private func applyTest(_ test: RecordPowerTest.Evaluation) {
+        guard RideHistory.isOwnTraining(day), let athlete = profiles.ownProfile,
+              let current = athlete.powerProfile
+        else { return }
+        let riddenAt = RideHistory.riddenAt(day)
+        athlete.applyPowerProfileValue(
+            .threshold, of: RecordPowerTest.apply(test, to: current, riddenAt: riddenAt), from: riddenAt
+        )
+        modelContext.saveChanges()
+    }
+}
+
 // MARK: - Intervals
 
 extension RiddenRidePage {
     private func intervalsCard(_ summary: RideAnalysis.Summary) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 overline("Per interval")
                 if dynamicTypeSize.isAccessibilitySize {
@@ -389,9 +427,10 @@ extension RiddenRidePage {
                 VStack(alignment: .leading, spacing: CapyTheme.space4) {
                     Text(interval.name)
                         .font(.capyLabel)
+                        .foregroundStyle(CapyTheme.ink)
                     Text(verbatim: averagesLine(interval))
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                     inTargetBar(interval.inTarget)
                     if summary.balanceLeft != nil {
                         balanceCell(interval.balanceLeft)
@@ -429,12 +468,13 @@ extension RiddenRidePage {
                     Text(verbatim: "L / R")
                 }
             }
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .capySubhead()
+            .foregroundStyle(CapyTheme.muted)
             ForEach(summary.intervals, id: \.index) { interval in
                 if hasBalance {
                     Text(interval.name)
                         .font(.capyLabel)
+                        .foregroundStyle(CapyTheme.ink)
                         .lineLimit(2)
                         .padding(.top, CapyTheme.space4)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -450,6 +490,7 @@ extension RiddenRidePage {
                     GridRow(alignment: .center) {
                         Text(interval.name)
                             .font(.capyLabel)
+                            .foregroundStyle(CapyTheme.ink)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         number(interval.avgPower)
@@ -466,7 +507,7 @@ extension RiddenRidePage {
     private func number(_ value: Double?) -> some View {
         Text(verbatim: value.map { "\(Int($0.rounded()))" } ?? "—")
             .font(.capyNum)
-            .foregroundStyle(value == nil ? .secondary : .primary)
+            .foregroundStyle(value == nil ? CapyTheme.muted : CapyTheme.ink)
             .fixedSize()
     }
 
@@ -475,12 +516,12 @@ extension RiddenRidePage {
         HStack(spacing: CapyTheme.space4) {
             if let left {
                 Circle()
-                    .fill(RideBalance.isBalanced(left) ? CapyTheme.success : RideZoneStyle.color(4))
+                    .fill(RideBalance.isBalanced(left) ? CapyTheme.success : CapyTheme.caution)
                     .frame(width: 6, height: 6)
             }
             Text(verbatim: left.map { RideBalanceText.split($0) } ?? "—")
                 .font(.capyCaption)
-                .foregroundStyle(left == nil ? .secondary : .primary)
+                .foregroundStyle(left == nil ? CapyTheme.muted : CapyTheme.ink)
         }
         .fixedSize()
     }
@@ -488,17 +529,17 @@ extension RiddenRidePage {
     /// Green from 92 %, yellow below.
     private func inTargetBar(_ share: Double?) -> some View {
         HStack(spacing: CapyTheme.space4) {
-            Capsule()
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(RideZoneStyle.barTrack)
                 .frame(width: 40, height: 6)
                 .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill((share ?? 0) >= RideAnalysis.inTargetShare ? CapyTheme.success : RideZoneStyle.color(4))
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill((share ?? 0) >= RideAnalysis.inTargetShare ? CapyTheme.success : CapyTheme.caution)
                         .frame(width: 40 * CGFloat(min(1, max(0, share ?? 0))), height: 6)
                 }
             Text(verbatim: share.map { RideSummaryText.percent($0) } ?? "—")
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize()
         }
     }

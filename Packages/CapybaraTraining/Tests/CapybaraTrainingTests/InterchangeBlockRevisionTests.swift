@@ -196,6 +196,68 @@ struct InterchangeBlockRevisionTests {
         return revision
     }
 
+    // MARK: - Start times (issue #942)
+
+    private func timed(_ day: TrainingDay, to offset: Int? = nil, startTime: String?) -> InterchangeBlockRevision.Day {
+        var entry = change(day, to: offset)
+        entry.startTime = startTime
+        return entry
+    }
+
+    @Test("Issue #942: a revision sets a start time on an open day that keeps its date, and on a new day")
+    func sr_79b11e03_ak_yzxx_revisionSetsStartTime() throws {
+        let graph = try makeGraph()
+        var added = InterchangeBlockRevision.Day(
+            dayId: nil, checksum: nil, week: graph.week2.id.uuidString, date: Self.date(11), note: nil,
+            sessionType: nil, exercises: [slot(graph.squat, sets(5, 7))], cycling: nil, remove: nil
+        )
+        added.startTime = "09:00"
+        let plan = graph.revision([timed(graph.wednesday, startTime: "07:15"), added])
+        let revision = try validated(try graph.validate(plan))
+        #expect(revision.operations.map(\.newStartMinute) == [435, 540])
+        let diff = try #require(revision.diff)
+        #expect(diff.weeks.flatMap(\.days).filter(\.startChanged).map(\.newStartMinute) == [435, 540])
+
+        _ = try graph.apply(revision)
+        let wednesday = try #require(try graph.reloaded(graph.wednesday.id))
+        #expect(wednesday.plannedStartMinute == 435)
+        #expect(wednesday.date == Self.date(2, hour: 18))
+        let new = try #require(try ModelContext(graph.container).fetch(FetchDescriptor<TrainingDay>()).first {
+            Self.calendar.isDate($0.date, inSameDayAs: Self.date(11))
+        })
+        #expect(new.plannedStartMinute == 540)
+    }
+
+    @Test("Issue #942: a revision without a startTime keeps a moved day's start time; an empty one removes it")
+    func sr_79b11e03_ak_c5g1_sr_79b11e03_ak_s3zp_revisionKeepsOrClearsStartTime() throws {
+        let graph = try makeGraph()
+        graph.wednesday.plannedStartMinute = 600
+        graph.nextMonday.plannedStartMinute = 660
+        graph.context.saveChanges()
+        let plan = graph.revision([
+            timed(graph.wednesday, to: 3, startTime: nil),
+            timed(graph.nextMonday, startTime: "")
+        ])
+        let revision = try validated(try graph.validate(plan))
+        _ = try graph.apply(revision)
+        let wednesday = try #require(try graph.reloaded(graph.wednesday.id))
+        #expect(wednesday.date == Self.date(3, hour: 18))
+        #expect(wednesday.plannedStartMinute == 600)
+        #expect(try graph.reloaded(graph.nextMonday.id)?.plannedStartMinute == nil)
+    }
+
+    @Test("Issue #942: a startTime that is no time of day rejects the whole revision; remove takes none")
+    func sr_79b11e03_ak_drgz_revisionInvalidStartTime() throws {
+        let graph = try makeGraph()
+        for text in ["24:00", "7:30", "18:5", "noon"] {
+            let validation = try graph.validate(graph.revision([timed(graph.wednesday, startTime: text)]))
+            #expect(errorCodes(validation).contains(.invalidStartTime), "\(text)")
+        }
+        var removed = change(graph.nextWednesday, remove: true)
+        removed.startTime = "18:00"
+        #expect(errorCodes(try graph.validate(graph.revision([removed]))).contains(.revisionRemoveWithChanges))
+    }
+
     // MARK: - The injury case
 
     @Test("Bench out, a face pull and a new rehab exercise in: only the named days change, the trained one stays")

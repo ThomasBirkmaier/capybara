@@ -208,7 +208,7 @@ public enum TrainingBackupBuilder {
             rideSamplesData: model.rideSamplesData, rideScalingData: model.rideScalingData,
             rideFormChangesData: model.rideFormChangesData, rideTemplateId: model.rideTemplateId,
             ridePlanPercent: model.ridePlanPercent, rideOriginRaw: model.rideOriginRaw,
-            cycleId: model.cycle?.id
+            plannedStartMinute: model.plannedStartMinute, cycleId: model.cycle?.id
         )
     }
 

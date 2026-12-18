@@ -34,8 +34,6 @@ struct RideSessionView: View {
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
     @AppStorage(ActiveRideState.storageKey) var rideStateRaw = ""
 
-    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = RideTypography.heroSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(SensorHub.self) var sensors
@@ -49,6 +47,8 @@ struct RideSessionView: View {
     @State var lastHoldCheck: Date?
     /// Review R-4: the last skip and until when it can be taken back.
     @State private var undoableSkip: (elapsed: TimeInterval, until: Date)?
+    /// Issue #958: when the ride's touch cues are due.
+    @State private var rideCues = RideCueSchedule()
 
     /// How long "Undo" stays after a skip.
     private static let undoSkipWindow: TimeInterval = 5
@@ -128,7 +128,7 @@ struct RideSessionView: View {
                         undoSkipBar
                     }
                     if isReady {
-                        GradientPillButton(
+                        PrimaryTintButton(
                             title: "Start ride", systemImage: "play.fill", expands: true, action: onStart
                         )
                     } else {
@@ -142,11 +142,11 @@ struct RideSessionView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Text(IOSFormat.stopwatch(elapsed))
-                        .font(.capyNum.weight(.semibold))
+                        .font(.capyNum)
+                        .foregroundStyle(CapyTheme.ink)
                         .accessibilityLabel(Text("Ride time \(IOSFormat.stopwatch(elapsed))"))
                 }
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: position.index)
             .onChange(of: position.isFinished, initial: true) { _, finished in
                 guard finished, !isReady else { return }
                 pauseAtPlanEnd()
@@ -174,7 +174,10 @@ struct RideSessionView: View {
             isPresented: $showDiscardConfirmation,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Discard ride"), role: .destructive, action: discard)
+            Button(String(localized: "Discard ride"), role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                discard()
+            }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
             Text(day.rideOrigin == nil
@@ -246,119 +249,38 @@ struct RideSessionView: View {
     // MARK: - Interval card
 
     private func intervalCard(segments: [RideSegment], position: RideTimeline.Position) -> some View {
-        let segment = segments[position.index]
-        let next = position.index + 1 < segments.count ? segments[position.index + 1] : nil
-        let isLastSeconds = position.remaining <= 5
-        let planOffset = segments.startOffsets[position.index] + Int(position.intoSegment)
-        return CapyCard(style: .classic) {
-            VStack(alignment: .leading, spacing: CapyTheme.space8) {
-                HStack {
-                    Text(isPaused && !isReady ? String(localized: "Paused") : segment.name)
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
-                    if holdSteers(position.index) {
-                        Text("♥ HR hold").capyOverline().foregroundStyle(TargetCorridor.Metric.heartRate.tint)
-                    }
-                    Spacer(minLength: CapyTheme.space8)
-                    Text("Interval \(position.index + 1) of \(segments.count)")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
-                }
-                HStack(alignment: .firstTextBaseline) {
-                    Text(RideFormat.clock(Int(position.remaining.rounded(.up))))
-                        .font(.system(size: heroSize, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(isLastSeconds ? CapyTheme.accentAlt : .primary)
-                        .capyNumericText(countsDown: true)
-                        .animation(reduceMotion ? nil : CapyTheme.Motion.tap, value: position.remaining)
-                    Spacer(minLength: CapyTheme.space8)
-                    // Before the start the trainer isn't steered, so there's nothing to switch yet.
-                    if sensors.paired[.trainer] != nil, !isReady {
-                        modeControl(
-                            segment: segment, index: position.index, mode: mode(segments, index: position.index)
-                        )
-                    } else {
-                        // Without a trainer there is nothing to switch; the planned mode is a label.
-                        CapyChip(label: segment.mode == .erg
-                            ? String(localized: "ERG \(segment.ergTarget ?? 0)")
-                            : String(localized: "Free"))
-                    }
-                }
-                progressBar(fraction: segment.seconds > 0
-                    ? position.intoSegment / Double(segment.seconds) : 1)
-                if let next {
-                    Text(verbatim: RideHoldText.nextLine(next))
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                ViewThatFits(in: .vertical) {
-                    RideProfileStrip(segments: segments, progress: planOffset, height: 24)
-                    EmptyView()
-                }
-            }
+        RideIntervalCard(
+            segments: segments, position: position, mode: mode(segments, index: position.index),
+            title: isPaused && !isReady ? String(localized: "Paused") : segments[position.index].name,
+            holdSteers: holdSteers(position.index),
+            // Before the start the trainer isn't steered, so there's nothing to switch yet.
+            showsModeControl: sensors.paired[.trainer] != nil && !isReady,
+            profile: zoneProfile
+        ) { mode in
+            setMode(mode, segment: position.index)
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// The interval's progress — the screen's one gradient (spec §2).
-    private func progressBar(fraction: Double) -> some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(CapyTheme.surfaceRaised)
-                Capsule()
-                    .fill(CapyTheme.gradient)
-                    .frame(width: proxy.size.width * min(max(fraction, 0), 1))
-            }
-        }
-        .frame(height: 6)
-        .accessibilityHidden(true)
     }
 
     private var finishedCard: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 Text("Ride complete")
                     .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text("Every segment is done. Save the ride to finish the day.")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    /// ERG | Free (spec §7): the segment's planned mode until tapped; ERG needs a power target.
-    private func modeControl(segment: RideSegment, index: Int, mode: RideSegment.Mode) -> some View {
-        HStack(spacing: 0) {
-            modeButton(String(localized: "ERG"), selected: mode == .erg) { setMode(.erg, segment: index) }
-                .disabled(segment.ergTarget == nil)
-            modeButton(String(localized: "Free"), selected: mode == .free) { setMode(.free, segment: index) }
-        }
-        .padding(2)
-        .frame(height: 44)
-        .background(Capsule().fill(CapyTheme.surfaceRaised))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Trainer mode"))
-    }
-
-    private func modeButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(selected ? CapyTheme.accent : .secondary)
-                .padding(.horizontal, CapyTheme.space12)
-                .frame(maxHeight: .infinity)
-                .background(Capsule().fill(selected ? CapyTheme.accent.opacity(0.24) : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Overrides the running segment's mode; picking the planned mode again drops the override.
     private func setMode(_ mode: RideSegment.Mode, segment index: Int) {
         let segments = plannedSegments
         guard segments.indices.contains(index) else { return }
+        // Issue #958: a switch of the mode is felt; a tap on the mode in use isn't one.
+        if mode != self.mode(segments, index: index) { CapyHaptics.play(.toggle) }
         flow.updateRideState(dayID: day.id) {
             $0.modeOverride = mode == segments[index].mode ? nil : RideErgPlan.Override(segment: index, mode: mode)
         }
@@ -368,6 +290,7 @@ struct RideSessionView: View {
     /// One second: feeds the corridors and advances the recording.
     private func tick(at date: Date, position: RideTimeline.Position, segments: [RideSegment]) {
         feedTrackers(at: date, position: position, segments: segments)
+        playCue(at: date, position: position, segments: segments)
         if !position.isFinished { sensors.screenTick() }
         checkFormAdvice(position: position, segments: segments)
         checkHeartRateBrake(position: position)
@@ -414,33 +337,22 @@ struct RideSessionView: View {
     private func actionRow(isFinished: Bool) -> some View {
         HStack(spacing: CapyTheme.rowGap) {
             if isFinished {
-                actionButton(String(localized: "Save ride"), systemImage: "checkmark") {
+                RideActionButton(title: String(localized: "Save ride"), systemImage: "checkmark") {
                     sensors.saveRecording()
                     onEnd(false)
                 }
             } else {
-                actionButton(
-                    isPaused ? String(localized: "Resume") : String(localized: "Pause"),
+                RideActionButton(
+                    title: isPaused ? String(localized: "Resume") : String(localized: "Pause"),
                     systemImage: isPaused ? "play.fill" : "pause.fill",
                     action: togglePause
                 )
-                actionButton(String(localized: "Skip interval"), systemImage: "forward.end.fill", action: skip)
+                RideActionButton(
+                    title: String(localized: "Skip interval"), systemImage: "forward.end.fill", action: skip
+                )
                     .disabled(isPaused)
             }
         }
-    }
-
-    private func actionButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(CapyTheme.accent.opacity(0.12), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     /// What the ride does to the stopwatch slot and the ride state lives in the package
@@ -481,6 +393,27 @@ struct RideSessionView: View {
         dismiss()
         // A library ride started on the Ride tab (#464) only existed for this attempt.
         RideTabCleanup.removeLater(dayID: dayID, context: modelContext)
+    }
+}
+
+// MARK: - Touch cues (issue #958)
+
+extension RideSessionView {
+    /// Once a second: the ticks before a segment ends, the next segment's effort and the one
+    /// warning off target, as `RideCueSchedule` decides them. The heart-rate hold's segment
+    /// doesn't watch its power, which the hold sets.
+    private func playCue(at date: Date, position: RideTimeline.Position, segments: [RideSegment]) {
+        let corridors = RideCueSchedule.watchedCorridors(trackers, holdsHeartRate: holdSteers(position.index))
+        let cue = rideCues.cue(
+            at: state?.elapsed(at: date) ?? 0, isRunning: !isReady && !isPaused,
+            segments: segments, position: position, corridors: corridors
+        )
+        if let cue {
+            CapyHaptics.play(CapyHaptics.moment(for: cue))
+        } else if !position.isFinished, position.remaining <= 5 {
+            // The countdown and the next segment's cue are due shortly; they play without delay.
+            CapyHaptics.prepare(.intervalTick)
+        }
     }
 }
 
@@ -673,16 +606,12 @@ extension RideSessionView {
         HStack(spacing: CapyTheme.space12) {
             Text("Interval skipped")
                 .font(.capyLabel)
+                .foregroundStyle(CapyTheme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Undo", action: undoSkip)
-                .buttonStyle(.borderedProminent)
-                .tint(CapyTheme.accent)
+                .buttonStyle(RideBarButtonStyle(prominent: true))
         }
-        .padding(CapyTheme.space12)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(CapyTheme.surfaceRaised)
-        )
+        .rideBarBackground()
         .accessibilityElement(children: .contain)
     }
 }

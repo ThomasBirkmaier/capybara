@@ -321,6 +321,7 @@ extension ExchangeQueries {
         return .compact([
             "dayId": .string(day.id.uuidString),
             "date": dayLabel(day.date),
+            "startTime": .text(day.startTime),
             "weekday": .string(weekdayName(weekday)),
             "type": .string(day.type),
             "status": .string(day.status.rawValue),

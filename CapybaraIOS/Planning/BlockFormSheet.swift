@@ -111,6 +111,8 @@ struct BlockFormSheet: View {
                     BlockRecipeSections(recipe: $recipe)
                 }
             }
+            .textCase(nil)
+            .capyListBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -267,10 +269,8 @@ struct WeekdayPickerRow: View {
                         .font(.footnote.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(
-                            Capsule().fill(isOn ? CapyTheme.accent : CapyTheme.surfaceRaised)
-                        )
-                        .foregroundStyle(isOn ? .white : .secondary)
+                        .capyChipBackground(isSelected: isOn)
+                        .foregroundStyle(isOn ? CapyTheme.accentText : CapyTheme.ink)
                 }
                 .buttonStyle(.plain)
             }

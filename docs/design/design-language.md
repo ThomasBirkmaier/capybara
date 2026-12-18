@@ -1,444 +1,456 @@
-# Capybara Design Overhaul — Phase 1: Audit & Design-Language Spec
+# Capybara design language
 
-*Deliverable for issue #172 (Phase 1 of #168). Written by Fable from the repo source and the
-51-screenshot gallery in `docs/assets/#168` (iPhone 17 Pro Max, dark + light, Dynamic Type
-AX3/AX5) — that gallery is untracked working material (`.gitignore`'s `docs/assets/#*/`), not
-part of the repo; only this spec is checked in. No code changes — this document feeds the Phase 2
-curation gate in #168.*
+Status: **binding** (issue #953, umbrella #952). Every screen, component and new feature follows
+this document. It replaces the 2026 "quiet gallery, loud numbers" spec of issue #172 (SF Rounded,
+the purple→pink gradient, uppercase eyebrows), which is withdrawn. The visual source of truth is
+the approved mockup "Capybara: neue Designsprache" (2026-12-17); where this document and the
+mockup disagree, this document wins and gets fixed. [`ride-view.md`](ride-view.md) still governs
+the live ride's layout; its colors, type and gradient follow this document.
 
-> **Phase 2 curation — decided 2026-07-09.** All 13 gate decisions in §6 were taken:
-> 11 approved as proposed, two amended — **#1** approved with the calibration
-> *“loud, not too loud”* (see §1 move 1), **#7** amended: completed set rows keep the
-> dimming *and* gain the check mark (see §3 S0-1). Phase 3 (#173) is unblocked; this
-> spec, as amended, is the binding design language.
+The redesign changes only colors, type, shapes and proportions. Controls, gestures, flows,
+texts, numbers and stored data stay exactly as they are.
 
----
+## 1. Principles
 
-## 0. How to read this
+1. **Flat.** Surfaces are flat fills. No gradient as a fill or as text, anywhere. Depth comes
+   from a 0.5 pt hairline, not from shadows; no card shadow and no glow (decision #803).
+2. **One accent fill per screen.** At most one element per screen is filled with `accent` (or
+   its tint): the one action that matters there. Everything else is ink on surface.
+3. **Color on data means strength or ride.** In week strips, charts and block cards, color says
+   only "strength" (`strength`) or "ride" (`ride`). Heart-rate and power zones are the one
+   exception, and they look the same in every scheme. Anything else that needs color for data
+   uses grey (`muted`, `faint`).
+4. **Symbols are grey, without a plaque.** List and row icons are plain SF Symbols in `muted`,
+   never on a colored circle or square.
+5. **No uppercase labels.** Section titles and column heads are sentence case ("Running block",
+   not "RUNNING BLOCK"); no `textCase(.uppercase)`, no tracking for emphasis.
+6. **Numbers read like an instrument.** SF Pro with tabular digits; the value is loud, its unit
+   small and grey, a target quiet, what was done strong.
+7. **Dark is black.** The dark ground is pure black (OLED); surfaces are only slightly tinted
+   toward the scheme. Light mode: a near-white ground with white cards.
+8. **Liquid Glass only for system chrome.** The tab bar, toolbars and navigation buttons use the
+   system's glass; content is never glass.
+9. **Calm lists.** Related rows share one card with hairlines between them; card lists scroll
+   freely without snapping (decision #806).
+10. **Contrast is checked, not hoped for.** Every text role reaches 4.5:1 in all ten
+    scheme × mode variants (§2.4), proven by tests in the package.
 
-- **§1** names the design direction and what already works (keep-list).
-- **§2** is the token spec — the future `CapyTheme` surface, one decision per table.
-- **§3** is the per-screen usability critique, ranked by severity (S0 = breaks use → S3 = polish).
-- **§4** is the onboarding & discoverability assessment.
-- **§5** resolves the scope fork and maps findings to the in-flight functional issues.
-- **§6** is the Phase 2 gate: the concrete decisions to approve, reject, or amend.
+## 2. Color
 
-Everything is judged against the north star (#172): keep Capybara's identity, reach
-award-level calm beauty, excellent discoverability with at most a minimal onboarding,
-never intrusive or pushy. Existing training apps were used only as anti-patterns.
+### 2.1 Roles
 
----
+Views never name a color value. They name a **role**; the role resolves per color scheme and
+per light/dark mode. Light/dark always follows the system; the app has no switch of its own.
 
-## 1. Direction: “Quiet gallery, loud numbers”
-
-Capybara's restraint is real and worth protecting: near-black lilac surfaces, one
-disciplined purple→pink gradient, rounded cards, no gamification. What keeps it from
-award level is not the palette — it's that **nothing on screen is allowed to be
-beautiful on purpose**. Every screen is the same two surface tones in the same rounded
-rectangles with default system type. The design is coherent but mute.
-
-The proposed direction, in one sentence: **calm, near-monochrome lilac rooms in which
-the numbers — the athlete's actual work — are the only loud thing.**
-
-Five moves carry the whole overhaul:
-
-1. **Numbers as heroes.** Weights, reps, 1RMs, tonnage set in large **SF Rounded,
-   monospaced-digit** numerals. A strength app's most emotional object is `172,5 kg` —
-   today it renders in the same `.body` as a footnote. This is the single biggest
-   beauty lever and it costs one type token.
-   *Curated calibration: “loud, not too loud.”* Numbers stand out through the rounded
-   design, weight and monospacing — not through maximal size. Their loudness is
-   relative to a quiet room: `numXL` stays reserved for the celebration and a single
-   hero KPI per screen; everything else uses `numL`/`num`. If a layout only works
-   because a number is huge, the layout is wrong.
-   *(#212 aligned the celebration with this: its bespoke 54 pt gold numeral is now `numXL`.)*
-2. **A gradient budget.** The purple→pink signature appears **once per screen** — on
-   the one thing that matters (Start hero, active set outline, Finish, PR button).
-   Today it leaks into avatars, dots, badges, icons; rarity is what makes jewelry.
-3. **Ambient depth instead of flat black.** A barely-there radial lilac wash behind
-   each screen's top region (dark *and* light), cards elevated by surface tint
-   (+4 % white in dark) rather than invisible shadows. The room gets air; nothing shouts.
-4. **One icon language.** Single-tint SF Symbols on quiet circular/rounded tiles, tinted
-   from a defined ramp (per exercise kind / per destination). Today: blue here, pink
-   there, orange squares in Settings, multicolor figures in cards — friendly but noisy.
-5. **Motion as physics, not decoration.** The snap/focus card stack is already the
-   right instinct. Standardize on two springs + one celebration curve, honor Reduce
-   Motion, and let confetti remain the app's only loud moment.
-   *(Superseded by #212: the loud-moment exception is withdrawn — confetti is removed
-   and the celebration follows the calm language like everything else.)*
-
-### Keep-list (explicitly protected)
-
-- The dark lilac identity, card shape (20 pt continuous), chip shape (12 pt).
-- ~~Focus mode in training & day planner (one editable card, rest dimmed)~~ — withdrawn
-  in #806: card lists scroll freely like any iOS list, since snapping uneven cards one at a
-  time never felt native.
-- The PR celebration: practical (“Adopt new record” writes the 1RM), joyful, skippable —
-  celebration without streak-pressure. Keep, refine. *(#212 resolved “refine”: confetti,
-  gold glow and the oversized numeral dropped — the adopt/decline card, gain capsule and
-  success haptic stay, restyled to the calm card language.)*
-- Bottom-anchored search in pickers (one-handed reach, matches iOS 26 idiom).
-- Info footnotes under settings rows; confirmation dialogs for destructive acts.
-- The a11y groundwork: named accessibility actions on swipe rows, labeled stepper
-  chevrons, AX-size opt-outs of `minimumScaleFactor`.
-- Monospaced digits everywhere values tick.
-
----
-
-## 2. Token spec — the future `CapyTheme`
-
-Today `CapyTheme` is 5 colors + 3 metrics. The spec below is the complete surface
-Phase 3 (#173) should encode. Names are suggestions; semantics are the decision.
-
-### 2.1 Type roles (all mapped to Dynamic Type text styles — never fixed sizes)
-
-| Token | Base style + design | Usage |
+| Role | `CapyTheme` | Use |
 |---|---|---|
-| `display` | `.largeTitle` bold | Tab-root titles (Start greeting name, Planning, History, Settings) |
-| `screenTitle` | `.title3` semibold | Pushed/sheet screen titles (inline nav) |
-| `cardTitle` | `.headline` semibold | Exercise/card headers |
-| `body` | `.body` | Prose, row labels |
-| `label` | `.subheadline` medium | Secondary row text, chips |
-| `caption` | `.caption` medium | Footnotes, tile captions |
-| `overline` | `.caption2` semibold, uppercase, +0.6 tracking | Column headers (Weight/Reps/RPE), section eyebrows |
-| `numXL` | `.largeTitle` bold, **rounded**, monospaced digits | 1RM celebration, hero KPI |
-| `numL` | `.title2` bold, rounded, monospaced digits | Active set value, KPI tiles, 1RM entries |
-| `num` | `.body` semibold, rounded, monospaced digits | Set-row values, list values |
+| Ground | `background` | Behind everything; screens and sheets alike. |
+| Surface | `surface` | Cards and grouped rows. |
+| Raised | `surfaceRaised` | Tiles, chips, tags, tracks and the readout box *on* a card. |
+| Ink | `ink` | Primary text and symbols. |
+| Muted | `muted` | Secondary text, units, captions, row symbols. |
+| Faint | `faint` | Chevrons, placeholders, empty markers, single-set dots. Never text that must be read. |
+| Separator | `separator` | Hairlines between rows inside a card. |
+| Hairline | `hairline` | The 0.5 pt edge of cards and round buttons. |
+| Accent | `accent` | The one accent fill per screen. |
+| On accent | `onAccent` | Text and symbols on an `accent` fill. |
+| Accent text | `accentText` | Links, checkmarks, the primary button's label, text in the accent hue on a card or the ground. Also the system `.tint`, except where noted below. |
+| Tint | `tint` | The quiet wash behind the primary button and selected chips. |
+| Strength | `strength` | Data color of strength training. |
+| Ride | `ride` | Data color of rides. Light / medium / hard = `ride` at 38 / 68 / 100 %. |
 
-*#212: the celebration now uses `numXL` exactly as specified here (it shipped Phase 4 with a
-bespoke 54 pt gold numeral instead).*
+`strength` and `ride` mark and fill data (dots, bars, lines, week marks). They are not text
+colors: some of them stay below 4.5:1 on a card. A label next to a strength mark is `ink` or
+`muted`. Muscle groups are strength data too: every group's share is drawn in `strength`, and
+where neighbours must stay apart (the sankey's ribbons, 50 / 30 %) only the opacity changes,
+never the hue.
 
-Rationale: rounded numerals give the warmth the brand's paw/capybara identity promises,
-without a custom font (SF Rounded ships with the system, full Dynamic Type support).
-Text stays SF Pro — calm, native.
+`accent` is a fill. Text in the accent hue on a card or the ground is always `accentText`, never
+`accent`: Graphite dark's accent is white and several accents stay below 4.5:1 as text.
 
-**AX rule (token-level, not per-screen):** every multi-column layout must declare its
-accessibility reflow (see §3 S0-2). Components read `dynamicTypeSize.isAccessibilitySize`
-and switch to a vertical single-column arrangement — never `minimumScaleFactor` below 1
-at AX sizes (KPITile already does this correctly; make it the norm).
+The system tint (`CapyTheme.systemTint(for:)`, set once at the root; `controlTint` for a
+popover outside it) is `accentText`, except in a scheme whose accent carries dark text
+(`onAccent` not white, i.e. Graphite dark): system controls draw white on their tint (a
+toggle's knob, a date picker's chosen day), so there it is that scheme's `strength`. Each
+scheme's tint is built once, not on every body run.
 
-### 2.2 Spacing, radius, layout
+### 2.2 The five schemes
 
-| Token | Value | Notes |
-|---|---|---|
-| `space4 … space32` | 4, 8, 12, 16, 20, 24, 32 | The only allowed paddings/gaps |
-| `screenMargin` | 20 | Horizontal screen inset |
-| `cardPadding` | 16 | Exists — keep |
-| `cardGap` | 16 | Between cards |
-| `sectionGap` | 24 | Between logical sections |
-| `rowGap` | 12 | Inside cards |
-| `radiusCard` | 20 | Classic card (`CapyCardStyle.classic`), kept by the ride screens |
-| `radiusCardRim` | 22 | Ride-style card (`CapyCardStyle.rim`, the `CapyCard` default since #525) |
-| `iconBadge` | 28 | Round tinted icon badge (#525) |
-| `radiusControl` | 14 | Buttons, input surfaces |
-| `radiusChip` | 12 | Exists — keep |
-| `minTarget` | 44×44 pt | Hard floor for anything tappable (S0-1 violates it today) |
-
-### 2.3 Semantic color roles (adaptive light/dark, asset-catalog backed)
-
-| Role | Today | Spec |
-|---|---|---|
-| `bg` | `CapyBackground` | Keep, plus optional `bgWash` radial lilac (≤ 6 % alpha) |
-| `sheet` | `CapySheet` | Training-sheet surface tier (issue #191) — dark only, one step above `bg`; identical to `bg` in light |
-| `surface` | `CapyCard` | Keep |
-| `surfaceRaised` | `CapyCardSecondary` | Keep (chips, tiles) |
-| `accent` | `CapyPurple` | Interactive tint, selected states |
-| `accentAlt` | `CapyPink` | Value highlights only (chip accents, Next badge) |
-| `gradient` | purple→pink | **Budget: one element per screen** |
-| `success` | ad-hoc greens | One brand-tuned mint for completed/PR-positive |
-| `destructive` | system red | Keep system red |
-| `separator` | ad-hoc | Primary label at 8 % (dark) / 10 % (light) |
-| — | stray blues (iteration icon, View-block tile) | **Delete blue from the app**; those icons take `accent` |
-| `caution` | — | #525: the ride's zone-4 yellow; hint bands, "stalled" tags. As text use `cautionText` (amber in light mode) |
-| `deload` | — | #525: the ride's zone-2 blue, the one blue that stays: deload weeks in strips, never interaction |
-
-Muscle-group and exercise-kind palettes stay in `MuscleGroup+UI` / `ExerciseKind+UI`
-but get re-derived from one ramp (same saturation/lightness band around the brand hues)
-so the Sankey, editor sliders and kind icons feel like one family.
-
-### 2.4 Elevation
-
-| Level | Light | Dark |
-|---|---|---|
-| `e0` flat | none | none |
-| `e1` card | **no shadow** (#803) | **no shadow; surface +4 % white tint** |
-| `e2` overlay (menus, celebration, dialogs) | shadow 18 % / r24 / y8 | surface +8 % white tint + shadow 40 % |
-
-Today's single shadow is invisible on the near-black background — dark mode has *no*
-depth. Tinted elevation fixes it without brightening the room.
-
-**Issue #191 amendment — black-anchored dark tier ramp.** The dark
-ramp is re-anchored to near-black so each tier is a deliberate step up rather than a random
-value: `bg #050508` → `sheet #101018` (the new training-sheet surface tier, dark only — the
-full-height session sheet reads as its own layer over the dimmed root) → `card #1A1B26` →
-`raised #262736`. Light values are untouched throughout (`sheet` is identical to `bg` in
-light — the tier only exists in the dark ramp).
-
-**Issue #803: cards are flat.** No card casts a shadow (light) or carries a rim light, bloom
-or focus tint (dark); the `CardLift` shadow/glow recipe of #184/#191 is gone. Animating the blur
-of two whole cards on every focus change made scrolling the card stack stutter, and the glow
-was not wanted. Cards separate from the background by their surface colour. Only `e2`
-overlays keep a shadow.
-
-**Issue #806: card lists scroll freely.** The snap-card stack (one card in focus, the others
-dimmed, one card per swipe) is gone from the finished-session view and the day planner. Both
-are a plain `ScrollView` with a `LazyVStack` of full-height cards; the day planner moves an
-exercise with "Move up"/"Move down" in the name's touch-and-hold menu in edit mode.
-
-### 2.5 Motion
-
-| Token | Curve | Usage |
-|---|---|---|
-| `tap` | `.snappy(duration: 0.2)` | Control state changes, chips, steppers |
-| `move` | `.spring(response: 0.35, dampingFraction: 0.85)` | Programmatic scroll jumps, row insert/delete, sheet content |
-| `celebrate` | `.bouncy` → `.spring(response: 0.4, dampingFraction: 0.85)` (#212) | PR overlay **only** |
-| `introOutline` | `.timingCurve(0.65, 0, 0.35, 1, duration: 0.92)` | Launch intro (#641): the icon's line draws in, from 0 s |
-| `introBar(index:)` | `.spring(response: 0.64, dampingFraction: 0.78)`, delay 0.40 / 0.52 / 0.64 s | Launch intro: the three bars grow from the ground line |
-| `introFace` | `.easeOut(duration: 0.28)`, delay 0.68 s | Launch intro: eye and nose fade in |
-| `introMarkExit` / `introVeil` | `.easeIn(0.36)` / `.easeOut(0.40)`, delay `introExitStart` 1.24 s | Launch intro: the mark grows 8 % and fades; the surface fades over Today |
-| `introRise(index:)` | `.spring(response: 0.9, dampingFraction: 0.9)` + 0.4 s linear fade, 120 ms stagger from 1.24 s | Launch intro: Today's header, sessions and "This week" rise 16 pt into place |
-
-The launch intro plays only on a cold start, at half the designed speed (Thomas, #641), as an
-overlay that never blocks the app. Its mark is the app icon's line, measured from the icon
-(`CapybaraMarkGeometry`), in the icon's blue → `accent` → `accentAlt` gradient, 168 pt wide,
-glowing only in dark mode. The launch screen is `CapyBackground`, so the hand-off has no colour
-jump. Reduce Motion: the finished mark holds 0.25 s, then the surface fades linearly in 0.25 s.
-
-Reduce Motion: `move`/`celebrate` degrade to opacity crossfades; confetti is skipped
-entirely (currently it isn't). *(#212 removed confetti altogether and retuned `celebrate`
-to the gentle spring above — the celebration no longer bounces.)*
-
-### 2.5a Ride-style building blocks (#525)
-
-The ride screens (#447) set the look the whole app follows. Their recipes are shared
-building blocks in `CapybaraIOS/DesignSystem/`; the ride keeps its exact pixels (its cards pin
-`CapyCardStyle.classic`, its type uses the §2.1 roles, which are unchanged).
-
-| Block | Spec |
-|---|---|
-| Type | `capyRoundedType()` on a screen root renders every role in SF Rounded with tabular digits. New heavy roles: `capyTabTitle` (`.largeTitle`, 34 pt), `capySectionTitle` (`.title2`, 22 pt), `capyCardHeading` (`.headline`, 17 pt), `capyTag` (`.caption`, 12 pt). |
-| Card | `CapyCard` default `.rim`: radius 22, flat `surface`, no shadow or rim light (#803). |
-| Icon badge | `CapyIconBadge`: 28 pt circle, tint at 16 %, 14 pt semibold symbol in tint. Replaces square icon tiles. |
-| Tag | `CapyTag`: capsule, `capyTag` text in tint on tint 16 %, optional status dot. `CapyChip` stays the neutral grey chip. |
-| Filter chip | `CapyFilterChip`: the ride library filter — capsule, min height 32, accent on accent 24 % when selected, secondary on `surface` otherwise. |
-| Tab header (#572) | `CapyTabHeader` on all four tab roots (Today, Plan, Ride, Progress): the root hides its navigation bar; date line `.subheadline` semibold secondary over `capyTabTitle`, 12 pt from the top. The Settings gear lives only on Today, as a 44 pt glass circle (`SettingsHeaderButton`). Tab roots have no toolbar buttons. Next to the ride library's filter chips a sort chip steps A–Z → time ↑ → time ↓. |
-| Profile strip | `CapyStrip` tokens (radius 3, gap 3, done accent 55 %, open `surfaceRaised`, current primary, deload `deload` 55 %) shared with `RideProfileStrip`. `CapyStepStrip`: equal-width steps, height ∝ level (floor 20 %), current step breathes; 64 × 28 in lists, full width in cards. |
-| Hint band | `CapyHintBand`: `caution` at 10 %, radius 22, title in `cautionText` (the yellow in dark mode, amber #8A6200 in light mode for AA contrast), message, accept (yellow capsule) and decline (raised capsule) buttons, ≥ 44 pt. Inserted with `.transition(.capyHint(reduceMotion:))`. |
-| Motion | `capyBreathe` (opacity 1 ↔ 0.55, 3.2 s per breath), `capyPulse` (ring around a live dot, 2 s), `capyDrawIn` (leading-edge reveal, 1.4 s), `capyGrowIn` (bars grow from their base, spring 0.7 s, 50 ms stagger). Under Reduce Motion each shows its static end state. |
-| Charts (#527) | `StatsChartCard`: rim surface, `capyCardHeading` title, optional context on the right. `StatsChartStyle`: dashed 0.5 pt gridlines in `separator`, axis labels `.caption2` bold, plan corridor `accent` 16 %, muted mini-chart line `rgba(235,235,245,.45)`; the latest logged value is a pulsing dot; the plot draws in via `statsChartMotion()`. Every chart of values over days, sessions or a finished ride reads its values under the finger the same way (#865; the live ride's card graphs, #932, are glanced at, not read): `.chartReadout` (Swift Charts) or `.canvasReadout` (Canvas) — touch and hold, a 1 pt rule at the nearest point, an 8 pt dot per line ringed in `surface`, a `raised` box with a hairline at the top of the plot beside the rule; no shadow, no animation, gone when the finger lifts. Ranges are `CapyFilterChip`s, not segmented pickers. Share bars: 6 pt track, accent fill growing in from the leading edge. |
-| Training (#526) | Header clock `.title3` heavy rounded with a pulsing accent live dot while it runs; stats as small chips. Exercise cards `.rim` (the stack's lift uses `radiusCardRim`), `CapyIconBadge` + `capyCardHeading`, a `CapyStepStrip` of the sets across the full card width (no e1RM sparkline, #801). Set values `.title3` heavy; the next set has a 12 % accent fill with a breathing accent edge (no gradient), logged sets a green check, later sets 50 %. Collapsed cards: mini strip or a green "Done" tag. Rest card: blue (`deload`) progress ring, time `.title` heavy. |
-| Other screens (#528) | Card and sheet headings outside the ride use `capyCardHeading` (Today, Plan, the calendar sheet, Claude previews, statistics; ride planning keeps its roles). Rows that name an exercise or device lead with a `CapyIconBadge` in the kind's tint (plan cards, exercise picker and library rows, 1RM candidates, the exercise editor's name row, Settings and Devices). The new-max card uses `capySectionTitle`, a heavy rounded number and a tag-style gain chip. |
-
-One gradient per screen stays the rule.
-
-### 2.6 Control vocabulary (one grammar for the whole app)
-
-| Control | Spec |
-|---|---|
-| **Primary action** | Gradient capsule, one per screen (Start hero, Finish, Save-equivalents in sheets stay text buttons) |
-| **Secondary action** | Capsule, `accent` 12 % fill, `accent` label (today's Skip/Reopen style — keep) |
-| **Inline add** (Add set / Add exercise) | The dashed capsule stays — it's become identity — but it is *the only* dashed element and always uses `accent` |
-| **Tertiary/new-item** (“New iteration”) | Migrates to the dashed inline-add style; no bare text buttons for creation |
-| **Value stepper** | See S0-1 redesign: whole-cell targets ≥ 44 pt, visible ± affordances, drag preserved as accelerator |
-
----
-
-## 3. Per-screen critique, ranked by severity
-
-Severity: **S0** breaks use for some users/contexts · **S1** major friction on a
-high-traffic path · **S2** inconsistency that erodes quality/trust · **S3** polish.
-
-### Summary table
-
-| # | Sev | Screen | Finding |
+| Scheme | Character | Strength | Ride |
 |---|---|---|---|
-| 1 | **S0** | Training set row | Stepper chevrons ≈ 15 pt targets; drag & long-press invisible; bare “—” target column ambiguous |
-| 2 | **S0** | Training header / set table / Start (AX) | Layout collapses at AX3–AX5: KPI tiles wrap letter-by-letter (“Tim e / Iter-atio n / Ton nag e”), Start pill becomes a circle with wrapped “St ar t”, column headers shear |
-| 3 | **S0** | Planning (concepts) | “Cycle”, “Iterations 4×”, “Materialize” are engineer terms; the app's central planning act is not understandable without them |
-| 4 | **S1** | Start | Two identical action cards compete; primary action not dominant; W1/W2 dot grid cryptic (no block name, no “next” info, bare M/W/F letters) |
-| 5 | **S1** | Training exercise card | Chip row (“1 sets · 8 reps · Target RPE 8”) is redundant with the table below, wrong grammar (“1 sets”), repeated on every card |
-| 6 | **S1** | Training header | Skip (secondary) sits directly beside Finish (primary gradient) at equal size — misfinish risk mid-workout |
-| 7 | **S1** | Session table | Planned-vs-done state is opacity-only (0.5); “—” placeholders read as data; per-card column headers repeat |
-| 8 | **S2** | App-wide | Creation actions use three grammars: dashed capsule (Add set), text button (New iteration), filled card (New block) |
-| 9 | **S2** | App-wide | Color drift: stray blue icons, arbitrary Settings tile colors (orange/purple/pink), green figures — no role system |
-| 10 | **S2** | Dark mode | e1 shadow invisible → all cards optically flat on black |
-| 11 | **S2** | Light mode | Washed lavender bg + white cards reads generic; brand disappears (gradient elements are the only signal) |
-| 12 | **S2** | Plan day (empty) | Barren: one dashed button in a void; no guidance what a day should contain |
-| 13 | **S2** | Cycle settings sheet | Progression types unexplained (“More weight/sets/reps” — how much? when?); sheet names the model, not the outcome |
-| 14 | **S2** | Block days list | ⊘ status icons ambiguous (skipped? closed?); “No exercises” rows dominate young blocks |
-| 15 | **S2** | 1RM screens | History list is one bare row + footnote; new-entry stepper heavy for far values (keypad path hidden behind long-press) |
-| 16 | **S3** | Start | Greeting block (“👋 Welcome back … Ready for your next workout?”) is filler copy; emoji in UI text; paw avatar has no evident function |
-| 17 | **S3** | Tonnage Sankey | Range-picker menu rows unlabeled; muscle colors not from one ramp |
-| 18 | **S3** | Celebration | Confetti ignores Reduce Motion; overlay light-only styling in dark sessions *(#212 resolved this — confetti removed, overlay restyled to the calm card language in both modes)* |
-| 19 | **S3** | Pickers | Category counts right-aligned like values (“226”) — fine, but rows lack kind tint continuity |
-| 20 | **S3** | History (empty) | Good copy; icon could carry brand tint instead of grey |
+| **Lavender** (default) | Capybara's violet, without the gradient | violet | rose |
+| **Graphite** | Black and white, color only for data | blue | orange |
+| **Fjord** | Cool petrol blue | petrol | amber |
+| **Moss** | Calm forest green | green | rust |
+| **Ember** | Warm signal orange | orange | blue |
 
-### S0-1 — The set row (flagship, redesign in Phase 4 first)
+The athlete picks one in Settings › Appearance. The choice is a device setting
+(`UserDefaults`, key `appearanceTheme`): not training data, not in the backup, so a new install
+starts in Lavender. Values are sRGB; a value with a percentage is that color at that opacity.
 
-Observed (dark/light active session): each value cell is a ~9 pt chevron above and below
-a `.body` number; the actual increments happen via an invisible vertical drag or the
-chevron micro-targets; exact entry hides behind an undocumented long-press (weight
-only). The left columns are `Suggestion` (“72,5–75”) and a **bare “—”** (target weight,
-empty for planned exercises) — two greyed columns before the first editable value, and
-the em dash is indistinguishable from “no data yet” placeholders in untouched rows.
+#### Light mode
 
-Direction for the redesign (A-level, detailed proposal happens in Phase 4 against the
-post-#46 measurement model):
+| Role | Lavender | Graphite | Fjord | Moss | Ember |
+|---|---|---|---|---|---|
+| Background (`background`) | `#F0EEF5` | `#EEEEEE` | `#EAEFF0` | `#ECEEE8` | `#F2EDEA` |
+| Surface (`surface`) | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| Raised (`surfaceRaised`) | `#ECEAF2` | `#EAEAEA` | `#E5EBED` | `#E8EAE3` | `#EEE8E4` |
+| Ink (`ink`) | `#16141E` | `#141414` | `#0F1A1D` | `#141A13` | `#1D1512` |
+| Muted (`muted`) | `#6A6676` | `#6A6A6A` | `#5C6C72` | `#636B5F` | `#73655D` |
+| Faint (`faint`) | `#A9A6B4` | `#A8A8A8` | `#9EACB1` | `#A3AA9F` | `#B0A39B` |
+| Separator (`separator`) | `#16141E 9 %` | `#000000 9 %` | `#0F1A1D 9 %` | `#141A13 9 %` | `#1D1512 9 %` |
+| Accent (`accent`) | `#5B47E0` | `#141414` | `#0A6A7B` | `#2C6A43` | `#C2410C` |
+| On accent (`onAccent`) | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| Accent text (`accentText`) | `#5240D6` | `#141414` | `#0A6475` | `#28623D` | `#B03A0A` |
+| Tint (`tint`) | `#5B47E0 10 %` | `#000000 6 %` | `#0A6A7B 10 %` | `#2C6A43 10 %` | `#C2410C 9 %` |
+| Strength (`strength`) | `#5B47E0` | `#2F5BEA` | `#0A7C90` | `#2F7A4C` | `#D0480F` |
+| Ride (`ride`) | `#D2436E` | `#EB6A1E` | `#D98324` | `#B9582F` | `#2E63D6` |
+| Hairline (`hairline`) | ink at 13 % | ink at 13 % | ink at 13 % | ink at 13 % | ink at 13 % |
 
-- **One row = one horizontal sentence:** `target → done` reading direction.
-  Merge `Suggestion` and target weight into a single quiet “Target” cell
-  (“72,5–75 kg”); never render a bare “—” column.
-- **Value cells become real buttons:** full-height ≥ 44 pt tap surfaces set in `numL`
-  rounded numerals. Tap = focus + visible `−`/`+` flanks appear on the active row;
-  drag stays as the power-user accelerator; long-press keypad stays and gains a
-  first-use hint (§4).
-- **Done-state (as amended in Phase 2):** completed rows get a leading mint check
-  **and keep the dimming** — the check states “done”, the reduced opacity keeps the
-  eye on the active row. Upcoming rows use `tertiary` text without dashes.
-- Column headers become `overline` tokens rendered **once** per card, aligned to the
-  cells (already width-synced via `SetColumnWidth` — keep that mechanism).
-- Leave room for #44's play control in the `.time` middle cell and #53's unit-aware
-  labels (the cell reads a format token, never a hardcoded “kg”).
+#### Dark mode
 
-### S0-2 — Accessibility reflow
+| Role | Lavender | Graphite | Fjord | Moss | Ember |
+|---|---|---|---|---|---|
+| Background (`background`) | `#000000` | `#000000` | `#000000` | `#000000` | `#000000` |
+| Surface (`surface`) | `#17161D` | `#171717` | `#121A1C` | `#151915` | `#1A1513` |
+| Raised (`surfaceRaised`) | `#24232B` | `#252525` | `#1C2629` | `#20261F` | `#27201C` |
+| Ink (`ink`) | `#F3F2F7` | `#F4F4F4` | `#EDF4F5` | `#F0F4EE` | `#F7F1EE` |
+| Muted (`muted`) | `#9C99A8` | `#9B9B9B` | `#8FA1A6` | `#97A193` | `#A8998F` |
+| Faint (`faint`) | `#5F5C69` | `#5E5E5E` | `#566569` | `#5A6357` | `#64574F` |
+| Separator (`separator`) | `#FFFFFF 8 %` | `#FFFFFF 9 %` | `#FFFFFF 8 %` | `#FFFFFF 8 %` | `#FFFFFF 8 %` |
+| Accent (`accent`) | `#6F5CF2` | `#F4F4F4` | `#0E7E92` | `#2F7A4C` | `#C9470F` |
+| On accent (`onAccent`) | `#FFFFFF` | `#000000` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| Accent text (`accentText`) | `#AA9DFF` | `#F4F4F4` | `#5CCBDD` | `#7BD09A` | `#FF8C57` |
+| Tint (`tint`) | `#8F7DFF 16 %` | `#FFFFFF 10 %` | `#4CC3D6 15 %` | `#7BD09A 14 %` | `#FF8C57 14 %` |
+| Strength (`strength`) | `#8F7DFF` | `#6A8DFF` | `#45BCD0` | `#62C285` | `#FF7A3D` |
+| Ride (`ride`) | `#FF6B93` | `#FF8C42` | `#F2A447` | `#E8865A` | `#6B97FF` |
+| Hairline (`hairline`) | `#FFFFFF 10 %` | `#FFFFFF 10 %` | `#FFFFFF 10 %` | `#FFFFFF 10 %` | `#FFFFFF 10 %` |
 
-At AX3 the session header tiles already shear; at AX5 the app is unusable (see
-`training--session--active-dynamic-type-ax5-light.png`). One rule fixes it structurally:
-**every horizontal value arrangement (KPI tile row, set row, Start action cards' inner
-HStacks, header buttons) must define an `isAccessibilitySize` variant that stacks
-vertically at full width.** The set row becomes a small vertical card per set (Target /
-value / reps / RPE as labeled lines); the three KPI tiles become three full-width rows;
-Skip/Finish stack. This is a component contract, so it belongs in Phase 3's shared
-components, not per-screen patches.
 
-### S0-3 — Terminology
+The light ground is the mockup's hairline-depth ground: its base ground (Lavender `#F4F3F8`,
+Graphite `#F2F2F2`, Fjord `#F0F3F4`, Moss `#F2F3EF`, Ember `#F6F3F1`) with 55 % of `raised`
+mixed in, so white cards stand off it by a hair. The light hairline is the scheme's `ink` at 13 %.
 
-“Cycle settings…”, “Iterations 4×”, “Materialize expands them”, “New iteration” — the
-planning model leaks its implementation into the UI. Proposal (copy-only; the data
-model keeps its names):
+### 2.3 Fixed colors
 
-| Today | Proposal |
+The same in every scheme; only light/dark changes them, so Z4 always looks like Z4.
+
+| Role | `CapyTheme` | Light | Dark |
+|---|---|---|---|
+| Zone 1 | `zone(1)` | `#9097A0` | `#8A9099` |
+| Zone 2 | `zone(2)` | `#3B82F6` | `#5B9BFF` |
+| Zone 3 | `zone(3)` | `#1E9E66` | `#3CC287` |
+| Zone 4 | `zone(4)` | `#E0A800` | `#F2C230` |
+| Zone 5 | `zone(5)` | `#EF7520` | `#FF8A3D` |
+| Zone 6 | `zone(6)` | `#E5484D` | `#FF6369` |
+| Zone 7 | `zone(7)` | `#8B5CF6` | `#A684FF` |
+| Heart rate | `heartRate` | `#E5484D` | `#FF6369` |
+| Success | `success` | `#16865A` | `#45C486` |
+| Success tint | `successTint` | `#16865A 11 %` | `#45C486 14 %` |
+| Success (tag text) | `successText` | `#0E6E49` | `#45C486` |
+| Caution (text) | `cautionText` | `#8F5E00` | `#F2C230` |
+| Caution (fill, bands) | `caution` | zone 4 | zone 4 |
+| Destructive | `destructive` | system red | system red |
+
+Power uses Z1–Z7 where shown, heart rate Z1–Z5, in these colors. On the live ride the power,
+heart-rate and cadence symbols are zone 4, heart rate and zone 2. Deload weeks are zone 2.
+
+`heartRate` is for the heart glyph only (the ♥ or the heart symbol): as text it reaches only
+3.9:1 on a white card, so the words and numbers beside it stay `ink` or `muted`. Likewise
+`caution` is a fill; caution as text is `cautionText`. A success tag's label is `successText`,
+because `success` reaches only 4.0:1 on its own wash over a white card.
+
+### 2.4 Contrast
+
+WCAG 2.x contrast, at least **4.5:1**, in all ten variants (`ThemePaletteTests`, requirement
+"Choose one of five color schemes"):
+
+- `accentText`, `muted` and `ink` on `surface`;
+- `muted` on `background`;
+- `onAccent` on `accent`;
+- `accentText` on `tint` laid over `surface` (the primary button);
+- `success` and `cautionText` on `surface`;
+- `successText` on `surface`, and on `successTint` laid over `surface` and over `background`
+  (a success tag).
+
+A new role or value is added to that test before it ships.
+
+### 2.5 Where the values live
+
+- `Packages/CapybaraTraining/Sources/CapybaraDesignTokens`: a Foundation-only library
+  (no SwiftUI, no SwiftData) with `AppearanceTheme`, `ThemePalette`, `FixedPalette`,
+  `ThemeColor`, `ContrastRatio`, `ThemePreference` and `ThemeSwitchGate`, plus the widget's
+  `WeekSnapshot` and the ride Live Activity's `RideActivityStatus`. The app and the widget
+  extension (`CapybaraLiveActivity`) link it. The extension has no `ThemeRuntime`: the scheme
+  travels in the week snapshot and in the Live Activities' attributes, and each view resolves
+  the palette from it and its own light/dark mode (the Dynamic Island always as dark).
+- `CapybaraIOS/DesignSystem/CapyTheme.swift`: the roles as dynamic SwiftUI colors. Each resolves
+  through a `UIColor` provider that reads `ThemeRuntime`, a lock-protected copy of the applied
+  scheme, never the main-actor `ThemeStore`.
+- `ThemeStore` (`@Observable`) holds the picked and the applied scheme. A picked scheme is
+  stored at once and applied when Settings closes; applying builds only the tab view anew
+  (`RootTabView`, together with the rebuild after a restore). While a strength session or a ride
+  is open, a session screen is pushed or a screen holds the ride's devices, the schemes can't be
+  picked, because a rebuild would close the session's screen and let go of the trainer.
+- DEBUG: the launch argument `-appearanceTheme <lavender|graphite|fjord|moss|ember>` starts in
+  that scheme without storing it, for screenshot tours.
+- The asset catalog keeps only `AccentColor` (Lavender's `accentText`, the fallback tint of
+  system parts) and `CapyBackground` (Lavender's ground, for the launch screen).
+- SwiftLint's `no_hardcoded_colors` rejects `Color(red:…)`, `Color(white:…)`, `UIColor(red:…)`
+  and hex colors in the app. Exempt: `ThemeRuntime.swift` (the token bridge) and the PDF's fixed
+  print colors in `Export/WeekSheetRows.swift`.
+
+The old names are gone: `accentAlt`, `accentTintQuiet`, `sheetBackground`, `deload`,
+`introBlue`, `gradient`, `backgroundWash`, `radiusCardRim` and `iconBadge`, and the type aliases
+`capyDisplay`, `capyCardHeading`, `capyBody`, `capyNumXL` and `capyOverline()`. Use the roles
+above and in §3.
+
+## 3. Type
+
+SF Pro (`.default` design) everywhere. No SF Rounded. Tabular digits for every number that
+changes or lines up (`monospacedDigit()`); live values always.
+
+**Three weights only:** regular for names and secondary information, semibold for numbers and
+card titles, bold only for the tab title. Medium is reserved for the small labels that sit next to
+those (units, subheads, tags).
+
+| Role | Code | Size (default Dynamic Type) | Weight | Color |
+|---|---|---|---|---|
+| Tab title | `Font.capyTabTitle` | 34 pt (`.largeTitle`) | bold | `ink` |
+| Date above a tab title | `Font.capyTabDate` | 15 pt (`.subheadline`) | regular | `muted` |
+| Section title | `capySectionTitle()` | 18 pt, scaled like `.title3` | semibold | `ink` |
+| Card title | `Font.capyCardTitle` | 17 pt (`.headline`) | semibold | `ink` |
+| Row title | `Font.capyRowTitle` | 17 pt (`.body`) | regular (semibold only where it is the row's value) | `ink` |
+| Row subtitle | `Font.capyRowSubtitle` | 15 pt (`.subheadline`) | regular | `muted` |
+| Row value (trailing) | `Font.capyRowValue` | 16 pt (`.callout`) | regular | `muted` |
+| Footnote, caption | `Font.capyCaption` | 13 pt (`.footnote`) | regular | `muted` |
+| Subhead over a group or column | `capySubhead()` | 13 pt (`.footnote`), sentence case | medium | `muted` |
+| Labels inside graphics (axes, legends) | `Font.capyMicro` | 11 pt (`.caption2`) | medium | `muted` |
+| Value | `ValueUnitText`, `Font.capyNum` / `capyNumL` | as its context (17 / 22 / 26 / 34 pt) | semibold | `ink` |
+| Unit after a value | `ValueUnitText` | 0.85 em of the value in rows and lists, 0.68 em after a KPI or hero number | medium | `muted` |
+| Hero number | `Font.capyHero(size:)`, `ValueUnitText` `.hero()` | 52–56 pt, SF Pro **Expanded** | semibold | `ink` |
+| Tag | `Font.capyTag` | 13 pt (`.footnote`) | medium | per tag |
+
+- Units are small and grey: `126,2` loud, `kg` quiet. `ValueUnitText` draws a value with its
+  unit as one text; `ValueUnitText(formatted:)` takes a formatted string ("1 h 05 min") and
+  draws its unit words small. Targets ("3 × 8 @ 8", "Suggestion 120–125 kg") are quiet
+  (`muted`, regular: `CapyValueEmphasis.planned`); what was done is strong (`.done`).
+- Section titles stay at 18 pt so the tab title and a screen's main number stay the loudest.
+- SF Pro Expanded is for hero numbers only: the live ride's values, the set in focus, the
+  rest timer, a lift's headline e1RM. Nowhere else.
+- No all-caps labels: no `.textCase(.uppercase)`, no upper-cased strings for labels.
+- Every text style follows Dynamic Type; fixed sizes only inside fixed-size graphics. Sizes
+  between text styles scale with `@ScaledMetric` relative to a text style.
+
+The font roles live in `CapybaraIOS/DesignSystem/CapyType.swift`.
+
+## 4. Shapes and depth
+
+Radii have a rank, and inner radii are concentric with their container (as in iOS 26):
+
+| Element | Radius |
 |---|---|
-| Cycle (W1, W2) | **Week pattern** (or simply the week name) |
-| Iterations 4× | **Repeats 4 weeks** |
-| Materialize | **Expand into weeks** (button: “Expand now”) |
-| New iteration | **Add week** |
+| Sheet | 38 |
+| Card | 18 |
+| Button | 14; the filigree primary button 12; a button inside a card 10 |
+| Tile, chip, segmented control inside a card | 10 (its segments 8) |
+| Tag | 7 |
+| Round symbol button, tab bar | circle / capsule |
 
-Validate exact wording with the owner (German localization pending); the decision here
-is *that* user-facing planning language describes weeks and repetition, not CS verbs.
+- **Hairline instead of shadow.** Every card and round button has a 0.5 pt `hairline` edge
+  inside its shape (`strokeBorder`). Shadows only for things that float: the tab bar, sheets and
+  the chart readout box. No glow, ever.
+- Circles only for round symbol buttons (44 pt) and the system tab bar.
+- Continuous corners (`style: .continuous`) everywhere.
 
-### S1-4 — Start
+The values live in `CapyTheme` (`CapybaraIOS/DesignSystem/CapyTheme.swift`): `radiusSheet`,
+`radiusCard`, `radiusControl`, `radiusControlFiligree`, `radiusControlInCard`, `radiusChip`,
+`radiusSegment`, `radiusTag`, `hairlineWidth`, and `concentric(_:inset:)` for a nested shape.
+A card sets the environment value `capyInsideCard`, so a button inside it takes the in-card
+radius by itself. The pieces that draw them:
 
-- **Hero:** one gradient card “Start training” with the *content* of the next session
-  (weekday + date, exercise count, first lift) — the only gradient on the screen.
-  “View current block” becomes a quiet secondary row (or the tap target of the
-  progress module itself).
-- **Progress module:** replace the bare W1/W2 dot columns with a named block header
-  (“Test · Week 1 of 2”), a horizontal week strip with day dots sized ≥ 10 pt,
-  today/next clearly marked, and the existing rule-explaining taps preserved.
-  The dot grid's *idea* (whole block at a glance) is good — it lacks labels, not merit.
-- Greeting slims to the name (`display`) — the wave emoji and “Ready for…” filler go;
-  the freed space breathes (calm ≠ empty chatter).
-- Coordinate with #48: the module header doubles as the two-open-blocks picker later.
+| Piece | Use |
+|---|---|
+| `CapyCard`, `capyRimSurface()` | A card: `surface`, radius 18, hairline. |
+| `capyCardBackground(_:)` | A card's shape with another fill (a hint band's caution wash). |
+| `CapyRowGroup`, `CapyRowDivider`, `capyGroupRow()` | The one list card and its separators. |
+| `PrimaryTintButton`, `PrimaryTintButtonStyle` | The primary button; `role: .destructive`, disabled greys out. The style takes `expands` (full width) and an optional `radius`; `CapyEmptyState`'s button is drawn by it. |
+| `TintedPillButton` | A secondary button in the primary's shape and size (46 pt, 16 pt semibold), on `surfaceRaised`. |
+| `CapyDashedButton` | An "add" row inside a screen, 48 pt, 16 pt semibold. |
+| `CapySectionHeader` | A section title with an optional "All ›" link or adding plus on the right. |
+| `CapyChip`, `CapyFilterChip`, `capyChipBackground(isSelected:)` | Chips. |
+| `CapyTag`, `capyTagBackground(_:)` | Tags; `CapyTag` without a tint is neutral, with `success` it is `successText` on `successTint`. |
+| `CapyDatePicker` | A date field: `.chip` (forms, a plan or ride day), `.capsule` (the session header's neutral date tag). |
+| `CapySegmented` | The shapes of a segmented control on the ground: the track at radius 14, its segments concentric inside a 2 pt inset. The screens' pickers still use the system's segmented style. |
+| `CapyIconBadge` | A grey row symbol in a 22 pt box (`rowSymbol`), no plaque. |
+| `CapyWeekMark`, `CapyWeekStrip`, `capyWeekDayLabel(isToday:)` | The week strips on Today and in Plan. |
 
-### S1-5 / S1-7 — Exercise card noise
+## 5. Grid and spacing
 
-Drop the per-card chip row entirely; the table already states sets/reps/RPE, and the
-target RPE belongs in the RPE column header cell (“RPE ・target 8”). What remains above
-the table: kind icon + name + “Set 2 of 5”. One line, calm.
+- **One left edge.** Titles, section titles, cards and footnotes all start 20 pt from the screen
+  edge. Text inside a card starts 16 pt further in.
+- An 8 pt grid (4 pt for fine steps): 4, 8, 12, 16, 20, 24, 32.
+- Sections are 32 pt apart (`sectionGap`); a section title sits 10 pt above its card
+  (`sectionTitleGap`).
+- Rows are at least 44 pt tall (`rowHeight`; list rows 52 pt with a subtitle,
+  `rowHeightWithSubtitle`); every tap target at least 44 × 44 pt (`minTarget`).
+- Cards span the width between the two 20 pt edges.
 
-### S1-6 — Skip/Finish
+## 6. Patterns
 
-Finish keeps the gradient; Skip moves into the header's overflow (⋯) or becomes a
-text-weight action at the leading edge — never an equal-weight twin beside the primary.
-(Skip is a rare, considered act — closing a missed day — not a per-session toggle.)
+**Lists.** Related rows share one card (`CapyRowGroup`), separated by `separator` hairlines that
+start at the text, as in the Plan tab (variant B). A row is: grey symbol (22 pt, `muted`), title
+and optional subtitle, trailing value in `muted`, chevron in `faint`. No stack of one-row cards.
 
-### S2 items (8–15) — one-line resolutions
+**Primary button.** The filigree button (`PrimaryTintButton`): 46 pt tall, radius 12 (10
+inside a card), `tint` fill, label 16 pt semibold in `accentText`, optional leading symbol. One
+per screen. Destructive: `destructive` on a 12 % red wash; disabled: `muted` on `surfaceRaised`.
+Finish in a session's header is a 44 pt `tint` circle with the checkmark in `accentText`;
+"Ride free" is a card with the bike in `ride` and a 36 pt `tint` circle with a play symbol. A
+full `accent` fill with `onAccent` is kept for the rare spot that needs more weight than that.
 
-8. One creation grammar per §2.6. 9. Color roles per §2.3. 10–11. Elevation & wash per
-§2.3/2.4. 12. Empty plan day gets a two-line hint + example chips (“e.g. Squat · 3×8”).
-13. Cycle sheet explains outcomes (“More weight: +2,5 kg each week on main lifts”) via
-footnote derived from the actual `ProgressionConfig`. 14. Status icons get labels in
-young blocks (“Planned”, “Skipped”) and the ⊘ glyph is reserved for skipped only.
-15. 1RM entry: value cell opens the keypad on tap (stepper stays for ±); history rows
-show delta chips (+2,5) in `success`.
+**Secondary actions.** Text buttons in `accentText`; destructive ones in `destructive`. A
+secondary button (`TintedPillButton`) has the primary's shape and size, 46 pt tall with its
+label 16 pt semibold in `accentText`, on `surfaceRaised`. A dashed outline (1.5 pt, `ink` at
+18 %, 48 pt tall, label 16 pt semibold in `accentText`) marks "add" rows inside a screen
+(`CapyDashedButton`, "Add exercise", "Add week"). A section on a tab root adds with a plus at the
+right of its title instead, where "All ›" sits elsewhere (`CapySectionHeader`'s `addLabel`, in the link's
+caption semibold `accentText`, a 44 pt target): "New block" and "Add athlete" in Plan.
 
----
+**Pagers.** A card that pages sideways (the Plan tab's weeks) shows one 7 pt dot per page below
+it, the shown page `ink`, the others `faint`, instead of a line of instructions.
 
-## 4. Onboarding & discoverability assessment
+**Chips.** 34 pt tall, radius 10, `surface` with a hairline; selected: `tint` fill, `accentText`
+label, semibold, no hairline. A date that can be changed (`CapyDatePicker`, `.chip`) is
+`accentText` on `tint` at radius 10; a fixed one `ink` on `surfaceRaised`. The session header's
+date (`.capsule`) is a neutral tag: `muted` on `surface` with a hairline, radius 10.
 
-Goal per north star: **a minimal tutorial must suffice** — so the audit lists what is
-*not* discoverable today, and whether the fix is affordance (preferred) or tutorial.
+**Tags.** 13 pt, padding 4 × 8, radius 7: success = `successText` on `successTint`; neutral =
+`muted` on `surfaceRaised`; a zone = `ink` on the zone color at 22 %.
 
-### Invisible today (ranked by how much a first-timer needs it)
+**Week strip.** Fine circles of 30 pt per session, in the session's data color: done = 15 %
+fill with the symbol in the full color; planned = only a 1.25 pt ring at 55 %; an empty day = a
+3 pt `faint` dot. Today = its date in a small `ink` circle with the ground's color as text.
 
-| Feature | Today | Fix |
-|---|---|---|
-| Set value stepping (drag) | Invisible gesture; chevrons imply tap-only | Affordance: visible ± on active row (S0-1); drag becomes bonus |
-| Exact-value keypad | Long-press, weight cell only, undocumented | Affordance + one-time contextual hint bubble on first active set |
-| Planning model (block→week→day) | “Materialize”/“Iterations” wall | Renames (S0-3) + the New-block form's existing footnotes |
-| Swipe right/left on rows (complete/delete) | No visual hint | First-use hint once per surface; keep a11y actions |
-| Cycle ⋯ menu (settings/expand/delete) | Ellipsis only | Acceptable iOS idiom — keep, but “Add week” moves out as a visible button (exists as “New iteration” → renamed) |
-| Out-of-order day blocking | Explained on tap (good) | Keep — this is the model pattern |
-| Reopen day / reopen block | Header button / History dialog | Findable — keep |
-| Variation 1RM factor | Buried in exercise editor | Expert feature; footnote suffices |
-| Tab persistence, read-only History | Implicit | No action needed |
+**Widget and Live Activities.** Flat on the scheme's `surface`, no gradient. "This week" is the
+app's week strip in small and draws its marks the same way (`CapyWeekMark`): done a 15 % fill
+with the symbol in the data color, still to do a 1.25 pt ring at 55 % with the symbol in the full
+data color, missed a `caution` wash and ring with the symbol in `cautionText`, skipped a `faint`
+ring with a `muted` cross, a free day a 3 pt `faint` dot; the small size draws the circles
+without symbols. Today's weekday letter sits in a small `ink` circle, the next session below in
+`ink` with its day and time in `muted`. The rest and the ride Live Activities show their time
+left as the hero number (SF Pro Expanded, 40 pt on the Lock Screen for its 160 pt height), their
+label in `accentText` and what comes next or the target small in `muted`; the ride's interval
+progress is a flat bar in `ride`. No heart rate on the Lock Screen. A running ride's Live
+Activity carries a stale date (10 s after the interval's end, or 2:10 after the update on a free
+ride, renewed at least every minute while the app runs); past it, it shows only the bike in
+`muted` and "Open Capybara" in `ink` instead of a time that stood still.
 
-### Onboarding recommendation
+**Charts.**
 
-> **Superseded by issue #523:** the coach-mark tour and “Replay tutorial” are gone. Empty
-> states explain in one sentence what to do instead (Today without a block, Progress without
-> sessions, an empty library).
+- The unit stands at the axis (top right of the chart), not in the title.
+- Grid lines are solid `separator` hairlines; axis labels 10.5 pt `muted`.
+- The trend is a 2.2 pt line in `strength` with a band of `strength` at 12 %; single sets are
+  `faint` dots; a tracked reference (the 1RM) is a dashed `muted` line.
+- Ride light / medium / hard are `ride` at 38 / 68 / 100 %; zones use the zone colors.
+- Reading values: a finger shows a 1 pt `ink` line, a 4.5 pt dot with a `surface` ring, and a
+  readout box (`surfaceRaised`, radius 8) with the value semibold and its date `muted`.
+- A small legend below in 12 pt `muted`.
 
-Three cards on first launch, nothing more:
+**Empty states.** Every empty area says in one sentence what appears there and offers exactly
+one way to get it. Inside a card: a calm row with a grey symbol. A card with nothing yet: title,
+one sentence, one primary button. A whole empty page: the fine Capybara line from the icon in
+`faint`, title, sentence, button — instead of the system's empty view with an SF Symbol.
 
-1. **Plan** — “A block is a few weeks of training days. Build one in Planning.”
-2. **Train** — “Log set by set. Tap a value to adjust it, hold it to type it.”
-3. **Grow** — “PRs update your 1RMs; suggestions follow automatically.”
+- One component, `CapyEmptyState` (`CapybaraIOS/DesignSystem/CapyEmptyState.swift`), with three
+  styles: `.card(title, message:, action:)` (small 56 pt mark top right, full-width primary
+  button), `.row(message, systemImage:, framed:)` (22 pt grey symbol, `muted` sentence, no
+  button; `framed` gives it a one-row card in a plain scroll view) and `.page(title, message:,
+  action:)` (96 pt mark in `faint` in the upper third, centred title and sentence, a hugging
+  primary button).
+- Copy: English, sentence case, never apologizing; it says what will appear ("Your rides appear
+  here.") or how to get it.
+- The button is optional. A state whose way forward already stands on the screen (an "Add" row,
+  a toolbar button) or that has none ("Ride not found") shows none rather than a second copy.
+- The mark is decoration and hidden from VoiceOver; the title is a header.
+- Search without results keeps the system's `ContentUnavailableView.search`: it is the iOS
+  pattern under a search field, names the query and offers no action that would compete with
+  the field. `ContentUnavailableView` is used nowhere else.
 
-Plus exactly two contextual first-use hints (active set row; first swipeable row).
-If, after the renames and the set-row affordances, any *third* hint feels necessary,
-that is a design failure to fix in the UI — not a fourth tutorial card. Novice-to-pro
-depth is already served by progressive disclosure (defaults + optional sheets); no
-separate “beginner mode”.
+**Settings rows** use the list pattern with grey symbols; "Appearance" sits below "Devices".
 
----
+## 7. Haptics
 
-## 5. Scope fork & coordination
+Every haptic confirms an action or reports something the athlete must know without looking. It
+always comes with the motion it belongs to. Never continuous feedback: no tick per second, no
+vibration while out of the target — one report, then quiet until something changes. If the
+system's haptics are off, they are off here too; Reduce Motion keeps the haptics and turns the
+motion into a crossfade.
 
-**Recommendation: (A) refine within the identity — with two B-level flags.**
-The audit found no need to abandon the interaction model: focus mode, snap stack,
-per-set logging and the celebration are keepers (#212 later calmed the celebration's
-dressing; its adopt/decline interaction stays). Two ideas exceed A and are flagged
-for independent approval, both Phase 4, both touching tested session logic:
+| Moment | Where | Feel and motion | iOS haptic |
+|---|---|---|---|
+| Wheel clicks into place | Log set, day plan | a fine click per step | selection |
+| Set saved | Save set | a short firm tap; the card settles, the set bar fills | impact medium |
+| Last set of an exercise | Save set | a soft double pulse; the exercise folds into its "Done" row | success |
+| Rest: 10 s left | Rest card | one light tap, once per rest (none when ±15 s or a start lands inside the last 10 s); the time turns `cautionText` | impact light |
+| Rest over | Rest card, Live Activity | a double pulse; the bar runs full | success |
+| Session finished | Finish button | success; a checkmark draws into the button | success |
+| New record | Record card | success | success |
+| Interval: 3, 2, 1 | Live ride | three light ticks, one per second | impact light |
+| Interval change to hard | Live ride | a firm knock; the time switches softly | impact heavy |
+| Interval change to easy | Live ride | a soft knock | impact soft |
+| 10 s outside the target | Power, heart-rate, cadence card | one warning, again only after returning to the target | warning |
+| Pick up and drop a session | Week strip in Plan | pick up light, a click over each day, drop medium, a day not allowed error | impact light / selection / impact medium / error |
+| Toggle | ERG/Free, filter chips, periods | a click | selection |
+| Form today ± | Planned ride | a click per step | selection |
+| Delete confirmed | Confirmation dialogs | one warning | warning |
 
-- **B1:** set-row input paradigm change (tap-to-focus with ±-flanks) — touches
-  `SessionLogStore` call sites and the snap/focus gesture arbitration.
-- **B2:** Start hero deep-linking into the next session with pre-warmed state.
+## 8. Motion
 
-Sequencing stays as agreed in #168: #46 lands before the set-row redesign (the row is
-designed against the two-axis measurement model), #44/#53 build on the new row,
-#48 on the new Start, #51 follows the approved icon language (§1.4, §2.3).
+- **One spring for everything:** 0.35 s, little overshoot (`CapyTheme.Motion.move`). Numbers
+  count over softly, cards settle, nothing bounces.
+- Control state changes may use the short `Motion.tap`.
+- **Reduce Motion:** every movement becomes a crossfade (`.opacity`); haptics stay.
+- Transitions connect where things come from (issue #961). They only answer an action: none
+  plays because a screen opens, none repeats, and none delays input (a control is live while it
+  moves). Nothing breathes, pulses, draws itself in or grows in on appear: charts, bars and the
+  current set stand still in their end state. These are the moments:
 
----
+| Moment | Where | Motion | Reduce Motion |
+|---|---|---|---|
+| Set saved | The set strip on the current exercise's card | the strength fill grows up from the bar's foot; the next bar rises in `ink` | the fill fades in |
+| Rest starts and ends | The rest card at the bottom of the session | it slides up from the bottom edge over the button and back down | a crossfade |
+| Week, month, year | Training time and power curve in Progress | the picked segment slides over; bars and lines morph to the new period | in place |
+| Interval change | The live ride's interval card | the segment name and the next line push up, "Interval x of n" and the time roll over | a crossfade |
 
-## 6. Phase 2 gate — decisions (curated 2026-07-09)
+**The one ambient exception** is the live session's recording dot in the session header
+(`SessionHeaderView`): while the stopwatch runs, a 1 pt ring in `accentText` expands from the
+7 pt dot every 2 s, like a recording light, so a glance tells a running clock from a stopped one.
+It stops with the stopwatch and is absent under Reduce Motion. No other view repeats a motion.
 
-| # | Decision | Outcome |
-|---|---|---|
-| 1 | Direction “Quiet gallery, loud numbers” (§1) | ✅ **Approved, amended:** *“loud, not too loud”* — restrained number sizing, see §1 move 1 |
-| 2 | Rounded numerals (`numXL/numL/num`) as the signature typographic move | ✅ Approved |
-| 3 | Gradient budget: exactly one gradient element per screen | ✅ Approved |
-| 4 | Ambient lilac wash + tint-based dark elevation (§2.3–2.4) | ✅ Approved |
-| 5 | Icon monotint policy (delete blue; ramp-derived kind/muscle tints) | ✅ Approved |
-| 6 | Terminology renames (S0-3 table) — wording finalized with the owner | ✅ Approved |
-| 7 | Set-row direction (S0-1) | ✅ **Approved, amended:** check mark **and** dimming on completed rows |
-| 8 | Start hero + labeled progress module (S1-4) | ✅ Approved |
-| 9 | Chip-row removal on exercise cards (S1-5) | ✅ Approved |
-| 10 | Skip demoted from the header twin-position (S1-6) | ✅ Approved |
-| 11 | Control vocabulary incl. dashed = the one inline-add style (§2.6) | ✅ Approved |
-| 12 | Onboarding = 3 cards + 2 contextual hints, nothing else (§4) | ✅ Approved, later dropped (#523: no tour, one-sentence empty states) |
-| 13 | Scope fork: A, with B1/B2 as separately approvable flags (§5) | ✅ Approved |
+Sessions open with a plain push, not the zoom navigation transition: the zoom brings its own
+dismiss gestures, which bypass a ride's Back guard and would let a pull-down minimize a running
+strength session (pausing its stopwatch), and iOS 26 still shows glitches on interactive back.
+Revisit once that is solved.
 
-Once curated, Phase 3 (#173) encodes §2 into `CapyTheme` + the shared components in one
-PR, and Phase 4 screen issues are cut from §3 in pain-×-traffic order (set row → Start).
+## 9. System chrome
+
+- The tab bar, toolbars, navigation and round symbol buttons in the header use the system's
+  Liquid Glass. Content (cards, lists, charts, buttons in content) is flat.
+- The system tint (`.tint`) is the applied scheme's `accentText`.
+- Sheets use the system sheet with radius 38 and the screen's `background`.
+
+## 10. Accepted exceptions
+
+These deviate from the rules above on purpose; each is the only one of its kind.
+
+- **Claude rows keep a colored symbol.** The Plan tab's rows that work with Claude ("Plan this
+  week with Claude", "Plan a block with Claude" and "Coach notes") show their symbol in
+  `accentText`, as in the approved mockup, against principle 4's grey symbols: the color marks
+  them as the way to Claude among the plain rows.
+- **System List and Form sub-screens.** Settings, editors and pickers built on the system
+  `List`/`Form` (about 27 screens, e.g. Training settings, the exercise editor, the block form)
+  keep the system's inset-grouped sections with its larger section radius instead of
+  `CapyRowGroup` cards for now. They use `CapyTheme.background` as their ground (no system
+  grouped grey) and `.textCase(nil)`, so no section header comes out in capitals. Moving them to
+  row cards is a later step.

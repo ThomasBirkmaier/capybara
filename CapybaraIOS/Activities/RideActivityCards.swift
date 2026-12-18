@@ -193,12 +193,12 @@ struct RideActivityCards<AfterZones: View>: View {
             !(kind == .power ? summary.powerZoneSeconds : summary.heartRateZoneSeconds).isEmpty
         }
         let kind = kinds.contains(zoneKind) ? zoneKind : kinds.first ?? .power
-        return CapyCard(style: .classic) {
+        return CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack {
                     Text("Time in zones")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Spacer()
                     if kinds.count > 1 {
                         Picker("Zones", selection: $zoneKind) {
@@ -216,7 +216,7 @@ struct RideActivityCards<AfterZones: View>: View {
                 if ride == nil, let line = zoneBasis?.zoneBasis(kind) {
                     Text(line)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }

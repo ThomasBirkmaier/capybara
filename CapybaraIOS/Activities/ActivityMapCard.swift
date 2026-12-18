@@ -24,7 +24,7 @@ struct ActivityMapCard: View {
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.capyLabel.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(CapyTheme.ink)
                         .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                         .background(Circle().fill(.regularMaterial))
                 }
@@ -90,16 +90,16 @@ struct ActivityRouteMap: View {
     var body: some View {
         Map(initialPosition: .rect(frame), interactionModes: isInteractive ? .all : []) {
             MapPolyline(coordinates: coordinates)
-                .stroke(CapyTheme.accentAlt, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                .stroke(CapyTheme.ride, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
             if let start = coordinates.first {
                 Annotation("Start", coordinate: start, anchor: .center) {
-                    marker(fill: CapyTheme.success, ring: .white, size: 12)
+                    marker(fill: CapyTheme.success, ring: CapyTheme.surface, size: 12)
                 }
                 .annotationTitles(.hidden)
             }
             if let finish = coordinates.last, coordinates.count > 1 {
                 Annotation("Finish", coordinate: finish, anchor: .center) {
-                    marker(fill: .white, ring: CapyTheme.accentAlt, size: 14)
+                    marker(fill: CapyTheme.surface, ring: CapyTheme.ride, size: 14)
                 }
                 .annotationTitles(.hidden)
             }
@@ -109,7 +109,7 @@ struct ActivityRouteMap: View {
                     coordinate: CLLocationCoordinate2D(latitude: selected.latitude, longitude: selected.longitude),
                     anchor: .center
                 ) {
-                    marker(fill: CapyTheme.accent, ring: .white, size: 16)
+                    marker(fill: CapyTheme.ink, ring: CapyTheme.surface, size: 16)
                 }
                 .annotationTitles(.hidden)
             }
@@ -128,6 +128,5 @@ struct ActivityRouteMap: View {
             .fill(fill)
             .frame(width: size, height: size)
             .overlay(Circle().stroke(ring, lineWidth: 2.5))
-            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
     }
 }

@@ -34,7 +34,7 @@ struct EarlierBlockScreen: View {
                     } label: {
                         Label("Block review", systemImage: "rosette")
                             .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                             .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -46,7 +46,7 @@ struct EarlierBlockScreen: View {
                     } label: {
                         Label("Repeat block", systemImage: "arrow.clockwise")
                             .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                             .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -58,6 +58,7 @@ struct EarlierBlockScreen: View {
                 BlockDaysList(block: block, readOnly: true)
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle(block.map { $0.name.isEmpty ? String(localized: "Block") : $0.name }
             ?? String(localized: "Block"))
@@ -94,7 +95,10 @@ struct EarlierBlockScreen: View {
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Delete block", role: .destructive) { delete() }
+            Button("Delete block", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete()
+            }
         } message: {
             Text("""
                 All weeks, days and logged sets of this block are deleted. \

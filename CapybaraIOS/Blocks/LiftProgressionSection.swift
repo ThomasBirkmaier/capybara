@@ -39,7 +39,7 @@ struct LiftProgressionPicker: View {
         } else {
             Text(BlockStatsRangeLabel.text(name: String(localized: "Whole block"), days: days))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -79,7 +79,7 @@ struct LiftProgressionPicker: View {
                     .font(.caption2)
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
         }
     }
 }
@@ -107,12 +107,10 @@ struct LiftProgressionContent: View {
         if let block {
             let options = LiftProgression.options(in: block)
             if options.isEmpty {
-                ContentUnavailableView(
+                CapyEmptyState.card(
                     "No exercises planned",
-                    systemImage: "figure.strengthtraining.traditional",
-                    description: Text("Add exercises to the block's days first — the trend is drawn per exercise.")
+                    message: "Add exercises to the block's days first — the trend is drawn per exercise."
                 )
-                .padding(.top, 40)
             } else if let option = LiftProgression.resolve(selected: selectedExerciseID, in: options) {
                 if scope == .allTime, let exercise = allMetrics.first(where: { $0.id == option.id }) {
                     ExerciseHistoryView(exercise: exercise, prefs: prefs)

@@ -1,8 +1,10 @@
 # Ride view — design spec (issue #447)
 
-Status: **draft for approval**. Amends the binding design language in
-[`design-language.md`](design-language.md) for one screen: the live
-cycling session. Everything not named here follows that spec unchanged.
+Status: **approved and built** (#447, #448, amended by #466). It governs the live ride's
+layout only. Colors, type, shapes and motion follow the binding design language in
+[`design-language.md`](design-language.md), which wins wherever the two differ: the lilac
+surfaces, rounded numerals and the gradient named below are withdrawn there (#952). The labels
+quoted here in German are the app's English ones today.
 
 Issues: #446 (data model), #447 (this), #448 (ride + manual log), #449 (Bluetooth),
 #450 (ERG control), #451 (FIT export).
@@ -17,8 +19,8 @@ Issues: #446 (data model), #447 (this), #448 (ride + manual log), #449 (Bluetoot
 - **Portrait only.** No landscape layout; the ride view locks to portrait.
 - **Three measured values at once** — power, heart rate, cadence — each against its
   own target range.
-- Same "quiet room, loud numbers" language as the rest of the app: near-black lilac
-  surfaces, rounded numerals, one gradient.
+- Same language as the rest of the app ([`design-language.md`](design-language.md)): no
+  gradient, the scheme's colors, SF Pro Expanded for the hero numbers.
 
 ## 2. Layout (top to bottom)
 
@@ -81,8 +83,8 @@ still naming the direction). A power target planned as one value ("140–140 W")
 and judged as ±5 %, at least ±5 W, around it (#836; the free ride's ERG target too); ERG
 still holds the planned value. Heart rate uses a fixed zone scale instead (§11).
 
-**Motion.** Superseded by §11 (issue #466): the cards breathe and glow quietly; under
-Reduce Motion nothing moves.
+**Motion.** Superseded by §11 (issue #466) and the design language §8: values glide, nothing
+breathes, glows or repeats; under Reduce Motion nothing moves.
 
 ## 5. States
 
@@ -237,7 +239,7 @@ heart-rate target the card's status shows the share of that same value ("82 % LT
 | What | How |
 |---|---|
 | Running column, cadence spread | glide to their new height over 1 s, linear, the pace the values come in (#932); nothing else in the graph moves |
-| Off target | inner border pink 1 ↔ 1.5 pt, alpha 0.12 ↔ 0.55, 2.4 s; the status arrow bobs 3 pt, 1.2 s. Under Reduce Motion the border stays at 0.55 |
+| Off target | a steady 1 pt `caution` edge at 70 % and the caution status; nothing bobs or blinks (design language §8) |
 | Target change (ERG, target cadence) | the bar band slides, 0.35 s `cubic-bezier(.2,.8,.2,1)`; the graph's steps and bands change in place |
 | New value | the bar's marker glides to it over 1 s (`.smooth`), the pace the values come in (#836) |
 | Zone change | the chip's colour cross-fades over 0.6 s |

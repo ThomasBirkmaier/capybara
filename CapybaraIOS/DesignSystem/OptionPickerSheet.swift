@@ -56,14 +56,15 @@ struct OptionPickerSheet<Value: Hashable>: View {
     private func row(_ option: Option) -> some View {
         HStack(spacing: CapyTheme.space12) {
             Text(verbatim: option.label)
-                .foregroundStyle(.primary)
+                .foregroundStyle(CapyTheme.ink)
             Spacer(minLength: 0)
             if option.value == selection {
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
             }
         }
+        .frame(minHeight: CapyTheme.rowHeight)
         .contentShape(Rectangle())
     }
 }

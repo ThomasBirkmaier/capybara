@@ -31,7 +31,7 @@ extension LiftProgressionView {
         let workingRuns = LiftProgression.runs(of: points) { $0.workingOneRM != nil }
         let loggedRuns = LiftProgression.runs(of: points) { $0.estimatedOneRM != nil }
         let hasRecord = points.contains(where: \.isRecord)
-        chartCard("Estimated 1RM · \(prefs.unit.unitLabel)") {
+        chartCard("Estimated 1RM", unit: prefs.unit.unitLabel) {
             if workingRuns.isEmpty && loggedRuns.isEmpty {
                 emptyNote("Nothing planned or logged for this exercise yet.")
             } else {
@@ -57,7 +57,7 @@ extension LiftProgressionView {
                     )
                     latestDot(loggedRuns) { $0.estimatedOneRM.map(fromKg) }
                 }
-                .chartForegroundStyleScale([workingLabel: .secondary, loggedLabel: CapyTheme.accent])
+                .chartForegroundStyleScale([workingLabel: plannedColor, loggedLabel: doneColor])
                 .chartXScale(domain: xDomain)
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: valueDomain(allValues))
@@ -65,11 +65,11 @@ extension LiftProgressionView {
                 .chartReadout(Double.self) { x in
                     readout(at: x, [
                         ReadoutSeries(
-                            label: workingLabel, color: .secondary,
+                            label: workingLabel, color: plannedColor,
                             value: { $0.workingOneRM.map(fromKg) }, format: weightText
                         ),
                         ReadoutSeries(
-                            label: loggedLabel, color: CapyTheme.accent,
+                            label: loggedLabel, color: doneColor,
                             value: { $0.estimatedOneRM.map(fromKg) }, format: weightText
                         )
                     ])
@@ -77,19 +77,18 @@ extension LiftProgressionView {
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
                         if !workingRuns.isEmpty {
-                            legendEntry(color: Color.secondary, label: workingLabel)
+                            legendEntry(color: plannedColor, label: workingLabel)
                         }
-                        legendEntry(color: CapyTheme.accent, label: loggedLabel)
+                        legendEntry(color: doneColor, label: loggedLabel)
                     }
                 }
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("Estimated 1RM"))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
                 if hasRecord {
                     Text("★ A new estimated max — the same test as the in-session celebration.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -139,8 +138,7 @@ extension LiftProgressionView {
                     )
                 }
                 .chartForegroundStyleScale([
-                    plannedLabel: .secondary, firstWorkingSetLabel: CapyTheme.accent,
-                    lastSetLabel: CapyTheme.accentAlt
+                    plannedLabel: plannedColor, firstWorkingSetLabel: doneColor, lastSetLabel: secondDoneColor
                 ])
                 .chartXScale(domain: xDomain)
                 .chartXAxis { cycleAxis }
@@ -149,26 +147,26 @@ extension LiftProgressionView {
                 .chartReadout(Double.self) { x in
                     readout(at: x, [
                         ReadoutSeries(
-                            label: plannedLabel, color: .secondary, value: \.plannedRPE, format: { IOSFormat.rpe($0) }
+                            label: plannedLabel, color: plannedColor, value: \.plannedRPE,
+                            format: { IOSFormat.rpe($0) }
                         ),
                         ReadoutSeries(
-                            label: firstWorkingSetLabel, color: CapyTheme.accent,
+                            label: firstWorkingSetLabel, color: doneColor,
                             value: \.firstWorkingSetRPE, format: { IOSFormat.rpe($0) }
                         ),
                         ReadoutSeries(
-                            label: lastSetLabel, color: CapyTheme.accentAlt,
+                            label: lastSetLabel, color: secondDoneColor,
                             value: \.lastSetRPE, format: { IOSFormat.rpe($0) }
                         )
                     ])
                 }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("RPE"))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
                 Text("First working set: the first set at the day's top weight.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -183,34 +181,26 @@ extension LiftProgressionView {
     /// when every plotted value is equal — e.g. an accessory planned and logged at one constant
     /// weight.
     @ViewBuilder var weightCard: some View {
-        weightChartCard(
-            title: "Top set weight · \(prefs.unit.unitLabel)", accessibilityTitle: "Top set weight",
-            isAddedWeight: false
-        )
+        weightChartCard(title: "Top set weight", isAddedWeight: false)
     }
 
     /// The day's top-set ADDED weight for a bodyweight + weight exercise (issue #430): the same
     /// chart as `weightCard` minus the planned band (no 1RM range), values signed "+N", and drawn
     /// even when every point is bodyweight-only so the zero baseline shows.
     @ViewBuilder var addedWeightCard: some View {
-        weightChartCard(
-            title: "Top set added weight · \(prefs.unit.unitLabel)",
-            accessibilityTitle: "Top set added weight", isAddedWeight: true
-        )
+        weightChartCard(title: "Top set added weight", isAddedWeight: true)
     }
 
     /// Shared body of `weightCard`/`addedWeightCard`; `isAddedWeight` only changes the value
     /// formatter ("+10 kg") — an added-weight point never carries a planned band, so the band
     /// marks simply don't draw.
     @ViewBuilder
-    private func weightChartCard(
-        title: LocalizedStringKey, accessibilityTitle: LocalizedStringKey, isAddedWeight: Bool
-    ) -> some View {
+    private func weightChartCard(title: LocalizedStringKey, isAddedWeight: Bool) -> some View {
         let fromKg = prefs.unit.fromKg
         let sign = isAddedWeight ? "+" : ""
         let plannedRuns = LiftProgression.runs(of: points) { $0.plannedWeight != nil }
         let loggedRuns = LiftProgression.runs(of: points) { $0.actualWeight != nil }
-        chartCard(title) {
+        chartCard(title, unit: prefs.unit.unitLabel) {
             if plannedRuns.isEmpty && loggedRuns.isEmpty {
                 emptyNote("Nothing planned or logged for this exercise yet.")
             } else {
@@ -240,16 +230,15 @@ extension LiftProgressionView {
                         value: { $0.actualWeight.map(fromKg) }, formatted: { "\(sign)\(weightText($0))" }
                     )
                 }
-                .chartForegroundStyleScale([plannedLabel: .secondary, loggedLabel: CapyTheme.accent])
+                .chartForegroundStyleScale([plannedLabel: plannedColor, loggedLabel: doneColor])
                 .chartXScale(domain: xDomain)
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: valueDomain(allValues))
                 .chartYAxis { StatsChartStyle.quietAxis }
                 .chartReadout(Double.self) { x in weightReadout(at: x, sign: sign) }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
-                .statsChartMotion()
                 .frame(height: chartHeight)
-                .accessibilityLabel(Text(accessibilityTitle))
+                .accessibilityLabel(Text(title))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
             }
         }
@@ -261,10 +250,10 @@ extension LiftProgressionView {
         let format: (Double) -> String = { "\(sign)\(weightText($0))" }
         return readout(at: x, [
             ReadoutSeries(
-                label: plannedLabel, color: .secondary, value: { $0.plannedWeight.map(fromKg) }, format: format
+                label: plannedLabel, color: plannedColor, value: { $0.plannedWeight.map(fromKg) }, format: format
             ),
             ReadoutSeries(
-                label: loggedLabel, color: CapyTheme.accent, value: { $0.actualWeight.map(fromKg) }, format: format
+                label: loggedLabel, color: doneColor, value: { $0.actualWeight.map(fromKg) }, format: format
             )
         ])
     }
@@ -283,7 +272,7 @@ extension LiftProgressionView {
                         yEnd: .value("Max", fromKg(max)),
                         series: .value("Band", "band \(runIndex)")
                     )
-                    .foregroundStyle(StatsChartStyle.corridorFill)
+                    .foregroundStyle(StatsChartStyle.planCorridorFill)
                 }
             }
         }
@@ -325,7 +314,7 @@ extension LiftProgressionView {
                         value: { $0.actualReps.map(Double.init) }, formatted: { "\(Int($0))" }
                     )
                 }
-                .chartForegroundStyleScale([plannedLabel: .secondary, loggedLabel: CapyTheme.accent])
+                .chartForegroundStyleScale([plannedLabel: plannedColor, loggedLabel: doneColor])
                 .chartXScale(domain: xDomain)
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: 0...Double(upper))
@@ -337,22 +326,23 @@ extension LiftProgressionView {
                                 Text("\(Int(displayValue))")
                             }
                         }
+                        .font(StatsChartStyle.axisFont)
+                        .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 .chartReadout(Double.self) { x in
                     readout(at: x, [
                         ReadoutSeries(
-                            label: plannedLabel, color: .secondary,
+                            label: plannedLabel, color: plannedColor,
                             value: { $0.plannedReps.map(Double.init) }, format: { "\(Int($0))" }
                         ),
                         ReadoutSeries(
-                            label: loggedLabel, color: CapyTheme.accent,
+                            label: loggedLabel, color: doneColor,
                             value: { $0.actualReps.map(Double.init) }, format: { "\(Int($0))" }
                         )
                     ])
                 }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("Top set reps"))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
@@ -386,7 +376,7 @@ extension LiftProgressionView {
                         value: \.actualDuration, formatted: { IOSFormat.hold($0) }
                     )
                 }
-                .chartForegroundStyleScale([plannedLabel: .secondary, loggedLabel: CapyTheme.accent])
+                .chartForegroundStyleScale([plannedLabel: plannedColor, loggedLabel: doneColor])
                 .chartXScale(domain: xDomain)
                 .chartXAxis { cycleAxis }
                 .chartYScale(domain: .automatic(includesZero: true))
@@ -398,22 +388,23 @@ extension LiftProgressionView {
                                 Text(IOSFormat.hold(displayValue))
                             }
                         }
+                        .font(StatsChartStyle.axisFont)
+                        .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 .chartReadout(Double.self) { x in
                     readout(at: x, [
                         ReadoutSeries(
-                            label: plannedLabel, color: .secondary,
+                            label: plannedLabel, color: plannedColor,
                             value: \.plannedDuration, format: { IOSFormat.hold($0) }
                         ),
                         ReadoutSeries(
-                            label: loggedLabel, color: CapyTheme.accent,
+                            label: loggedLabel, color: doneColor,
                             value: \.actualDuration, format: { IOSFormat.hold($0) }
                         )
                     ])
                 }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8)
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("Hold duration"))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))

@@ -17,14 +17,14 @@ struct ClaudeBlockRevisionPreview: View {
         Section {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text(verbatim: revision.blockName.isEmpty ? String(localized: "Unnamed block") : revision.blockName)
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 Text(verbatim: summaryLine)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 if let createdBy = revision.plan.createdBy, !createdBy.isEmpty {
                     Text("Planned by \(createdBy)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -44,7 +44,7 @@ struct ClaudeBlockRevisionPreview: View {
                         .font(.callout)
                 } icon: {
                     Image(systemName: "calendar.badge.plus")
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .capyListRow()
             } header: {
@@ -58,7 +58,7 @@ struct ClaudeBlockRevisionPreview: View {
                         .font(.callout)
                 } icon: {
                     Image(systemName: "calendar.badge.minus")
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .capyListRow()
             } header: {
@@ -174,7 +174,7 @@ struct ClaudeBlockRevisionPreview: View {
                 .font(.footnote)
         } icon: {
             Image(systemName: isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isError ? Color.red : CapyTheme.cautionText)
+                .foregroundStyle(isError ? CapyTheme.destructive : CapyTheme.cautionText)
         }
     }
 }

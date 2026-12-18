@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// Rounded card surface — the base container of every screen section.
-///
-/// `style` picks the chrome (issue #525): `.rim` is the ride-style card the whole app moves to
-/// (radius 22, flat `surface`, no shadow or glow, issue #803); `.classic` is the
-/// earlier e1 card (radius 20, +4 % white tint in dark). The ride screens pin `.classic` so
-/// they stay pixel-identical while the rest of the app adopts `.rim`.
+/// Rounded card surface — the base container of every screen section (issue #956): flat
+/// `surface` at `radiusCard` (18 pt) with a 0.5 pt `hairline` inside its edge, no shadow and no
+/// rim. Text inside starts `cardPadding` (16 pt) in. Buttons inside take the in-card radius
+/// (`capyInsideCard`).
 struct CapyCard<Content: View>: View {
     var style: CapyCardStyle = .rim
     var padding: CGFloat = CapyTheme.cardPadding
@@ -13,27 +11,18 @@ struct CapyCard<Content: View>: View {
 
     var body: some View {
         content
+            .environment(\.capyInsideCard, true)
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(CapyCardChrome(style: style))
+            .capyRimSurface()
     }
 }
 
-/// The two card chromes `CapyCard` can draw.
+/// Deprecated (issue #956): both former chromes draw the one card look now. Kept so existing
+/// call sites compile; new code leaves `style` out.
 enum CapyCardStyle {
-    /// Ride-style card (issue #525): radius `radiusCardRim`, flat `surface`, no shadow or glow.
+    /// The card.
     case rim
-    /// The earlier e1 card: radius `radiusCard`, elevation tint (dark), no shadow (issue #803).
+    /// The card (formerly the e1 card of the ride screens).
     case classic
-}
-
-private struct CapyCardChrome: ViewModifier {
-    let style: CapyCardStyle
-
-    func body(content: Content) -> some View {
-        switch style {
-        case .classic: content.capyElevatedBackground(.card)
-        case .rim: content.capyRimSurface()
-        }
-    }
 }

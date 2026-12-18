@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The button that adds something to a list (design spec: adding is dashed): an accent label in
-/// a dashed outline over the full width, like "Ride from the library" and "Add week".
+/// The button that adds something to a list (design language §6: adding is dashed, issue #956):
+/// a 16 pt semibold `accentText` label in a 1.5 pt dashed outline in `ink` at 18 %, 48 pt tall
+/// over the full width at the control radius (14), like "Ride from the library" and "Add week".
 struct CapyDashedButton: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -10,12 +11,12 @@ struct CapyDashedButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CapyTheme.accent)
-                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .overlay(
                     RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-                        .strokeBorder(CapyTheme.accent.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        .strokeBorder(CapyTheme.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 )
                 .contentShape(Rectangle())
         }

@@ -159,12 +159,15 @@ extension ExchangeData {
         let sets: [Row] = (day.exercises ?? []).flatMap { loggedSets($0) }
         let logged = sets.contains { Self.holdsRecordedValue($0) }
         let isRide = Self.isRide(day)
-        return InterchangeWeekPlanState.Day(
+        var state = InterchangeWeekPlanState.Day(
             id: day.id, date: day.date, status: day.status, isStarted: day.startedAt != nil,
             // Review L2: a reopened ride keeps its result without exporting it (`resultKept`).
             hasLog: day.cycling?.result != nil || day.cycling?.resultKept == true || logged, isCycling: isRide,
             rideName: isRide ? day.cycling?.name : nil, note: day.note ?? "", checksum: day.checksum ?? "",
             exerciseIDs: (day.exercises ?? []).compactMap { $0.loggedExerciseId ?? $0.exerciseId }
         )
+        // Issue #942: from the export's field, never from `date`, which the Mac reads in its own zone.
+        state.startMinute = day.startTime.flatMap(PlannedStartTime.minute(from:))
+        return state
     }
 }

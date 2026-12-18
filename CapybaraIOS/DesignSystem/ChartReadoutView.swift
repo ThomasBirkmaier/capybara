@@ -147,7 +147,7 @@ private struct ChartReadoutMarker: View {
         let isRight = ruleX < plot.midX
         ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(Color.primary.opacity(0.4))
+                .fill(CapyTheme.ink.opacity(0.4))
                 .frame(width: 1, height: plot.height)
                 .offset(x: ruleX - 0.5, y: plot.minY)
             ForEach(rows) { row in
@@ -170,20 +170,23 @@ private struct ChartReadoutMarker: View {
         .accessibilityHidden(true)
     }
 
+    /// The readout box: 8 pt continuous corners with the 0.5 pt hairline inside its edge.
+    private static let boxShape = RoundedRectangle(cornerRadius: CapyTheme.radiusSegment, style: .continuous)
+
     private var box: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 1) {
                 ForEach(rows) { row in
                     GridRow {
                         Circle().fill(row.color).frame(width: 6, height: 6)
                         Text(verbatim: row.label)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                         Text(verbatim: row.value)
                             .monospacedDigit()
                             .fontWeight(.semibold)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(CapyTheme.ink)
                             .gridColumnAlignment(.trailing)
                     }
                 }
@@ -194,8 +197,8 @@ private struct ChartReadoutMarker: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .fixedSize()
-        .background(CapyTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(CapyTheme.separator, lineWidth: 0.5))
+        .background(CapyTheme.surfaceRaised, in: Self.boxShape)
+        .overlay(Self.boxShape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
     }
 }
 

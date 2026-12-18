@@ -16,20 +16,15 @@ struct RideFormHintBar: View {
                 .accessibilityHidden(true)
             Text(verbatim: Self.text(direction))
                 .font(.capyLabel)
+                .foregroundStyle(CapyTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("No", action: onDecline)
-                .buttonStyle(.bordered)
-                .tint(.secondary)
+                .buttonStyle(RideBarButtonStyle())
             Button("Apply", action: onApply)
-                .buttonStyle(.borderedProminent)
-                .tint(CapyTheme.accent)
+                .buttonStyle(RideBarButtonStyle(prominent: true))
         }
-        .padding(CapyTheme.space12)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(CapyTheme.surfaceRaised)
-        )
+        .rideBarBackground()
         .accessibilityElement(children: .contain)
     }
 
@@ -57,18 +52,14 @@ struct RideBrakeBar: View {
                 .accessibilityHidden(true)
             Text(verbatim: Self.text(cutWatts: cutWatts, atFloor: atFloor))
                 .font(.capyLabel)
+                .foregroundStyle(CapyTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Off", action: onSwitchOff)
-                .buttonStyle(.bordered)
-                .tint(.secondary)
+                .buttonStyle(RideBarButtonStyle())
                 .accessibilityLabel(Text("Switch the heart-rate brake off"))
         }
-        .padding(CapyTheme.space12)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(CapyTheme.surfaceRaised)
-        )
+        .rideBarBackground()
         .accessibilityElement(children: .contain)
     }
 

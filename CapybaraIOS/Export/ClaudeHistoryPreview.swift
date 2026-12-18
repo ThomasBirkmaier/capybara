@@ -15,15 +15,15 @@ struct ClaudeHistoryPreview: View {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 if let period = period(summary.firstDay, summary.lastDay) {
                     Text(verbatim: period)
-                        .font(.capyCardHeading)
+                        .font(.capyCardTitle)
                 }
                 Text(verbatim: overviewLine)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 if let source = summary.source {
                     Text("From \(source)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -55,7 +55,7 @@ struct ClaudeHistoryPreview: View {
                             Text(verbatim: top.exerciseName)
                             Text(verbatim: top.date.formatted(date: .abbreviated, time: .omitted))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                     }
                     .capyListRow()
@@ -95,12 +95,12 @@ struct ClaudeHistoryPreview: View {
             if let period = period(block.firstDay, block.lastDay) {
                 Text(verbatim: period)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Text(verbatim: blockLine(block))
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -148,7 +148,7 @@ struct ClaudeHistoryPreview: View {
                 .font(.footnote)
         } icon: {
             Image(systemName: isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isError ? Color.red : CapyTheme.cautionText)
+                .foregroundStyle(isError ? CapyTheme.destructive : CapyTheme.cautionText)
         }
     }
 }

@@ -64,4 +64,51 @@ struct RestTimerTests {
         #expect(RestDurationMemory.decode(remembered.encoded()) == remembered)
         #expect(RestDurationMemory.decode("") == RestDurationMemory())
     }
+
+    // MARK: - The tap 10 s before the end (design language §7)
+
+    @Test("A running rest taps once when 10 s are left")
+    func sr_fecb6c4d_ak_pqs4_tapsAtTenSecondsLeft() {
+        let rest = timer(90)
+        let cueAt = rest.finalStretchCue(at: start, cuedRest: nil)
+        #expect(cueAt == start.addingTimeInterval(80))
+        #expect(rest.finalStretchCue(at: start.addingTimeInterval(79), cuedRest: nil) == cueAt)
+        // Once it has run past the moment, it is no longer ahead.
+        #expect(rest.finalStretchCue(at: start.addingTimeInterval(80), cuedRest: nil) == nil)
+    }
+
+    @Test("+15 s before the tap moves it to 10 s before the new end")
+    func sr_fecb6c4d_ak_g84v_lengthenedBeforeTheTap() {
+        let now = start.addingTimeInterval(70)
+        let longer = timer(90).adjusted(by: 15, now: now)
+        #expect(longer.finalStretchCue(at: now, cuedRest: nil) == start.addingTimeInterval(95))
+    }
+
+    @Test("+15 s after the tap brings no second tap")
+    func sr_fecb6c4d_ak_rsd9_noSecondTap() {
+        let rest = timer(90)
+        let tappedAt = start.addingTimeInterval(80)
+        let longer = rest.adjusted(by: 15, now: start.addingTimeInterval(82))
+        #expect(longer.identity == rest.identity)
+        #expect(longer.finalStretchCue(at: start.addingTimeInterval(82), cuedRest: rest.identity) == nil)
+        // Another rest (the next logged set) taps again.
+        let next = RestTimer(dayID: UUID(), setID: UUID(), exerciseID: exerciseID, startedAt: tappedAt, duration: 90)
+        #expect(next.finalStretchCue(at: tappedAt, cuedRest: rest.identity) == tappedAt.addingTimeInterval(80))
+    }
+
+    @Test("−15 s with 20 s left jumps past the moment: no tap")
+    func sr_fecb6c4d_ak_t56w_shortenedPastIt() {
+        let now = start.addingTimeInterval(70)
+        let shorter = timer(90).adjusted(by: -15, now: now)
+        #expect(shorter.remaining(at: now) == 5)
+        #expect(shorter.finalStretchCue(at: now, cuedRest: nil) == nil)
+    }
+
+    @Test("A rest of 10 s, or one picked up with 5 s left, taps not at all")
+    func sr_fecb6c4d_ak_gmkj_startsInsideTheLastStretch() {
+        #expect(timer(10).finalStretchCue(at: start, cuedRest: nil) == nil)
+        #expect(timer(8).finalStretchCue(at: start, cuedRest: nil) == nil)
+        let relaunched = RestTimer.decode(timer(90).encoded())
+        #expect(relaunched?.finalStretchCue(at: start.addingTimeInterval(85), cuedRest: nil) == nil)
+    }
 }

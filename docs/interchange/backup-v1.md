@@ -64,7 +64,7 @@ whole backup fail.
 {
   "format": "capybara.backup",
   "formatVersion": 1,
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "createdAt": 785664000.5,
   "appVersion": "1.4 (52)",
   "profiles": [ … ],
@@ -101,6 +101,10 @@ stored properties. Empty optional values are left out. Links:
 
 The models' other list relationships (e.g. `TrainingBlock.cycles`) are the other side of these links
 and are rebuilt from them. The ride sensor data is in `days[].rideSamplesData`.
+
+`days[].plannedStartMinute` (issue #942, schema version 2) is the start time a plan gave the session,
+in minutes after local midnight (0 to 1439). Backups from before #942 and days without a start time
+don't have the field.
 
 `activities` (issue #592) are the imported activities (Strava archive, FIT, GPX and TCX files) with
 their figures. They hang on no other entry. Backups from before #592 don't have the list.

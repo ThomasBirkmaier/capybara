@@ -24,16 +24,21 @@ struct ProgressLoadCard: View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack {
-                    Text("Load")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                    StatsCardTitle("Load")
                     Spacer()
                     Button(action: openDetails) {
-                        Text("Details ›")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accent)
-                            .frame(minHeight: CapyTheme.minTarget)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 2) {
+                            Text("Details")
+                            Image(systemName: "chevron.right")
+                                .accessibilityHidden(true)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accentText)
+                        // A full target without making the title row taller.
+                        .padding(.vertical, CapyTheme.space12)
+                        .padding(.leading, CapyTheme.space16)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, -CapyTheme.space12)
                     }
                     .buttonStyle(.plain)
                 }
@@ -47,7 +52,7 @@ struct ProgressLoadCard: View {
                         Spacer()
                         Text("\(weeks.count) weeks")
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                     if let comparison = overview.comparison,
                        let sentence = LoadText.comparison(comparison) {
@@ -58,8 +63,8 @@ struct ProgressLoadCard: View {
                     }
                 } else {
                     Text("Log a session or import a ride to see your load.")
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
+                        .font(.capyLabel)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -71,27 +76,26 @@ private struct LoadCurveFigures: View {
     let day: TrainingLoad.Day
 
     var body: some View {
-        HStack(alignment: .top, spacing: CapyTheme.space20) {
-            figure(LoadText.whole(day.fitness), title: String(localized: "Fitness"), tint: .primary)
-            figure(LoadText.whole(day.fatigue), title: String(localized: "Fatigue"), tint: .primary)
+        HStack(alignment: .top, spacing: CapyTheme.space24) {
+            figure(LoadText.whole(day.fitness), title: String(localized: "Fitness"), tint: nil)
+            figure(LoadText.whole(day.fatigue), title: String(localized: "Fatigue"), tint: nil)
             figure(
                 LoadText.signed(day.form), title: String(localized: "Form"),
-                tint: day.form.rounded() < 0 ? CapyTheme.cautionText : .primary
+                tint: day.form.rounded() < 0 ? CapyTheme.cautionText : nil
             )
             Spacer(minLength: 0)
         }
     }
 
-    private func figure(_ value: String, title: String, tint: Color) -> some View {
+    /// A KPI figure (§3): the number strong, `tint` only for a negative form; its name `muted`.
+    private func figure(_ value: String, title: String, tint: Color?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: value)
-                .font(.capyNumL)
-                .foregroundStyle(tint)
+            ValueUnitText(value, size: .kpi, tint: tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(title)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -113,17 +117,22 @@ private struct LoadWeekBars: View {
                     y: .value("Load", week.strength)
                 )
                 .foregroundStyle(LoadText.strengthColor.opacity(opacity))
+                .cornerRadius(3)
                 BarMark(
                     x: .value("Week", week.start, unit: .weekOfYear),
                     y: .value("Load", week.ride)
                 )
                 .foregroundStyle(LoadText.rideColor.opacity(opacity))
+                .cornerRadius(3)
             }
+            // The ground line under the bars, a hairline.
+            RuleMark(y: .value("Zero", 0))
+                .foregroundStyle(CapyTheme.separator)
+                .lineStyle(StrokeStyle(lineWidth: CapyTheme.hairlineWidth))
         }
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartReadout(Date.self) { date in readout(at: date) }
-        .statsChartMotion()
         // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Load per week"))
@@ -162,15 +171,18 @@ private struct LoadComparisonBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space4) {
             Text(verbatim: title)
-                .font(.capyLabel.weight(.bold))
+                .font(.capyLabel.weight(.semibold))
+                .foregroundStyle(CapyTheme.ink)
             Text(verbatim: sentence)
-                .font(.capyBody)
+                .font(.capyLabel)
+                .foregroundStyle(CapyTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(CapyTheme.space12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, CapyTheme.space12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
+            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
                 .fill(CapyTheme.surfaceRaised)
         )
         .accessibilityElement(children: .combine)
@@ -232,7 +244,8 @@ struct ProgressLoadScreen: View {
                 rulesCard
             }
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.vertical, CapyTheme.space16)
+            .padding(.top, CapyTheme.space16)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         .navigationTitle("Load")
@@ -270,7 +283,7 @@ struct ProgressLoadScreen: View {
                     StatsLegendEntry(color: LoadText.fitnessColor, label: String(localized: "Fitness 42 d"))
                     StatsLegendEntry(color: LoadText.fatigueColor, label: String(localized: "Fatigue 7 d"))
                     StatsLegendEntry(color: LoadText.formColor, label: String(localized: "Form"))
-                    StatsLegendEntry(color: CapyTheme.deload, label: String(localized: "Deload"))
+                    StatsLegendEntry(color: LoadText.deloadColor, label: String(localized: "Deload"))
                 }
             }
         }
@@ -290,7 +303,8 @@ struct ProgressLoadScreen: View {
                 ForEach(shownFigures) { figures in
                     GridRow {
                         Text(verbatim: LoadText.name(figures.window))
-                            .font(.capyLabel.weight(.bold))
+                            .font(.capyLabel)
+                            .foregroundStyle(CapyTheme.ink)
                             .lineLimit(2)
                         number(LoadText.hours(figures.rideHoursPerWeek))
                         number(LoadText.watts(figures.bestTwentyMinutes))
@@ -306,20 +320,20 @@ struct ProgressLoadScreen: View {
             }
             Text("Best 5- and 20-minute power of every ride in the block, trained or imported.")
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func header(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .capyOverline()
-            .foregroundStyle(.secondary)
+            .capySubhead()
+            .foregroundStyle(CapyTheme.muted)
     }
 
+    /// A figure with its unit small and grey (§3).
     private func number(_ value: String) -> some View {
-        Text(verbatim: value)
-            .font(.capyNum)
+        ValueUnitText(formatted: value, size: .rowValue)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
@@ -348,18 +362,19 @@ struct ProgressLoadScreen: View {
                     Your Claude export carries the same numbers.
                     """)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
+    /// The data colors aren't text colors (§2.1): the tag stays neutral with a dot in the color.
     private func rule(tag: String, tint: Color, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
-            CapyTag(label: tag, tint: tint)
+            CapyTag(label: tag, dot: tint)
             Text(verbatim: text)
                 .font(.capyLabel)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -393,22 +408,24 @@ private struct LoadCurveChart: View {
                 RectangleMark(
                     xStart: .value("Start", window.start), xEnd: .value("End", window.end)
                 )
-                .foregroundStyle(CapyTheme.accent.opacity(index.isMultiple(of: 2) ? 0.07 : 0.12))
+                // Blocks alternate as quiet grey washes; only deloads carry their zone-2 color.
+                .foregroundStyle(CapyTheme.ink.opacity(index.isMultiple(of: 2) ? 0.03 : 0.06))
                 ForEach(Array(window.deloads.enumerated()), id: \.offset) { _, deload in
                     RectangleMark(
                         xStart: .value("Start", deload.start), xEnd: .value("End", deload.end)
                     )
-                    .foregroundStyle(CapyTheme.deload.opacity(0.18))
+                    .foregroundStyle(LoadText.deloadColor.opacity(0.18))
                 }
             }
             RuleMark(y: .value("Zero", 0))
                 .foregroundStyle(CapyTheme.separator)
+                .lineStyle(StrokeStyle(lineWidth: CapyTheme.hairlineWidth))
             ForEach(days, id: \.date) { day in
                 LineMark(
                     x: .value("Day", day.date), y: .value("Fitness", day.fitness), series: .value("Line", "fitness")
                 )
                     .foregroundStyle(LoadText.fitnessColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+                    .lineStyle(StatsChartStyle.trendStroke)
                 LineMark(
                     x: .value("Day", day.date), y: .value("Fatigue", day.fatigue), series: .value("Line", "fatigue")
                 )
@@ -443,7 +460,6 @@ private struct LoadCurveChart: View {
                 )
             ])
         }
-        .statsChartMotion()
         // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Fitness, fatigue and form"))
@@ -453,13 +469,15 @@ private struct LoadCurveChart: View {
 
 // MARK: - Text
 
-/// The load's wording and colors.
+/// The load's wording and colors. Color on data means strength or ride (#957); fitness and
+/// fatigue mix both, so they are `ink` and `muted`, form the caution yellow, deloads zone 2.
 enum LoadText {
-    static let strengthColor = CapyTheme.accent
-    static let rideColor = CapyTheme.accentAlt
-    static let fitnessColor = CapyTheme.accent
-    static let fatigueColor = CapyTheme.accentAlt
+    static let strengthColor = CapyTheme.strength
+    static let rideColor = CapyTheme.ride
+    static let fitnessColor = CapyTheme.ink
+    static let fatigueColor = CapyTheme.muted
     static let formColor = CapyTheme.caution
+    static let deloadColor = CapyTheme.zone(2)
 
     static func whole(_ value: Double) -> String {
         Int(value.rounded()).formatted()

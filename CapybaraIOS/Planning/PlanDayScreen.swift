@@ -65,10 +65,7 @@ struct PlanDayScreen: View {
                     .padding(.bottom, 12)
                 cards(day)
             } else {
-                ContentUnavailableView(
-                    "Training day not found",
-                    systemImage: "questionmark.circle"
-                )
+                CapyEmptyState.page("Training day not found", message: "It may have been deleted.")
             }
         }
         .background(CapyTheme.background)
@@ -153,7 +150,10 @@ struct PlanDayScreen: View {
             titleVisibility: .visible,
             presenting: exerciseToRemove
         ) { exercise in
-            Button("Remove exercise", role: .destructive) { remove(exercise) }
+            Button("Remove exercise", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                remove(exercise)
+            }
         }
     }
 
@@ -163,8 +163,8 @@ struct PlanDayScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(day.cycle?.name ?? "")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
                 Spacer()
                 // Issue #788: in edit mode the date opens a calendar and the session moves there,
                 // even ahead of the block's start (which starts the block, after a question).
@@ -186,7 +186,6 @@ struct PlanDayScreen: View {
                     systemImage: "chart.line.uptrend.xyaxis",
                     value: "\(IOSFormat.tonnage(plannedTonnage(day), unit: prefs.unit)) \(prefs.unit.unitLabel)",
                     caption: "Tonnage",
-                    tint: CapyTheme.accentAlt,
                     compact: true
                 )
             }

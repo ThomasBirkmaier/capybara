@@ -21,13 +21,11 @@ struct BlockReviewClaudeCard: View {
     }
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                Text("Next block")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                StatsCardTitle("Next block")
                 if exchange.isEnabled {
-                    GradientPillButton(
+                    PrimaryTintButton(
                         title: "Plan next block with Claude", systemImage: "sparkles", expands: true
                     ) {
                         planNextBlock()
@@ -38,23 +36,27 @@ struct BlockReviewClaudeCard: View {
                         Button("Share context file…") { shareContext() }
                             .disabled(exchange.isBusy)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                             .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                             .buttonStyle(.plain)
                     }
                     NavigationLink {
                         ClaudeExchangeScreen()
                     } label: {
-                        Text("Claude exchange ›")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accent)
-                            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
+                        HStack(spacing: 2) {
+                            Text("Claude exchange")
+                            Image(systemName: "chevron.right")
+                                .accessibilityHidden(true)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accentText)
+                        .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                     }
                     .buttonStyle(.plain)
                 } else {
                     Text("The Claude exchange is turned off in demo mode.")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -135,21 +137,21 @@ struct BlockReviewClaudeCard: View {
             ProgressView()
             Text("Exporting…")
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
     private func hintKey(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.capyCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func hint(_ text: String) -> some View {
         Text(verbatim: text)
             .font(.capyCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -167,10 +169,11 @@ struct BlockReviewShareCard: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: text.period(review))
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .capySubhead()
+                    .foregroundStyle(CapyTheme.muted)
                 Text(verbatim: review.name.isEmpty ? String(localized: "Block") : review.name)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -187,49 +190,50 @@ struct BlockReviewShareCard: View {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: lift.name)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 15))
+                                .foregroundStyle(CapyTheme.ink)
                             Text(verbatim: text.startToEnd(lift))
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: 12).monospacedDigit())
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         Spacer()
                         if let change = lift.change {
                             Text(verbatim: text.change(lift))
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                .foregroundStyle(text.tint(change))
+                                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(text.tint(change) ?? CapyTheme.muted)
                         }
                     }
                 }
             }
             if let ride = review.ride {
                 Text(verbatim: text.rideLine(ride))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
             HStack {
                 Spacer()
                 Text(verbatim: "Capybara")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(CapyTheme.gradient)
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(CapyTheme.accentText)
             }
         }
         .padding(24)
         .frame(width: RideShareCard.size.width, height: RideShareCard.size.height, alignment: .topLeading)
         .background(CapyTheme.background)
-        .background(alignment: .top) { CapyTheme.backgroundWash }
         .environment(\.colorScheme, .dark)
     }
 
     private func figure(_ value: String, _ caption: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: value)
-                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                .foregroundStyle(CapyTheme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(verbatim: caption)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(CapyTheme.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -279,11 +283,12 @@ struct BlockReviewText {
         return "\(weight) · \(IOSFormat.signedPercent(relative))"
     }
 
-    func tint(_ change: Double) -> Color {
+    /// A gain in `success`, a loss in `cautionText`, no change the neutral tag (nil) (#957).
+    func tint(_ change: Double) -> Color? {
         let rounded = strength.roundedChange(change)
         if rounded > 0 { return CapyTheme.success }
-        if rounded < 0 { return CapyTheme.accentAlt }
-        return .secondary
+        if rounded < 0 { return CapyTheme.cautionText }
+        return nil
     }
 
     /// "1.42 → 1.51 W/beat"
@@ -341,16 +346,15 @@ struct BlockEndCard: View {
         if BlockReview.endsBlock(day), let block = day.cycle?.block {
             CapyCard {
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                    Text("Block complete")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                    StatsCardTitle("Block complete")
                     Text(verbatim: block.name.isEmpty ? String(localized: "Block") : block.name)
-                        .font(.capyLabel)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Text("See how the block went and plan the next one with Claude.")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    GradientPillButton(title: "Block review", systemImage: "rosette", expands: true) {
+                    PrimaryTintButton(title: "Block review", systemImage: "rosette", expands: true) {
                         router.showBlockReview(block.id)
                     }
                 }
@@ -371,13 +375,13 @@ struct BlockReviewRepeatCard: View {
     @State private var repeatedID: UUID?
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             Button {
                 showForm = true
             } label: {
                 Label("Repeat block", systemImage: "arrow.clockwise")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
                     .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                     .contentShape(Rectangle())
             }

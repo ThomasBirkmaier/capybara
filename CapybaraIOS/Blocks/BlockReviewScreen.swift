@@ -58,14 +58,14 @@ struct BlockReviewScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 if let review {
                     Text(verbatim: text.period(review))
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
                     tiles(review)
                     if !review.lifts.isEmpty {
                         liftsCard(review.lifts)
                     }
                     if !review.adherence.days.isEmpty {
-                        CapyCard(style: .classic) {
+                        CapyCard {
                             PlanActualKPIView(summary: review.adherence)
                         }
                     }
@@ -91,7 +91,8 @@ struct BlockReviewScreen: View {
                 }
             }
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, CapyTheme.space24)
+            .padding(.top, CapyTheme.space8)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         .navigationTitle(block.map { $0.name.isEmpty ? String(localized: "Block") : $0.name }
@@ -172,14 +173,12 @@ struct BlockReviewScreen: View {
 
     // MARK: - Cards
 
-    private func overline(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .capyOverline()
-            .foregroundStyle(.secondary)
+    private func cardTitle(_ title: LocalizedStringKey) -> some View {
+        StatsCardTitle(title)
     }
 
     private func tiles(_ review: BlockReview.Review) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             CapyTileRow {
                 RideStatTile(title: String(localized: "Weeks"), value: "\(review.weeks)")
                 RideStatTile(title: String(localized: "Sessions"), value: "\(review.completedDays)")
@@ -193,17 +192,19 @@ struct BlockReviewScreen: View {
     }
 
     private func liftsCard(_ lifts: [BlockReview.LiftChange]) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                overline("Estimated 1RM, start → end")
+                cardTitle("Estimated 1RM, start → end")
                 ForEach(lifts) { lift in
                     HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(lift.name)
-                                .font(.capyLabel)
+                                .font(.capyRowTitle)
+                                .foregroundStyle(CapyTheme.ink)
                             Text(verbatim: text.startToEnd(lift))
-                                .font(.capyCaption)
-                                .foregroundStyle(.secondary)
+                                .font(.capyRowSubtitle)
+                                .monospacedDigit()
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         Spacer(minLength: CapyTheme.space8)
                         if let change = lift.change {
@@ -214,38 +215,43 @@ struct BlockReviewScreen: View {
                 }
                 Text("The running 1RM estimate from your rated sets, after the block's first and last session.")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
+    /// One list card (#957): the title as its first row, then a row per muscle.
     private func hardSetsCard(_ result: TonnageDistribution.Result) -> some View {
-        CapyCard(style: .classic) {
-            VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                overline("Hard sets per muscle and week")
-                MuscleGroupListView(result: result, unit: prefs.unit, measure: .hardSets) { index in
-                    selectedGroup = GroupSelection(index: index)
-                }
+        CapyRowGroup {
+            cardTitle("Hard sets per muscle and week")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, CapyTheme.cardPadding)
+                .padding(.top, CapyTheme.cardPadding)
+                .padding(.bottom, CapyTheme.space4)
+            MuscleGroupListView(result: result, unit: prefs.unit, measure: .hardSets, framed: false) { index in
+                selectedGroup = GroupSelection(index: index)
             }
         }
     }
 
     private func recordsCard(_ records: [StrengthSessionSummary.Record]) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                overline("Bests in this block")
+                cardTitle("Bests in this block")
                 ForEach(records) { record in
                     HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                         Image(systemName: "star.fill")
                             .font(.caption)
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.success)
                         Text(record.name)
-                            .font(.capyLabel)
+                            .font(.capyRowTitle)
+                            .foregroundStyle(CapyTheme.ink)
                         Spacer(minLength: CapyTheme.space8)
                         Text(StrengthSummaryText(unit: prefs.unit).record(record.kind))
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .foregroundStyle(CapyTheme.muted)
                             .multilineTextAlignment(.trailing)
                     }
                     .accessibilityElement(children: .combine)
@@ -255,9 +261,9 @@ struct BlockReviewScreen: View {
     }
 
     private func rideCard(_ ride: BlockReview.RideFigures) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                overline("Bike")
+                cardTitle("Bike")
                 CapyTileRow {
                     RideStatTile(title: String(localized: "Rides"), value: "\(ride.rides)")
                     RideStatTile(
@@ -272,16 +278,17 @@ struct BlockReviewScreen: View {
                 ) {
                     Text(verbatim: threshold)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 if let efficiency = ride.efficiency, let unit = ride.unitName {
                     HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: unit)
-                                .font(.capyLabel)
+                                .font(.capyRowTitle)
+                                .foregroundStyle(CapyTheme.ink)
                             Text(verbatim: text.efficiency(efficiency))
-                                .font(.capyCaption)
-                                .foregroundStyle(.secondary)
+                                .font(.capyRowSubtitle)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         Spacer(minLength: CapyTheme.space8)
                         CapyTag(
@@ -296,16 +303,17 @@ struct BlockReviewScreen: View {
     }
 
     private func deloadCard(_ deload: BlockReview.DeloadEffect) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                overline("What the deload did")
+                cardTitle("What the deload did")
                 ForEach(deload.lifts) { lift in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(lift.name)
-                            .font(.capyLabel)
+                            .font(.capyRowTitle)
+                            .foregroundStyle(CapyTheme.ink)
                         Text(verbatim: text.deloadLine(lift))
-                            .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .font(.capyRowSubtitle)
+                            .foregroundStyle(CapyTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
@@ -313,7 +321,7 @@ struct BlockReviewScreen: View {
                 if deload.lifts.contains(where: { $0.after == nil }) {
                     Text("The effect shows after your first session following the deload.")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

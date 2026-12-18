@@ -94,6 +94,7 @@ struct PowerProfileSettingsScreen: View {
                 }
             }
         }
+        .textCase(nil)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .background(CapyTheme.background)
@@ -120,7 +121,7 @@ struct PowerProfileSettingsScreen: View {
                 Text(reference.title)
                 Text(reference.explanation)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: CapyTheme.space8)
             numberField(text: Binding(
@@ -128,7 +129,7 @@ struct PowerProfileSettingsScreen: View {
                 set: { wattsText[reference] = $0 }
             ))
             Text(TargetCorridor.Metric.power.unit)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -141,12 +142,12 @@ struct PowerProfileSettingsScreen: View {
                 Text(title)
                 Text(explanation)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: CapyTheme.space8)
             numberField(text: text)
             Text(TargetCorridor.Metric.heartRate.unit)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -178,11 +179,10 @@ struct PowerProfileSettingsScreen: View {
                 Text(verbatim: RideZoneStyle.chipText(row.zone))
                 Text(verbatim: share)
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: CapyTheme.space8)
-            Text(verbatim: bpm)
-                .font(.capyNum)
+            ValueUnitText(formatted: bpm, size: .rowValue)
         }
         .accessibilityElement(children: .combine)
     }

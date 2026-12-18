@@ -43,15 +43,15 @@ struct RideLibraryList<Row: View>: View {
                 chips
                 sortButton
             }
-            VStack(spacing: CapyTheme.space8) {
-                ForEach(filtered) { template in
-                    row(template)
-                }
-                if filtered.isEmpty {
-                    Text("No rides match.")
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            // Issue #957: the rides share one card, with hairlines between them.
+            if filtered.isEmpty {
+                CapyEmptyState.row("No rides match.", systemImage: "magnifyingglass", framed: true)
+            } else {
+                CapyRowGroup {
+                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, template in
+                        if index > 0 { CapyRowDivider() }
+                        row(template)
+                    }
                 }
             }
         }
@@ -82,12 +82,10 @@ struct RideLibraryList<Row: View>: View {
                 Text(sortTitle)
             }
             .font(.capyLabel)
-            .foregroundStyle(sort != .alphabetical ? CapyTheme.accent : .secondary)
+            .foregroundStyle(sort != .alphabetical ? CapyTheme.accentText : CapyTheme.ink)
             .padding(.horizontal, CapyTheme.space12)
-            .frame(minHeight: 32)
-            .background(Capsule().fill(
-                sort != .alphabetical ? CapyTheme.accent.opacity(0.24) : CapyTheme.surface
-            ))
+            .frame(minHeight: 34)
+            .capyChipBackground(isSelected: sort != .alphabetical)
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
@@ -147,30 +145,35 @@ struct RideLibraryRow: View {
             CapyAdaptiveStack(stackedSpacing: CapyTheme.space8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(template.name)
-                        .font(.capyBody.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(.capyRowTitle.weight(.medium))
+                        .foregroundStyle(CapyTheme.ink)
                         .capySingleLine()
                     Text(template.caption)
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
                         .capySingleLine()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 RideTemplateStrip(template: template, height: 22)
                     .frame(width: 96)
             }
+            if isSelected {
+                Image(systemName: "checkmark")
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.accentText)
+                    .accessibilityHidden(true)
+            }
             if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(CapyTheme.faint)
             }
         }
         .padding(.horizontal, CapyTheme.cardPadding)
         .padding(.vertical, CapyTheme.space12)
-        .background(RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-            .fill(isSelected ? CapyTheme.accent.opacity(0.16) : CapyTheme.surface))
-        .overlay(RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-            .strokeBorder(isSelected ? CapyTheme.accent : .clear, lineWidth: 1))
+        .frame(minHeight: CapyTheme.rowHeightWithSubtitle)
+        // A row of the one list card (`CapyRowGroup`); the picked ride takes the `tint` wash.
+        .background(isSelected ? CapyTheme.tint : CapyTheme.surface)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -185,8 +188,9 @@ struct RideSearchField: View {
     var body: some View {
         HStack(spacing: CapyTheme.space8) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.faint)
             TextField("Search rides", text: $text)
+                .foregroundStyle(CapyTheme.ink)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 // Issue #879: Return reads "Search" and hides the keyboard, like dragging the list.
@@ -194,7 +198,9 @@ struct RideSearchField: View {
         }
         .padding(.horizontal, CapyTheme.space12)
         .frame(minHeight: CapyTheme.minTarget)
-        .background(RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: CapyTheme.radiusControlFiligree, style: .continuous)
             .fill(CapyTheme.surface))
+        .overlay(RoundedRectangle(cornerRadius: CapyTheme.radiusControlFiligree, style: .continuous)
+            .strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
     }
 }

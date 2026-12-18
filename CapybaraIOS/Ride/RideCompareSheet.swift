@@ -59,7 +59,7 @@ struct RideCompareSheet: View {
                         .padding(.horizontal, CapyTheme.screenMargin)
                         .padding(.bottom, CapyTheme.sectionGap)
                 } else {
-                    ContentUnavailableView("Ride not found", systemImage: "bicycle")
+                    CapyEmptyState.page("Ride not found", message: "It may have been deleted.")
                 }
             }
             .background(CapyTheme.background)
@@ -168,33 +168,33 @@ struct RideCompareSheet: View {
             chart(.heartRate, model, delta: model.pair.heartRate)
             chart(.cadence, model, delta: model.pair.cadence)
             Text(sentence(model))
-                .font(.capyBody)
-                .foregroundStyle(.secondary)
+                .font(.capyRowTitle)
+                .foregroundStyle(CapyTheme.muted)
             if model.byDistance {
                 Text("Both rides are laid over each other by distance.")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
 
     /// Both rides' settings in two columns, the newer first; a value that differs is set in bold.
     private func settingsCard(_ rows: [RideSettings.Comparison], _ model: Model) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             Grid(alignment: .leading, horizontalSpacing: CapyTheme.space12, verticalSpacing: CapyTheme.space8) {
                 GridRow {
                     Text("Ridden with")
                     Text(model.newer.date.formatted(.dateTime.day().month(.abbreviated)))
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                     Text(model.older.date.formatted(.dateTime.day().month(.abbreviated)))
                 }
-                .capyOverline()
-                .foregroundStyle(.secondary)
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
                 ForEach(rows, id: \.item) { row in
                     GridRow {
                         Text(row.item.title)
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                         settingValue(row.item.text(row.newer), differs: row.differs)
                         settingValue(row.item.text(row.older), differs: row.differs)
                     }
@@ -207,8 +207,8 @@ struct RideCompareSheet: View {
 
     private func settingValue(_ text: String, differs: Bool) -> some View {
         Text(verbatim: text)
-            .font(differs ? Font.capyNum.weight(.bold) : Font.capyNum)
-            .foregroundStyle(differs ? Color.primary : Color.secondary)
+            .font(differs ? Font.capyNum : Font.capyNum.weight(.regular))
+            .foregroundStyle(differs ? CapyTheme.ink : CapyTheme.muted)
     }
 
     private func chip(_ ride: Ride, isNewer: Bool) -> some View {
@@ -220,23 +220,23 @@ struct RideCompareSheet: View {
         return VStack(alignment: .leading, spacing: 2) {
             Text(ride.date.formatted(.dateTime.day().month(.abbreviated)))
                 .font(.capyLabel)
-                .foregroundStyle(isNewer ? CapyTheme.accent : .secondary)
+                .foregroundStyle(isNewer ? CapyTheme.accentText : CapyTheme.muted)
             if !details.isEmpty {
                 Text(verbatim: details.joined(separator: " · "))
-                    .font(.capyOverline)
-                    .foregroundStyle(.secondary)
+                    .font(.capyMicro)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
         .padding(.horizontal, CapyTheme.space12)
         .padding(.vertical, CapyTheme.space8)
         .background(
             RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(isNewer ? CapyTheme.accent.opacity(0.16) : Color.clear)
+                .fill(isNewer ? CapyTheme.tint : Color.clear)
         )
         .overlay(
             RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
                 .strokeBorder(
-                    isNewer ? CapyTheme.accent : Color.secondary,
+                    isNewer ? Color.clear : CapyTheme.faint,
                     style: StrokeStyle(lineWidth: 1, dash: isNewer ? [] : [4, 3])
                 )
         )
@@ -246,18 +246,17 @@ struct RideCompareSheet: View {
     private func chart(
         _ metric: TargetCorridor.Metric, _ model: Model, delta: RideAnalysis.Delta?
     ) -> some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 HStack(spacing: CapyTheme.space8) {
                     CapyIconBadge(systemImage: metric.symbol, tint: metric.tint)
                     Text(metric.title)
                         .font(.capyLabel)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                     Spacer(minLength: 0)
                     if let delta {
                         let values = "\(Int(delta.current.rounded())) / \(Int(delta.previous.rounded()))"
-                        Text(verbatim: "\(values) \(metric.unit)")
-                            .font(.capyNum)
+                        ValueUnitText(values, unit: metric.unit)
                         Text(verbatim: RideHistoryText.signed(Int(delta.change.rounded())))
                             .font(.capyCaption.weight(.semibold))
                             .foregroundStyle(tint(metric, delta.change))
@@ -277,12 +276,12 @@ struct RideCompareSheet: View {
         }
     }
 
-    /// Green when better, pink when worse; cadence is neither.
+    /// Green when better, caution when worse; cadence is neither.
     private func tint(_ metric: TargetCorridor.Metric, _ change: Double) -> Color {
         let rounded = Int(change.rounded())
-        guard rounded != 0, metric != .cadence else { return .secondary }
+        guard rounded != 0, metric != .cadence else { return CapyTheme.muted }
         let better = metric == .power ? rounded > 0 : rounded < 0
-        return better ? CapyTheme.success : CapyTheme.accentAlt
+        return better ? CapyTheme.success : CapyTheme.cautionText
     }
 
     private func sentence(_ model: Model) -> String {
@@ -379,7 +378,7 @@ struct RideCompareChart: View {
                     x: x(span.start), y: 0, width: max(1, x(span.end) - x(span.start)), height: size.height
                 )
                 if intervals.contains(span.index) {
-                    context.fill(Path(rect), with: .color(Color.white.opacity(0.05)))
+                    context.fill(Path(rect), with: .color(CapyTheme.ink.opacity(0.04)))
                 }
                 guard let range = corridor(span.index) else { continue }
                 let band = CGRect(

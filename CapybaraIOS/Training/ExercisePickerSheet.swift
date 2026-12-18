@@ -67,7 +67,7 @@ struct ExercisePickerSheet: View {
         NavigationStack {
             List {
                 if exercises.isEmpty {
-                    ContentUnavailableView("No exercises", systemImage: "books.vertical")
+                    CapyEmptyState.page("No exercises", message: "The exercises of your library appear here.")
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 } else {
@@ -84,6 +84,7 @@ struct ExercisePickerSheet: View {
                     }
                 }
             }
+            .textCase(nil)
             .capyListBackground()
             .searchable(text: $searchText, prompt: Text("Search or create an exercise"))
             // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
@@ -185,15 +186,16 @@ struct ExercisePickerRow: View {
 
     var body: some View {
         HStack(spacing: CapyTheme.space12) {
-            CapyIconBadge(systemImage: exercise.kind.symbolName, tint: exercise.kind.tint)
+            CapyIconBadge(systemImage: exercise.kind.symbolName)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(exercise.name)
-                    .foregroundStyle(.primary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 if let categoryTitle = ExerciseLibraryGrouping.searchSubtitle(for: exercise) {
                     Text(categoryTitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }

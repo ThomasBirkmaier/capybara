@@ -12,7 +12,7 @@ exchange, a data export into a folder the athlete picks (e.g. iCloud Drive) thro
 Claude plans blocks with the athlete. Claude's finished plan comes back as a `.capyplan` file
 (folder, "Open in Capybara" or clipboard) that the app validates and, after a preview, imports
 as a new block (or in place of a block that hasn't begun yet), as a week plan that only moves days of the running block and sets their
-notes, as a revision that changes only the open days of the running block (never a trained one), as past training (closed blocks), as the sets of a hand-filled, scanned weekly sheet
+notes and start times, as a revision that changes only the open days of the running block (never a trained one), as past training (closed blocks), as the sets of a hand-filled, scanned weekly sheet
 that Claude read (only days with nothing logged yet), or as the athlete's focus per main lift and
 the bike (shown in Progress, block plans are checked against it); block and week plans may also adjust
 variations' 1RM factors and exercises' systemic load and muscle shares. From the same folder the app only reads the coach notebook Claude keeps
@@ -27,9 +27,15 @@ is the product's core promise, so any other way out needs Thomas's decision.
 
 - `CapybaraIOS/` is the SwiftUI app shell, grouped by tab and feature.
 - `Packages/CapybaraTraining/` holds the whole domain: the SwiftData models, the pure
-  engines, the exercise catalog, the session store and their Swift Testing suite. The app
-  links only against this package. Put new logic here as pure, testable code and keep the
-  views thin; the shell has no tests.
+  engines, the exercise catalog, the session store and their Swift Testing suite, plus the
+  small Foundation-only library `CapybaraDesignTokens` (color schemes, roles, contrast, the
+  widget's week snapshot, the ride Live Activity's status) that the app and its extension
+  share. The app links only against this package. Put new logic here as pure, testable code
+  and keep the views thin; the shell has no tests.
+- `CapybaraLiveActivity/` is the widget extension: the rest and ride Live Activities and the
+  "This week" widget. It links only `CapybaraDesignTokens` and reads the week from a file the
+  app writes into their shared App Group container (`group.com.thomasbirkmaier.capybara-ios`,
+  registered for both App IDs); `CapybaraShared/` is compiled into both.
 - `Packages/CapybaraMCP/` is the optional MCP server for Claude Desktop on the Mac. It reads
   the exchange files, serves the planning guide and format docs packed into it from
   `docs/interchange/`, and saves plans into that folder after checking them with the package's

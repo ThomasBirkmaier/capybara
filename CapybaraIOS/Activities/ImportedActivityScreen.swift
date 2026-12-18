@@ -37,7 +37,7 @@ struct ImportedActivityScreen: View {
             if let activity {
                 content(activity)
             } else {
-                ContentUnavailableView("Activity not found", systemImage: "bicycle")
+                CapyEmptyState.page("Activity not found", message: "It may have been deleted.")
             }
         }
         .background(CapyTheme.background)
@@ -62,7 +62,10 @@ struct ImportedActivityScreen: View {
         .confirmationDialog(
             "Delete this activity?", isPresented: $confirmsDelete, titleVisibility: .visible
         ) {
-            Button("Delete", role: .destructive) { delete() }
+            Button("Delete", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete()
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It's removed from Capybara. The file you imported it from stays where it is.")
@@ -89,15 +92,16 @@ struct ImportedActivityScreen: View {
                     }
                 }
                 if !activity.notes.isEmpty {
-                    CapyCard(style: .classic) {
+                    CapyCard {
                         Text(activity.notes)
-                            .font(.capyBody)
+                            .font(.capyRowTitle)
+                            .foregroundStyle(CapyTheme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 Text(sourceLine(activity))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .padding(.horizontal, CapyTheme.screenMargin)
             .padding(.vertical, CapyTheme.space12)
@@ -107,10 +111,11 @@ struct ImportedActivityScreen: View {
     private func header(_ activity: ExternalActivity) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(activity.sport.label, systemImage: activity.sport.symbolName)
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.capyLabel.weight(.medium))
+                .foregroundStyle(CapyTheme.muted)
             Text(activity.startDate.formatted(date: .complete, time: .shortened))
-                .font(.capyBody)
+                .font(.capyRowTitle)
+                .foregroundStyle(CapyTheme.ink)
         }
     }
 
@@ -193,22 +198,24 @@ struct ImportedRideRow: View {
         HStack(spacing: CapyTheme.space12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(activity.displayName)
-                    .font(.capyBody.weight(.semibold))
+                    .font(.capyRowTitle.weight(.medium))
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                 Text(caption)
-                    .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(CapyTheme.faint)
         }
+        // Issue #957: a row of the one list card (`CapyRowGroup`), no card of its own.
         .padding(.horizontal, CapyTheme.cardPadding)
         .padding(.vertical, CapyTheme.space12)
-        .background(RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-            .fill(CapyTheme.surface))
+        .frame(minHeight: CapyTheme.rowHeightWithSubtitle)
+        .background(CapyTheme.surface)
         .contentShape(Rectangle())
     }
 

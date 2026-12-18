@@ -31,12 +31,10 @@ struct CoachNotesScreen: View {
                     .padding(.top, CapyTheme.space12)
                     .padding(.horizontal, CapyTheme.screenMargin)
             } else {
-                ContentUnavailableView(
+                CapyEmptyState.page(
                     "No coach notes yet",
-                    systemImage: "book.closed",
-                    description: Text("Claude starts the notebook when you plan together.")
+                    message: "Claude starts the notebook when you plan together."
                 )
-                .padding(.top, CapyTheme.space32)
             }
         }
         .background(CapyTheme.background)
@@ -57,7 +55,7 @@ private struct CoachNotesUpdateHint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space4) {
             Text("Newer notebook in the folder")
-                .font(.capyCardHeading)
+                .font(.capyCardTitle)
                 .foregroundStyle(CapyTheme.cautionText)
             Text("Update Capybara to see the current coach notes.")
                 .font(.capyLabel)
@@ -65,10 +63,7 @@ private struct CoachNotesUpdateHint: View {
         }
         .padding(CapyTheme.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusCardRim, style: .continuous)
-                .fill(CapyTheme.caution.opacity(0.10))
-        )
+        .capyCardBackground(CapyTheme.caution.opacity(0.10))
         .accessibilityElement(children: .combine)
     }
 }
@@ -82,7 +77,7 @@ struct CoachNotesPage: View {
         VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
             Text("Updated \(notes.updatedAt.formatted(.dateTime.day().month(.abbreviated))) with Claude")
                 .font(.capyLabel)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .padding(.horizontal, CapyTheme.space4)
             let open = notes.openIssues
             if !open.isEmpty {
@@ -123,7 +118,7 @@ struct CoachNotesPage: View {
 
 // MARK: - Card
 
-/// One section of the notebook: an overline title, "Changed" when something in it is new, and
+/// One section of the notebook: a subhead title, "Changed" when something in it is new, and
 /// the content with even spacing.
 private struct CoachNotesCard<Content: View>: View {
     let title: LocalizedStringKey
@@ -135,10 +130,8 @@ private struct CoachNotesCard<Content: View>: View {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
-                        .font(.capyOverline)
-                        .textCase(.uppercase)
-                        .tracking(0.6)
-                        .foregroundStyle(.secondary)
+                        .capySubhead()
+                        .foregroundStyle(CapyTheme.muted)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: CapyTheme.space8)
                     if changed {
@@ -172,7 +165,7 @@ private struct CoachIssueView: View {
             }
             if !issue.summary.isEmpty {
                 Text(verbatim: issue.summary)
-                    .font(.capyBody)
+                    .font(.capyRowTitle)
                     .fixedSize(horizontal: false, vertical: true)
             }
             let facts = self.facts
@@ -181,7 +174,7 @@ private struct CoachIssueView: View {
                     VStack(alignment: .leading, spacing: CapyTheme.space8) {
                         ForEach(facts, id: \.label) { fact in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: fact.label).foregroundStyle(.secondary)
+                                Text(verbatim: fact.label).foregroundStyle(CapyTheme.muted)
                                 Text(verbatim: fact.value)
                             }
                         }
@@ -195,7 +188,7 @@ private struct CoachIssueView: View {
                         ForEach(facts, id: \.label) { fact in
                             GridRow {
                                 Text(verbatim: fact.label)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(CapyTheme.muted)
                                     .gridColumnAlignment(.leading)
                                 Text(verbatim: fact.value)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -211,7 +204,7 @@ private struct CoachIssueView: View {
 
     private var title: some View {
         Text(verbatim: issue.title)
-            .font(.capyCardHeading)
+            .font(.capyCardTitle)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -236,7 +229,7 @@ private struct CoachIssueStatusTag: View {
     var body: some View {
         switch status {
         case .limited: CapyTag(label: String(localized: "Limited"), tint: CapyTheme.cautionText)
-        case .watch: CapyTag(label: String(localized: "Watch"), tint: .secondary)
+        case .watch: CapyTag(label: String(localized: "Watch"), tint: nil)
         case .resolved: CapyTag(label: String(localized: "Resolved"), tint: CapyTheme.success)
         }
     }
@@ -260,7 +253,7 @@ private struct CoachWeekView: View {
                             Spacer(minLength: CapyTheme.space8)
                             Text(verbatim: CoachNotesFormat.kindName(day.kind))
                                 .font(.capyLabel)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         .padding(.horizontal, CapyTheme.space12)
                         .padding(.vertical, CapyTheme.space8)
@@ -275,7 +268,7 @@ private struct CoachWeekView: View {
                                 .font(.capyTag)
                             Text(verbatim: CoachNotesFormat.kindName(day.kind))
                                 .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -290,8 +283,8 @@ private struct CoachWeekView: View {
             }
             if let note, !note.isEmpty {
                 Text(verbatim: note)
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -302,14 +295,14 @@ private struct CoachWeekView: View {
     }
 
     private var cellShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
     }
 
-    /// Home-office days carry the accent (that's where long sessions go), free days the green,
+    /// Home-office days carry the accent wash (that's where long sessions go), free days the green,
     /// office and everything else stay neutral.
     private func fill(_ kind: CoachNotes.DayKind?) -> Color {
         switch kind {
-        case .home: CapyTheme.accent.opacity(0.24)
+        case .home: CapyTheme.tint
         case .free: CapyTheme.success.opacity(0.16)
         case .office, .other: CapyTheme.surfaceRaised
         case nil: CapyTheme.surfaceRaised.opacity(0.4)
@@ -325,18 +318,18 @@ private struct CoachAgreementRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space12) {
             Circle()
-                .fill(CapyTheme.accent)
+                .fill(CapyTheme.muted)
                 .frame(width: 6, height: 6)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: agreement.text)
-                    .font(.capyBody)
+                    .font(.capyRowTitle)
                     .fixedSize(horizontal: false, vertical: true)
                 if let since = agreement.since.flatMap({ CoachNotesFormat.day($0) }) {
                     Text("Since \(since)")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -367,7 +360,7 @@ private struct CoachDecisionsCard: View {
                     Text(verbatim: showsAll
                         ? String(localized: "Show fewer") : String(localized: "Show all \(decisions.count)"))
                         .font(.capyLabel)
-                        .foregroundStyle(CapyTheme.accent)
+                        .foregroundStyle(CapyTheme.accentText)
                         .frame(minHeight: CapyTheme.minTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -384,7 +377,7 @@ private struct CoachDecisionsCard: View {
                 if let date {
                     Text(verbatim: date.formatted(.dateTime.day().month(.abbreviated).year()))
                         .font(.capyTag)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 text(decision)
             }
@@ -399,7 +392,7 @@ private struct CoachDecisionsCard: View {
                             .font(.caption2.weight(.medium))
                     }
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(width: 56, alignment: .leading)
                 text(decision)
             }
@@ -410,12 +403,12 @@ private struct CoachDecisionsCard: View {
     private func text(_ decision: CoachNotes.Decision) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: decision.title)
-                .font(.capyBody.weight(.semibold))
+                .font(.capyRowTitle.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if let reason = decision.reason, !reason.isEmpty {
                 Text(verbatim: reason)
                     .font(.capyLabel)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -433,7 +426,7 @@ private struct CoachPreferencesView: View {
                 group("Likes", entries: preferences.likes, tint: CapyTheme.success)
             }
             if !preferences.avoids.isEmpty {
-                group("Leave out", entries: preferences.avoids, tint: .secondary)
+                group("Leave out", entries: preferences.avoids, tint: CapyTheme.muted)
             }
         }
     }
@@ -442,7 +435,7 @@ private struct CoachPreferencesView: View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             Text(title)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             CapyFlow(spacing: 6) {
                 ForEach(entries, id: \.self) { entry in
                     Text(verbatim: entry)
@@ -450,7 +443,7 @@ private struct CoachPreferencesView: View {
                         .foregroundStyle(tint)
                         .padding(.horizontal, CapyTheme.space12)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(tint.opacity(0.14)))
+                        .capyTagBackground(tint.opacity(0.14))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -475,14 +468,14 @@ private struct CoachPastIssuesCard: View {
                     HStack {
                         Text("Past issues: \(issues.count) resolved")
                             .font(.capyLabel)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                         Spacer(minLength: CapyTheme.space8)
                         if changed {
                             CapyTag(label: String(localized: "Changed"))
                         }
                         Image(systemName: "chevron.down")
                             .font(.capyCaption.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accent)
+                            .foregroundStyle(CapyTheme.accentText)
                             .rotationEffect(.degrees(isOpen ? 180 : 0))
                     }
                     .frame(minHeight: CapyTheme.minTarget)
@@ -495,16 +488,16 @@ private struct CoachPastIssuesCard: View {
                         Divider().overlay(CapyTheme.separator)
                         VStack(alignment: .leading, spacing: CapyTheme.space4) {
                             Text(verbatim: issue.title)
-                                .font(.capyBody.weight(.semibold))
+                                .font(.capyRowTitle.weight(.semibold))
                             if let span = CoachNotesFormat.span(from: issue.since, to: issue.resolvedOn) {
                                 Text(verbatim: span)
                                     .font(.capyCaption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(CapyTheme.muted)
                             }
                             if !issue.summary.isEmpty {
                                 Text(verbatim: issue.summary)
                                     .font(.capyLabel)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(CapyTheme.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }

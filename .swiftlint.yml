@@ -69,3 +69,14 @@ custom_rules:
     regex: 'try\?\s*[\w.]*\bsave\s*\('
     message: "CLAUDE.md: persist via modelContext.saveChanges() — never `try? save()`."
     severity: error
+
+  # Issue #954: views name a color role (`CapyTheme`, backed by the CapybaraDesignTokens library),
+  # never a fixed value, so every color follows the athlete's scheme and light/dark. Exempt:
+  # the bridge that turns token values into UIColors, and the PDF's fixed print colors.
+  no_hardcoded_colors:
+    name: "No hard-coded colors"
+    included: 'CapybaraIOS/.*\.swift$'
+    excluded: 'CapybaraIOS/(DesignSystem/ThemeRuntime|Export/WeekSheetRows)\.swift$'
+    regex: '\b(UI)?Color\(\s*(\.sRGB\s*,\s*|\.displayP3\s*,\s*)?(red|white|hue|displayP3Red)\s*:|\b(UI)?Color\(\s*hex\s*:'
+    message: "Use a color role (CapyTheme) instead of a fixed color; see docs/design/design-language.md."
+    severity: error

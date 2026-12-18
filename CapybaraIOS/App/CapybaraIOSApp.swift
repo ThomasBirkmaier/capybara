@@ -9,6 +9,9 @@ import CapybaraTraining
 struct CapybaraIOSApp: App {
     /// Issue #894: the store failed to open; cleared when "Try again" opens it.
     @State private var storeFailed: Bool
+    /// Issue #954: the color scheme. Created with the app, so the colors resolve against the
+    /// athlete's scheme from the first frame (DEBUG: `-appearanceTheme <name>`).
+    @State private var themeStore = ThemeStore()
 
     init() {
         _storeFailed = State(initialValue: PersistenceController.shared.storageError != nil)
@@ -48,7 +51,11 @@ struct CapybaraIOSApp: App {
     /// iOS relaunches the app in the background because a sensor spoke (Bluetooth state
     /// restoration needs the central manager back during the launch).
     private static func resumeRideIfNeeded(context: ModelContext) {
-        guard let day = SessionCoordinator(recordings: nil, context: context).rideToPickUpAtLaunch() else { return }
+        let day = SessionCoordinator(recordings: nil, context: context).rideToPickUpAtLaunch()
+        // Issue #962: a ride Live Activity left from a ride iOS ended or one finished elsewhere
+        // goes; the picked-up ride keeps its own, which the hub updates from here on.
+        RideLiveActivityController.endStale(keeping: day?.id)
+        guard let day else { return }
         // A free ride steers from its own settings, a planned one from its segments.
         SensorHub.shared.resumeRideAtLaunch(
             dayID: day.id, segments: day.isFreeRide ? [] : day.effectiveRideSegments
@@ -105,6 +112,7 @@ struct CapybaraIOSApp: App {
                 LaunchIntroHost {
                     RootTabView()
                 }
+                .environment(themeStore)
                 // On the view, not the scene: after "Try again" it is the reopened store's.
                 .modelContainer(PersistenceController.shared.container)
             } else {

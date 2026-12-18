@@ -53,6 +53,7 @@ struct PlanBlockScreen: View {
                     }
                 }
             }
+            .textCase(nil)
             .onChange(of: rideWeekID) { _, id in
                 guard let id else { return }
                 withAnimation { proxy.scrollTo(id, anchor: .top) }
@@ -87,6 +88,7 @@ struct PlanBlockScreen: View {
             presenting: rideToRemove
         ) { day in
             Button("Remove ride", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
                 RideBlockPlanner.removeRide(day, context: modelContext)
                 rideToRemove = nil
             }
@@ -99,7 +101,10 @@ struct PlanBlockScreen: View {
             titleVisibility: .visible,
             presenting: cycleToDelete
         ) { cycle in
-            Button("Delete week", role: .destructive) { delete(cycle) }
+            Button("Delete week", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete(cycle)
+            }
         } message: { _ in
             Text("All days and exercises of this week are deleted, including logged sets.")
         }
@@ -169,14 +174,15 @@ struct PlanBlockScreen: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: day.status.symbolName)
-                    .foregroundStyle(day.status == .completed
-                        ? AnyShapeStyle(CapyTheme.accent) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(day.status == .completed ? CapyTheme.strength : CapyTheme.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: Self.strengthTitle(day))
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
                         .capySingleLine()
-                    Text(day.date.formatted(date: .abbreviated, time: .omitted))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(verbatim: Self.dateLine(day))
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -185,6 +191,12 @@ struct PlanBlockScreen: View {
         // Plain, or the borderless list style tints the whole label —
         // hierarchical .primary/.secondary then resolve INSIDE the tint.
         .buttonStyle(.plain)
+    }
+
+    /// The date, and the planned start time while the day is still planned (issue #942).
+    private static func dateLine(_ day: TrainingDay) -> String {
+        let date = day.date.formatted(date: .abbreviated, time: .omitted)
+        return day.startTimeLabel.map { "\(date) · \($0)" } ?? date
     }
 
     /// "Fri · Squat · Bench Press" like a ride's "Fri · Threshold 3 × 8"; the weekday alone
@@ -203,8 +215,8 @@ struct PlanBlockScreen: View {
                     RideBlockPlanner.copyRides(from: source, to: target, context: modelContext)
                 } label: {
                     Label("Copy rides to \(target.name)", systemImage: "doc.on.doc")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accent)
+                        .font(.capyLabel.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accentText)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                 }

@@ -46,15 +46,15 @@ struct SessionStatsStrip: View {
                 ForEach(entries) { entry in
                     HStack(spacing: CapyTheme.space4) {
                         Text(entry.label)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                         Text(entry.value)
                             .monospacedDigit()
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(CapyTheme.ink)
                     }
                     .font(.capyTag)
                     .padding(.horizontal, CapyTheme.space8)
                     .padding(.vertical, CapyTheme.space4)
-                    .background(Capsule().fill(CapyTheme.surfaceRaised))
+                    .capyTagBackground()
                 }
             }
             .padding(.horizontal, CapyTheme.screenMargin)

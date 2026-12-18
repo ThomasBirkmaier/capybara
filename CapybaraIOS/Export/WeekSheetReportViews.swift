@@ -27,7 +27,6 @@ struct WeekSheetBlockSummary: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: caption)
                 .font(.system(size: 6.5, weight: .semibold))
-                .textCase(.uppercase)
                 .foregroundStyle(ExportStyle.secondary)
             Text(verbatim: value)
                 .font(.system(size: 11, weight: .bold).monospacedDigit())
@@ -49,7 +48,6 @@ struct WeekSheetDayReportLine: View {
         HStack(alignment: .lastTextBaseline, spacing: 7) {
             Text(verbatim: report.status.displayName)
                 .font(.system(size: 7, weight: .bold))
-                .textCase(.uppercase)
                 .foregroundStyle(report.status == .completed ? accent : ExportStyle.secondary)
             if let kpi = report.kpi {
                 segment(String(localized: "Completion"), kpi.completion)

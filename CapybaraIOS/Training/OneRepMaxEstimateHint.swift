@@ -74,16 +74,14 @@ struct OneRepMaxEstimateOffers: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                 }
                 .padding(.horizontal, CapyTheme.cardPadding)
                 .padding(.vertical, CapyTheme.space8)
                 .frame(minHeight: CapyTheme.minTarget)
-                .background(
-                    RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-                        .fill(CapyTheme.caution.opacity(0.10))
-                )
+                // The hint band's caution wash in the card shape (radius 18, hairline, #956).
+                .capyCardBackground(CapyTheme.caution.opacity(0.10))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

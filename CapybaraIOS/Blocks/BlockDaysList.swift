@@ -37,25 +37,31 @@ struct BlockDaysList: View {
     private func dayRow(_ day: TrainingDay) -> some View {
         HStack(spacing: 10) {
             Image(systemName: day.status.symbolName)
-                .foregroundStyle(day.status == .completed
-                    ? AnyShapeStyle(CapyTheme.accent) : AnyShapeStyle(.secondary))
+                .foregroundStyle(statusColor(day))
             VStack(alignment: .leading, spacing: 2) {
                 Text(day.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(.body)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Text(summary(for: day))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(2)
             }
             Spacer()
             // Issue #445: a quiet mark for a day already sent as a FIT file.
             if day.fitSharedAt != nil {
                 Image(systemName: "paperplane.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.faint)
                     .accessibilityLabel(String(localized: "Sent to Strava"))
             }
         }
+    }
+
+    /// A completed day's mark takes its data color (strength or ride); any other status stays grey.
+    private func statusColor(_ day: TrainingDay) -> Color {
+        guard day.status == .completed else { return CapyTheme.muted }
+        return day.isCycling ? CapyTheme.ride : CapyTheme.strength
     }
 
     private func summary(for day: TrainingDay) -> String {

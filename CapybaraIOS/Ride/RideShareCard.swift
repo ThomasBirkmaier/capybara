@@ -23,15 +23,16 @@ struct RideShareCard: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .capySubhead()
+                    .foregroundStyle(CapyTheme.muted)
                 Text(name.isEmpty ? String(localized: "Ride") : name)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(headline)
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .lineLimit(2)
             }
             HStack(alignment: .top, spacing: 12) {
@@ -43,11 +44,11 @@ struct RideShareCard: View {
                     RideSummaryText.bpm(summary.avgHeartRate), String(localized: "Avg heart rate"),
                     tint: TargetCorridor.Metric.heartRate.tint
                 )
-                figure(efficiencyText, String(localized: "Efficiency"), tint: CapyTheme.accent)
+                figure(efficiencyText, String(localized: "Efficiency"), tint: CapyTheme.ride)
             }
             Text(verbatim: durationLine)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(CapyTheme.muted)
             RideTraceView(summary: summary, profile: profile, height: 120, animates: false)
             if !zones.isEmpty {
                 RideZoneBar(seconds: zones, animates: false)
@@ -56,14 +57,13 @@ struct RideShareCard: View {
             HStack {
                 Spacer()
                 Text(verbatim: "Capybara")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(CapyTheme.gradient)
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(CapyTheme.accentText)
             }
         }
         .padding(24)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .background(CapyTheme.background)
-        .background(alignment: .top) { CapyTheme.backgroundWash }
         .environment(\.colorScheme, .dark)
     }
 
@@ -91,14 +91,15 @@ struct RideShareCard: View {
     private func figure(_ value: String, _ title: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: value)
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                .foregroundStyle(CapyTheme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             HStack(spacing: 4) {
                 Circle().fill(tint).frame(width: 6, height: 6)
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

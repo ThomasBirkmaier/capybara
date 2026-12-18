@@ -542,6 +542,37 @@ beat at 0.43 beats per watt; a threshold heart rate 2 beats too high raises it b
 days without a hard ride the floor falls to 95 % of the best easy ride, and then the line alone holds
 the estimate.
 
+### RPO 1-12 test (#946)
+
+Not in the export; the app shows it on the ride's page. A finished, recorded ride is a test when its
+segments hold exactly one free 60 s segment named "RPO 1" and after it exactly one free 720 s segment
+named "RPO 12" (letter case and surrounding spaces ignored). Each effort runs over its ridden seconds;
+its power is their mean with a second without power counting as 0 W, rounded to whole watts.
+`Segment.avgPower` in the export may leave such seconds out, so a value worked out from it can differ
+slightly.
+
+- **FTP** = round(RPO 12 − 0.05 × RPO 1) (Brambilla, GCN Italia 2019; Gotti et al., Int J Sports
+  Med 2026, doi 10.1055/a-2974-4845).
+- **Not valid** (no FTP), checked in this order: an effort ridden shorter than 95 % of its planned
+  seconds; power missing in more than 5 % of an effort's seconds; an ERG second in an effort apart from its first and last 3 s, where a late
+  tick can carry the neighbouring segment's ERG (without ERG flags, its `modeUsed` `erg`/`mixed`); a pause starting inside an effort; more than 10 s in a row at 0 W in
+  RPO 12; RPO 1 ≤ 1.2 × RPO 12; the seconds between the efforts averaging more than 70 % of the
+  start FTP.
+- **Hints** (FTP still offered): RPO 12's first 2 min above 115 % of its mean and its last 4 min
+  below 95 % (started too hard), else its last 2 min above 110 % or its last full minute at least 5 %
+  above every other (power left over); RPO 1's last 15 s above its first 15 s; the FTP more than 8 %
+  from the start FTP; RPO 1 ÷ RPO 12 outside 1.4–3.0; the power from another source than most
+  recorded rides of the athlete's 84 days before.
+- **Start FTP**: the FTP the ride started with (`rideScaling`), else the history's newest entry that
+  began before the ride's day, so a test that was applied keeps comparing against the old value.
+- **Information only**: the mean heart rate of RPO 12's last 480 s; two-point CP =
+  (RPO 12 × 720 − RPO 1 × 60) ÷ 660 and W′ = (RPO 1 − RPO 12) × 60 × 720 ÷ 660 J.
+- On a test ride the bests suggest no FTP from 95 % of the 20-minute best.
+
+Assumes: the 5 % deduction holds for the athlete; the study had 23 trained men, and the limits of the
+checks and hints are a coach's heuristics. If not: the FTP can be off by about as much as the study's
+limits of agreement; the hint at more than 8 % from the start FTP is the guard.
+
 ### Verdicts on a session (#748)
 
 Since #856 the export carries the efficiency (watts per heartbeat over the work seconds,

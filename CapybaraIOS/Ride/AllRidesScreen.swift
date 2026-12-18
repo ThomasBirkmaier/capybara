@@ -17,26 +17,27 @@ struct AllRidesScreen: View {
         let rides = RideEntry.rides(days: days, activities: activities, profileID: profiles.ownProfile?.id)
         let months = RideEntry.byMonth(rides.filter { $0.matches(search) })
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: CapyTheme.space8) {
+            LazyVStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
                 if rides.isEmpty {
-                    Text("Your rides appear here.")
-                        .font(.capyBody)
-                        .foregroundStyle(.secondary)
+                    CapyEmptyState.page("No rides yet", message: "Your rides appear here.")
                 } else {
                     RideSearchField(text: $search)
                     if months.isEmpty {
-                        Text("No rides match.")
-                            .font(.capyBody)
-                            .foregroundStyle(.secondary)
+                        CapyEmptyState.row("No rides match.", systemImage: "magnifyingglass", framed: true)
                     }
                 }
                 ForEach(months) { month in
                     Text(month.start.formatted(.dateTime.month(.wide).year()))
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
-                        .padding(.top, CapyTheme.space12)
-                    ForEach(month.entries) { ride in
-                        RideEntryRow(entry: ride)
+                        .capySectionTitle()
+                        .foregroundStyle(CapyTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, CapyTheme.space24)
+                    // Issue #957: a month's rides share one card.
+                    CapyRowGroup {
+                        ForEach(Array(month.entries.enumerated()), id: \.element.id) { index, ride in
+                            if index > 0 { CapyRowDivider() }
+                            RideEntryRow(entry: ride)
+                        }
                     }
                 }
             }
@@ -85,22 +86,24 @@ struct RideListRow: View {
         HStack(spacing: CapyTheme.space12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ride.rideName.isEmpty ? String(localized: "Ride") : ride.rideName)
-                    .font(.capyBody.weight(.semibold))
+                    .font(.capyRowTitle.weight(.medium))
+                    .foregroundStyle(CapyTheme.ink)
                     .capySingleLine()
                 Text(caption)
-                    .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
                     .capySingleLine()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(CapyTheme.faint)
         }
+        // Issue #957: a row of the one list card (`CapyRowGroup`), no card of its own.
         .padding(.horizontal, CapyTheme.cardPadding)
         .padding(.vertical, CapyTheme.space12)
-        .background(RoundedRectangle(cornerRadius: CapyTheme.radiusControl, style: .continuous)
-            .fill(CapyTheme.surface))
+        .frame(minHeight: CapyTheme.rowHeightWithSubtitle)
+        .background(CapyTheme.surface)
         .contentShape(Rectangle())
     }
 

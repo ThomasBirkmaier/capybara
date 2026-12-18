@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import CapybaraTraining
+import CapybaraDesignTokens
 
 /// Wraps the training-day id for the training-session push. Equatable/Hashable both stay
 /// keyed on `dayID` only (matching `id`) so a `readOnly` flip alone never re-triggers the
@@ -47,7 +48,7 @@ enum PlanningRoute: Hashable {
     case earlierBlock(UUID)
     /// `AllEarlierBlocksScreen`, from "All ›" next to "Earlier blocks" (issue #577).
     case allEarlierBlocks
-    /// `ClaudeExchangeScreen`, from "Plan from Claude" (issue #515).
+    /// `ClaudeExchangeScreen`, from "Plan a block with Claude" (issues #515, #947).
     case claudeExchange
     /// `PlanDayScreen` — was `PlanBlockScreen`'s own `planRoute`.
     case planDay(PlanDayRoute)
@@ -362,6 +363,13 @@ final class AppRouter {
     }
 }
 
+/// What builds the tabs anew when it changes: a restore (issue #558) or a newly applied color
+/// scheme (issue #954).
+nonisolated private struct TabsIdentity: Hashable {
+    let restoreCount: Int
+    let theme: AppearanceTheme
+}
+
 /// Four tabs (Today / Plan / Ride / Progress, issues #515, #520), Settings as a sheet; the training mode is pushed onto whichever
 /// tab opened it, with its own tab bar hidden (issue #389) — no tab bar in the gym, the native
 /// edge-swipe (or the back chevron) leaves it.
@@ -392,6 +400,8 @@ struct RootTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Issue #641: the launch intro over this view, if one is playing (absent in previews).
     @Environment(LaunchIntro.self) private var launchIntro: LaunchIntro?
+    /// Issue #954: the color scheme; a newly applied one builds the tabs anew.
+    @Environment(ThemeStore.self) private var themeStore
     /// Mirrors `TrainingSessionScreen`'s storage so minimizing/restoring the pushed screen can
     /// pause/resume the shared stopwatch slot without the session screen itself being alive to react.
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
@@ -459,14 +469,23 @@ struct RootTabView: View {
         }
         // Issue #558: a restore replaces every model, so the tabs are built afresh after it (no
         // screen keeps reading a deleted one); `willReplaceData` below empties the paths first.
-        .id(trainingBackup.restoreCount)
+        // Issue #954: a newly applied color scheme builds them afresh too, so every color
+        // resolves against it. Only the tabs (never this view, its sheets or the sensor hub), and
+        // only while no session or ride is open (`applyThemeSelection`); the paths stay.
+        .id(TabsIdentity(restoreCount: trainingBackup.restoreCount, theme: themeStore.applied))
+        // A scheme picked while a session held the switch applies once the session has ended.
+        .onChange(of: isSessionOpen) { _, isOpen in
+            if !isOpen, !router.isSettingsPresented { applyThemeSelection() }
+        }
         // Issue #894: a failed save or a backup failing for days shows above every tab.
         .storageNotices(backup: trainingBackup) { router.isSettingsPresented = true }
         // Issue #515: Settings behind the gear on Today (issue #572). Plain, unbound stack (issue #399,
         // finding 4) — Settings has no session opener and no `.statistics` entry point.
-        .sheet(isPresented: $router.isSettingsPresented) {
+        // Issue #954: a scheme picked in Settings › Appearance applies once Settings has closed.
+        .sheet(isPresented: $router.isSettingsPresented, onDismiss: applyThemeSelection) {
             SettingsSheet()
                 .environment(router)
+                .environment(themeStore)
                 .environment(claudeExchange)
                 .environment(trainingBackup)
                 .environment(sensors)
@@ -478,7 +497,7 @@ struct RootTabView: View {
                 .environment(router)
                 .environment(claudeExchange)
         }
-        .tint(CapyTheme.accent)
+        .tint(CapyTheme.systemTint(for: themeStore.applied))
         .environment(router)
         .environment(claudeExchange)
         .environment(coachNotes)
@@ -509,6 +528,12 @@ struct RootTabView: View {
         }
         // "Open in Capybara" for a `.capyplan` (Claude app, Files, AirDrop), or an activity file.
         .onOpenURL { url in
+            // Issue #962: a tap on the "This week" widget opens Today.
+            if WeekSnapshot.isTodayLink(url) {
+                launchIntro?.skip()
+                router.selectedTab = .start
+                return
+            }
             guard url.isFileURL else { return }
             // Issue #641: a file that opens the app doesn't wait behind the launch intro.
             launchIntro?.skip()
@@ -553,6 +578,8 @@ struct RootTabView: View {
             refreshCoachNotes()
             calendarSync.syncNow()
             RideFingerprintRefresher.shared.refresh(modelContext)
+            // Issue #962: the widget's week as this launch finds it (a new install, an update).
+            WeekWidgetSnapshot.refresh(context: modelContext)
         }
         // Each tab's own path is the single source of truth for what's pushed on it (issue #389);
         // once a pop (back chevron, interactive swipe, or Finish/Skip's `dismiss()`) removes the
@@ -652,6 +679,27 @@ struct RootTabView: View {
         )
     }
 
+    /// A strength session or ride is open, or a session screen is pushed.
+    private var isSessionOpen: Bool {
+        !workoutStateRaw.isEmpty || !rideStateRaw.isEmpty || router.workoutRoute != nil
+    }
+
+    /// Issue #954: applies the scheme picked in Appearance, unless a strength session or ride is
+    /// open, a session screen is pushed or a ride screen holds the devices — building the tabs
+    /// anew would close that screen and let go of the trainer. The Ride tab's own link hold
+    /// doesn't lock: the rebuilt tab simply takes it again. A scheme picked while locked
+    /// applies once the session has ended (`isSessionOpen`).
+
+    private func applyThemeSelection() {
+        let isLocked = ThemeSwitchGate.isLocked(
+            hasActiveWorkout: !workoutStateRaw.isEmpty,
+            hasActiveRide: !rideStateRaw.isEmpty,
+            hasSessionScreen: router.workoutRoute != nil,
+            holdsDevices: sensors.isHeldByRide
+        )
+        themeStore.applySelection(isLocked: isLocked)
+    }
+
     /// Performance review H2: the Claude export and the calendar sync wait while a session or a
     /// ride is open; once its slot is cleared they catch up with what was saved meanwhile.
     private func runFollowUpsHeldBySession() {
@@ -669,6 +717,8 @@ struct RootTabView: View {
         }
         // Issue #589: a logged sheet is training like a finished session, so it goes into the backup.
         if case .logReady = pending.verdict { trainingBackup.backUp(.manual) }
+        // Issue #962: a new block, a moved week or a logged sheet changes the widget's week.
+        WeekWidgetSnapshot.refresh(context: modelContext)
     }
 
     /// Issue #720: before a plan replaces a block's days, every screen showing the block or one of

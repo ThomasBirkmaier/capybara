@@ -33,10 +33,10 @@ struct VersionInfoScreen: View {
                     Link(destination: privacyPolicy) {
                         HStack {
                             Text("Privacy policy")
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(CapyTheme.ink)
                             Spacer()
                             Image(systemName: "arrow.up.right")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                                 .accessibilityHidden(true)
                         }
                         .contentShape(Rectangle())
@@ -47,6 +47,7 @@ struct VersionInfoScreen: View {
                 }
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
@@ -65,15 +66,15 @@ struct VersionInfoScreen: View {
         } label: {
             HStack {
                 Text(label)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer()
                 if copiedField == field {
                     Text("Copied")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 } else if let value {
                     Text(verbatim: value)
                         .monospaced(monospaced)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

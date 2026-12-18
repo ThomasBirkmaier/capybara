@@ -76,13 +76,11 @@ struct OneRepMaxSettingsScreen: View {
         let curves = loadCurves
         List {
             if mainLifts.isEmpty {
-                ContentUnavailableView(
-                    "No main lifts yet",
-                    systemImage: "scalemass",
-                    description: Text("Add one below to start recording its 1-rep max.")
-                )
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                Section {
+                    // "Track another exercise" below is the way forward (issue #960).
+                    CapyEmptyState.row("Your main lifts and their 1-rep max appear here.", systemImage: "scalemass")
+                        .capyListRow()
+                }
             } else {
                 Section {
                     ForEach(mainLifts) { lift in
@@ -104,6 +102,7 @@ struct OneRepMaxSettingsScreen: View {
                 trackAnotherRow
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("1-rep maxes")
         .navigationBarTitleDisplayMode(.inline)
@@ -157,7 +156,7 @@ struct OneRepMaxSettingsScreen: View {
         } label: {
             Label("Track another exercise", systemImage: "plus")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.accentText)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
         }
@@ -179,29 +178,31 @@ struct OneRepMaxSettingsScreen: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(lift.name)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer()
                 if let current = OneRepMax.effective(
                     for: lift, allMetrics: allMetrics, snapshot: currentSnapshot
                 ) {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(verbatim: "\(IOSFormat.weight(current, unit: prefs.unit)) \(prefs.unit.unitLabel)")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        ValueUnitText(
+                            IOSFormat.weight(current, unit: prefs.unit), unit: prefs.unit.unitLabel, size: .rowValue
+                        )
                         if let caption = currentSnapshot?.oneRMSources[lift.id]?.caption {
                             Text(verbatim: caption)
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                     }
                 } else {
                     Text("Not set")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             if let estimate {
                 Text(verbatim: estimate.summaryText(unit: prefs.unit))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                     .monospacedDigit()
             }
             if learned != nil {
@@ -289,13 +290,13 @@ struct OneRepMaxHistoryScreen: View {
                 historyChartSection
             }
             if history.isEmpty {
-                ContentUnavailableView(
-                    "No 1RM yet",
-                    systemImage: "chart.line.uptrend.xyaxis",
-                    description: Text("Add your current one-rep max to start tracking it.")
-                )
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                Section {
+                    CapyEmptyState.row(
+                        "Add your current one-rep max to start tracking it.",
+                        systemImage: "chart.line.uptrend.xyaxis"
+                    )
+                    .capyListRow()
+                }
             } else {
                 Section {
                     ForEach(history) { change in
@@ -308,11 +309,11 @@ struct OneRepMaxHistoryScreen: View {
                                 VStack(alignment: .trailing, spacing: 2) {
                                     Text(verbatim: changeWeightLabel(change))
                                         .monospacedDigit()
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(CapyTheme.muted)
                                     if let caption = change.source.caption {
                                         Text(verbatim: caption)
                                             .font(.caption2)
-                                            .foregroundStyle(.tertiary)
+                                            .foregroundStyle(CapyTheme.muted)
                                     }
                                 }
                             }
@@ -335,6 +336,7 @@ struct OneRepMaxHistoryScreen: View {
                 }
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle(exercise.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -378,7 +380,10 @@ struct OneRepMaxHistoryScreen: View {
             titleVisibility: .visible,
             presenting: pendingDeletion
         ) { change in
-            Button("Delete entry", role: .destructive) { delete(change) }
+            Button("Delete entry", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete(change)
+            }
         } message: { change in
             Text("Removes the \(changeWeightLabel(change)) entry; the previous value takes over.")
         }
@@ -468,7 +473,7 @@ private struct OneRepMaxEntrySheet: View {
                     Spacer()
                     ValueStepCell(
                         text: IOSFormat.weight(kilograms, unit: prefs.unit),
-                        unit: LocalizedStringKey(prefs.unit.unitLabel),
+                        unit: prefs.unit.unitLabel,
                         isHighlighted: true,
                         isEnabled: true,
                         fieldName: String(localized: "1RM"),
@@ -498,6 +503,7 @@ private struct OneRepMaxEntrySheet: View {
                 Text("Applies from this date; past trainings keep the value that was valid then.")
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

@@ -93,22 +93,22 @@ struct SessionHeaderView: View {
                 quietIconButton(
                     "arrow.uturn.backward",
                     label: String(localized: "Reopen"),
-                    tint: CapyTheme.accent,
+                    tint: CapyTheme.accentText,
                     action: onReopen
                 )
             } else {
                 HStack(spacing: CapyTheme.space8) {
                     if canSkip {
-                        // Muted (not accent, not a second gradient): skipping is the quiet
+                        // Muted (not accent, not a second primary): skipping is the quiet
                         // escape hatch, never a rival of Start/Finish.
                         quietIconButton(
                             "forward.end",
                             label: String(localized: "Skip"),
-                            tint: .secondary,
+                            tint: CapyTheme.muted,
                             action: onSkip
                         )
                     }
-                    gradientIconButton(
+                    primaryIconButton(
                         "checkmark",
                         label: String(localized: "Finish"),
                         action: onFinish
@@ -118,16 +118,18 @@ struct SessionHeaderView: View {
         }
     }
 
-    /// The screen's one gradient element: the primary Start/Finish action.
-    private func gradientIconButton(
+    /// The screen's one primary action, Start/Finish: a tinted circle with the symbol in
+    /// `accentText` (issue #956).
+    private func primaryIconButton(
         _ systemImage: String, label: String, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.headline)
-                .foregroundStyle(.white)
+                .foregroundStyle(CapyTheme.accentText)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
-                .background(CapyTheme.gradient, in: Circle())
+                .background(CapyTheme.tint, in: Circle())
+                .overlay(Circle().strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -141,7 +143,9 @@ struct SessionHeaderView: View {
                 .font(.headline)
                 .foregroundStyle(tint)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
-                .background(tint.opacity(0.12), in: Circle())
+                // A round symbol button: `surface` with a hairline edge (issue #956).
+                .background(CapyTheme.surface, in: Circle())
+                .overlay(Circle().strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -154,17 +158,18 @@ struct SessionHeaderView: View {
     /// timer.
     private var stopwatch: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            // Issue #526: the ride view's clock — large rounded digits with a pulsing live dot
+            // Issue #526: the ride view's clock — large tabular digits with a pulsing live dot
             // while the stopwatch runs. Presentation only; the value is `elapsedText` as before.
             HStack(spacing: CapyTheme.space8) {
+                // The live dot in `accentText`, a resting one `faint` (design language §2.1).
                 Circle()
-                    .fill(isTicking ? CapyTheme.accent : Color.secondary.opacity(0.5))
+                    .fill(isTicking ? CapyTheme.accentText : CapyTheme.faint)
                     .frame(width: 7, height: 7)
-                    .capyPulse(isTicking, color: CapyTheme.accent)
+                    .capyPulse(isTicking, color: CapyTheme.accentText)
                     .accessibilityHidden(true)
                 Text(elapsedText(now: context.date))
-                    .font(.system(.title3, design: .rounded, weight: .bold).monospacedDigit())
-                    .foregroundStyle(state == nil ? .secondary : .primary)
+                    .font(.system(.title3, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(state == nil ? CapyTheme.muted : CapyTheme.ink)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(String(localized: "Training time"))

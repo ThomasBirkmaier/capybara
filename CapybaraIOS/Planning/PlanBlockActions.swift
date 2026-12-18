@@ -17,8 +17,8 @@ struct PlanBlockStatusSection: View {
                     scheduleRequest = block
                 } label: {
                     Label("Schedule block", systemImage: "calendar.badge.checkmark")
-                        .font(.headline)
-                        .foregroundStyle(CapyTheme.accent)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.accentText)
                 }
                 .capyListRow()
                 .scheduleBlockDialog(request: $scheduleRequest)
@@ -37,8 +37,8 @@ struct PlanBlockStatusSection: View {
                     String(localized: "Plan week 1 first. Then the other \(pending) weeks are created from it."),
                     systemImage: "calendar.badge.plus"
                 )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.capyRowSubtitle)
+                .foregroundStyle(CapyTheme.muted)
                 .capyListRow()
             }
         } else if pending > 0 {
@@ -135,6 +135,7 @@ private struct PlanBlockActions: ViewModifier {
     /// Deletes the block (cascade) and pops the whole Plan stack — a pushed day or statistics
     /// screen of it must not outlive it. A stopwatch on one of its days self-heals (#254).
     private func delete() {
+        CapyHaptics.play(.deleteConfirmed)
         guard let block else { return }
         router.delete(block, context: modelContext, calendarSync: calendarSync)
     }

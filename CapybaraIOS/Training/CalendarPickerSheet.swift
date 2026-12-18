@@ -28,10 +28,9 @@ struct CalendarPickerSheet: View {
         NavigationStack {
             Group {
                 if groups.isEmpty {
-                    ContentUnavailableView(
+                    CapyEmptyState.page(
                         "No writable calendars",
-                        systemImage: "calendar.badge.exclamationmark",
-                        description: Text("Add a calendar that allows changes in the Calendar app first.")
+                        message: "Add a calendar that allows changes in the Calendar app first."
                     )
                 } else {
                     List {
@@ -45,7 +44,7 @@ struct CalendarPickerSheet: View {
                                         row(calendar)
                                     }
                                     // Plain, else the borderless list style tints the whole label —
-                                    // the .primary/.secondary hierarchy must resolve inside, as in
+                                    // the ink/muted hierarchy must resolve inside, as in
                                     // OptionPickerSheet's row.
                                     .buttonStyle(.plain)
                                     .capyListRow()
@@ -53,6 +52,7 @@ struct CalendarPickerSheet: View {
                             }
                         }
                     }
+                    .textCase(nil)
                     .capyListBackground()
                 }
             }
@@ -77,12 +77,12 @@ struct CalendarPickerSheet: View {
                 .fill(calendar.cgColor.map(Color.init(cgColor:)) ?? CapyTheme.separator)
                 .frame(width: 10, height: 10)
             Text(calendar.title)
-                .foregroundStyle(.primary)
+                .foregroundStyle(CapyTheme.ink)
             Spacer(minLength: 0)
             if calendar.calendarIdentifier == lastUsedIdentifier {
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.accentText)
             }
         }
         .contentShape(Rectangle())

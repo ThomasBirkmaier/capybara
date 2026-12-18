@@ -1,5 +1,6 @@
 @preconcurrency import ActivityKit
 import AudioToolbox
+import CapybaraDesignTokens
 import CapybaraTraining
 import Foundation
 import Observation
@@ -49,6 +50,10 @@ final class RestTimerController {
     private(set) var notificationsUndecided = false
 
     @ObservationIgnored private var signalTask: Task<Void, Never>?
+    /// The light tap 10 s before the end (design language §7), and the rest that already had it,
+    /// so a +15 s afterwards never taps twice (`RestTimer.finalStretchCue`).
+    @ObservationIgnored private var finalStretchTask: Task<Void, Never>?
+    @ObservationIgnored private var cuedRest: RestTimer.Identity?
     /// Live review K-7: Live Activity calls run one after another, so with quick ±15 s taps the
     /// last change is the one that sticks.
     @ObservationIgnored private var activityTask: Task<Void, Never>?
@@ -116,6 +121,8 @@ final class RestTimerController {
         let now = Date()
         guard let timer, !timer.isFinished(at: now) else { return }
         let adjusted = timer.adjusted(by: delta, now: now)
+        // Issue #958: the shorter or longer rest is felt, a light tap.
+        CapyHaptics.play(.restAdjusted)
         if !adjusted.isFinished(at: now) {
             let memory = RestDurationMemory.decode(defaults.string(forKey: Self.durationsKey) ?? "")
             let remembered = memory.remembering(adjusted.duration, for: adjusted.exerciseID)
@@ -197,7 +204,7 @@ final class RestTimerController {
     func playEndSignal(endingAt endsAt: Date) {
         guard abs(Date().timeIntervalSince(endsAt)) < 3,
               UIApplication.shared.applicationState != .background else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        CapyHaptics.play(.restEnded)
         if soundEnabled {
             AudioServicesPlaySystemSound(Self.endSoundID)
         }
@@ -254,6 +261,7 @@ final class RestTimerController {
     private func clear() {
         generation += 1
         signalTask?.cancel()
+        finalStretchTask?.cancel()
         timer = nil
         next = nil
         defaults.removeObject(forKey: Self.stateKey)
@@ -264,6 +272,7 @@ final class RestTimerController {
     /// The in-app signal at the rest's end; in the background the notification does the job.
     private func scheduleSignal() {
         signalTask?.cancel()
+        scheduleFinalStretchCue()
         guard let timer, !timer.isFinished(at: Date()) else { return }
         let endsAt = timer.endsAt
         signalTask = Task { [weak self] in
@@ -271,6 +280,25 @@ final class RestTimerController {
             guard !Task.isCancelled, let self, self.timer?.endsAt == endsAt else { return }
             self.playEndSignal(endingAt: endsAt)
             self.retireFinishedActivity()
+        }
+    }
+
+    /// One light tap when 10 s are left, once per rest (design language §7). Only in front, and
+    /// only on time: a task the system suspended in the background wakes late and stays quiet.
+    private func scheduleFinalStretchCue() {
+        finalStretchTask?.cancel()
+        guard let timer, let cueAt = timer.finalStretchCue(at: Date(), cuedRest: cuedRest) else { return }
+        let identity = timer.identity
+        let endsAt = timer.endsAt
+        finalStretchTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(cueAt.timeIntervalSinceNow))
+            guard !Task.isCancelled, let self, self.timer?.identity == identity,
+                  self.timer?.endsAt == endsAt else { return }
+            self.cuedRest = identity
+            guard abs(Date().timeIntervalSince(cueAt)) < 2,
+                  UIApplication.shared.applicationState != .background else { return }
+            // The light impact of the haptic vocabulary (issue #958), as a ride's countdown tick.
+            CapyHaptics.play(.intervalTick)
         }
     }
 
@@ -345,7 +373,8 @@ final class RestTimerController {
         }
         do {
             _ = try Activity<RestActivityAttributes>.request(
-                attributes: RestActivityAttributes(dayID: dayID), content: content, pushType: nil
+                attributes: RestActivityAttributes(dayID: dayID, themeRawValue: ThemeRuntime.theme.rawValue),
+                content: content, pushType: nil
             )
         } catch {
             Self.log.error("Rest Live Activity could not start: \(error.localizedDescription, privacy: .public)")

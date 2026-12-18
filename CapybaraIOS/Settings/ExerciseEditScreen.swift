@@ -126,18 +126,18 @@ struct ExerciseEditScreen: View {
             Section {
                 HStack(spacing: CapyTheme.space12) {
                     // Issue #528: the kind's round badge, as on the training and plan cards.
-                    CapyIconBadge(systemImage: kind.symbolName, tint: kind.tint)
+                    CapyIconBadge(systemImage: kind.symbolName)
                         .accessibilityHidden(true)
                     if isBuiltInExercise {
                         Text(name)
-                            .font(.capyCardHeading)
+                            .font(.capyCardTitle)
                         Spacer()
                         Image(systemName: "lock.fill")
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(CapyTheme.faint)
                     } else {
                         TextField("e.g. Low-Bar Squat", text: $name)
-                            .font(.capyCardHeading)
+                            .font(.capyCardTitle)
                     }
                 }
                 .capyListRow()
@@ -223,17 +223,21 @@ struct ExerciseEditScreen: View {
                     }
                     .capyListRow()
                     LabeledContent("Derived 1RM") {
-                        Text(verbatim: derivedOneRM.map {
-                            "\(IOSFormat.weight($0, unit: prefs.unit)) \(prefs.unit.unitLabel)"
-                        } ?? "—")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                        if let derivedOneRM {
+                            ValueUnitText(
+                                IOSFormat.weight(derivedOneRM, unit: prefs.unit), unit: prefs.unit.unitLabel,
+                                size: .rowValue, emphasis: .planned
+                            )
+                        } else {
+                            Text(verbatim: "—")
+                                .foregroundStyle(CapyTheme.muted)
+                        }
                     }
                     .capyListRow()
                     if baseCandidates.isEmpty {
                         Text("No main lift yet — add one first.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                             .capyListRow()
                     }
                 }
@@ -265,11 +269,11 @@ struct ExerciseEditScreen: View {
                 } label: {
                     HStack {
                         Text("Advanced")
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(CapyTheme.ink)
                         Spacer()
                         Image(systemName: showsAdvanced ? "chevron.up" : "chevron.down")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                     .contentShape(Rectangle())
                 }
@@ -284,6 +288,7 @@ struct ExerciseEditScreen: View {
             }
 
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle(exercise == nil ? String(localized: "New exercise") : name)
         .navigationBarTitleDisplayMode(.inline)
@@ -312,7 +317,7 @@ struct ExerciseEditScreen: View {
                 let value = load.formatted(.number.precision(.fractionLength(0...3)))
                 Text(verbatim: "\(Self.levelName(SystemicLoad.level(of: load))) · \(value)")
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             .capyListRow()
         } footer: {

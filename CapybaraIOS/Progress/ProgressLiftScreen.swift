@@ -29,14 +29,13 @@ struct ProgressLiftScreen: View {
         // A pushed screen can outlive its model by one render (same guard as ExerciseHistoryScreen).
         if let exercise, !exercise.isDeleted {
             ScrollView {
-                VStack(spacing: 20) {
-                    if let trend {
-                        trendHeader(trend.trend)
-                    }
-                    ExerciseHistoryView(exercise: exercise)
+                VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
+                    // The lift's light leads the header card of its history (#957).
+                    ExerciseHistoryView(exercise: exercise, headline: trend.map { headline($0.trend) })
                     firstSetRPECard
                 }
-                .padding(20)
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.vertical, CapyTheme.space16)
             }
             .background(CapyTheme.background)
             .navigationTitle(exercise.name)
@@ -64,25 +63,17 @@ struct ProgressLiftScreen: View {
         ))
     }
 
-    private func trendHeader(_ trend: ProgressTrend.Trend) -> some View {
-        CapyCard {
-            CapyAdaptiveStack(stackedSpacing: CapyTheme.space8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Last 6 weeks")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
-                    if let latest = trend.latest {
-                        Text(verbatim: ProgressText.weight(latest.value, unit: prefs.unit))
-                            .font(.capyNumL)
-                    }
-                    Text("Running estimate · \(trend.sampleCount) measured days")
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                CapyTag(label: ProgressText.direction(trend), tint: ProgressText.tint(trend.direction))
-            }
-        }
+    /// The six-week light as the headline of the lift's history: the running estimate now as
+    /// the screen's number, its direction as the tag.
+    private func headline(_ trend: ProgressTrend.Trend) -> ExerciseHistoryHeadline {
+        ExerciseHistoryHeadline(
+            period: String(localized: "Last 6 weeks"),
+            value: trend.latest.map { ProgressText.weightValue($0.value, unit: prefs.unit) } ?? "",
+            unit: prefs.unit.unitLabel,
+            caption: String(localized: "e1RM · running estimate · \(trend.sampleCount) measured days"),
+            tag: ProgressText.direction(trend),
+            tagTint: ProgressText.tint(trend.direction)
+        )
     }
 
     // MARK: - First-set RPE at the same weight
@@ -123,12 +114,11 @@ struct ProgressLiftScreen: View {
                         format: { IOSFormat.rpe($0) }
                     )
                 }
-                .statsChartMotion()
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("RPE of the first working set at \(weight)"))
                 Text("Falling RPE for the same set means you're getting stronger.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -154,10 +144,9 @@ struct ProgressExerciseListScreen: View {
     var body: some View {
         List {
             if exercises.isEmpty {
-                ContentUnavailableView(
+                CapyEmptyState.page(
                     "No history yet",
-                    systemImage: "chart.line.uptrend.xyaxis",
-                    description: Text("Complete a session to start the history of its exercises.")
+                    message: "Complete a session to start the history of its exercises."
                 )
                 .listRowBackground(Color.clear)
             } else {
@@ -177,8 +166,15 @@ struct ProgressExerciseListScreen: View {
                     .buttonStyle(.plain)
                     .capyListRow()
                 }
+                // The iOS pattern for a search without results (design language §6).
+                if shown.isEmpty {
+                    ContentUnavailableView.search(text: search.trimmingCharacters(in: .whitespaces))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .searchable(text: $search, prompt: Text("Search exercises"))
         // Issue #879: dragging the list hides the keyboard, so no result stays behind it.

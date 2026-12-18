@@ -2,8 +2,8 @@ import SwiftUI
 import CapybaraTraining
 
 // The cards of an imported ride's page (issue #593) beside the map and the curves: the
-// figures, the bests and the same route. Built from the ride overview's pieces (`CapyCard`
-// `.classic`, `RideStatTile`, `CapyTag`), so they read like the rest of the Ride tab.
+// figures, the bests and the same route. Built from the ride overview's pieces (`CapyCard`,
+// `RideStatTile`, `CapyTag`), so they read like the rest of the Ride tab.
 
 /// Distance, moving time, climbing, speed, weighted power, heart rate, cadence and work, three
 /// in a row like the ride overview's (four clipped "25.5 km/h"); what the file didn't have is
@@ -25,7 +25,7 @@ struct ActivityFiguresCard: View {
 
     var body: some View {
         let tiles = self.tiles
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 if !tiles.isEmpty {
                     LazyVGrid(
@@ -44,12 +44,12 @@ struct ActivityFiguresCard: View {
                 if !details.isEmpty {
                     Text(verbatim: details)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 if let hint {
                     Label(hint, systemImage: "info.circle")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -138,11 +138,11 @@ struct ActivityBestsCard: View {
     @ScaledMetric(relativeTo: .caption) private var nameWidth: CGFloat = 48
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 Text("Bests in this ride")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 ForEach(RideBests.windows, id: \.self) { window in
                     if let watts = bests.power(window: window) {
                         row(window: window, watts: watts)
@@ -162,21 +162,21 @@ struct ActivityBestsCard: View {
         return HStack(spacing: CapyTheme.space12) {
             Text(verbatim: Self.windowName(window))
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .lineLimit(1)
                 .frame(width: nameWidth, alignment: .leading)
-            Capsule()
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(RideZoneStyle.barTrack)
                 .frame(height: 6)
                 .overlay(alignment: .leading) {
                     GeometryReader { proxy in
-                        Capsule()
-                            .fill(TargetCorridor.Metric.power.tint)
+                        // Issue #957: ride data in the ride color.
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(CapyTheme.ride)
                             .frame(width: proxy.size.width * CGFloat(min(1, max(0, share))))
                     }
                 }
-            Text(verbatim: "\(watts)\u{00A0}W")
-                .font(.capyNum)
+            ValueUnitText("\(watts)", unit: TargetCorridor.Metric.power.unit)
                 .frame(minWidth: 64, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
@@ -238,19 +238,19 @@ struct ActivitySameRouteCard: View {
     }
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 HStack {
                     Text("Same route")
-                        .capyOverline()
-                        .foregroundStyle(.secondary)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Spacer()
                     Text("\(others.count + 1) rides")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, ride in
-                    if index > 0 { Divider() }
+                    if index > 0 { RideTableSeparator() }
                     if opens, ride.id != current.id {
                         Button { onOpen(ride.id) } label: { row(ride) }
                             .buttonStyle(.plain)
@@ -266,14 +266,15 @@ struct ActivitySameRouteCard: View {
         HStack(spacing: CapyTheme.space12) {
             Text(verbatim: ride.date.formatted(.dateTime.day().month(.abbreviated).year()))
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .frame(minWidth: 96, alignment: .leading)
             Text(verbatim: ride.movingSeconds.map { RideFormat.clock(Int(clampingRounded: $0)) } ?? "—")
                 .font(.capyNum)
+                .foregroundStyle(CapyTheme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(verbatim: ride.averagePower.map { RideSummaryText.watts($0) } ?? String(localized: "no power"))
                 .font(ride.averagePower == nil ? Font.capyCaption : Font.capyNum)
-                .foregroundStyle(ride.averagePower == nil ? .secondary : .primary)
+                .foregroundStyle(ride.averagePower == nil ? CapyTheme.muted : CapyTheme.ink)
             Group {
                 if ride.id == current.id {
                     CapyTag(label: String(localized: "this"))

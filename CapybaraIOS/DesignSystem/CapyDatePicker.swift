@@ -14,8 +14,9 @@ import SwiftUI
 /// grey out out-of-range days, exactly like the underlying `DatePicker(in:)` overloads.
 struct CapyDatePicker: View {
     /// Pill appearance: `.chip` is the rounded-rect chip with the full abbreviated date
-    /// (form rows, PlanDay); `.capsule` is the round short-date variant for compact headers
-    /// (day + abbreviated month, no year) with the 44-pt hit floor.
+    /// (form rows, PlanDay, the ride day), `accentText` on `tint` while it can be changed;
+    /// `.capsule` is the neutral short-date tag for compact headers (day + abbreviated month,
+    /// no year): `muted` on `surface` with a hairline at radius 10, with the 44-pt hit floor.
     enum Style {
         case chip
         case capsule
@@ -101,7 +102,7 @@ struct CapyDatePicker: View {
         if let label {
             HStack {
                 Text(label)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer(minLength: 12)
                 pill
             }
@@ -120,9 +121,8 @@ struct CapyDatePicker: View {
                 .lineLimit(style == .capsule ? 1 : nil)
                 .minimumScaleFactor(style == .capsule ? 0.7 : 1)
         }
-        .font(.subheadline.weight(.medium))
-        // Accent says "tap me"; a fixed date is plain text.
-        .foregroundStyle(isDisabled ? AnyShapeStyle(.primary) : AnyShapeStyle(CapyTheme.accent))
+        .font(.capyLabel.weight(.medium))
+        .foregroundStyle(pillForeground)
         .padding(.horizontal, style == .capsule ? CapyTheme.space12 : 10)
         .padding(.vertical, 5)
         // The capsule mirrors the session header's Start/Skip cluster footprint
@@ -144,13 +144,24 @@ struct CapyDatePicker: View {
         }
     }
 
+    /// The chip's accent text says "tap me"; a fixed date is plain text. The header's tag stays
+    /// neutral, as in the mockup's session header.
+    private var pillForeground: Color {
+        switch style {
+        case .chip: isDisabled ? CapyTheme.ink : CapyTheme.accentText
+        case .capsule: CapyTheme.muted
+        }
+    }
+
     @ViewBuilder private var pillBackground: some View {
+        let shape = RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
         switch style {
         case .chip:
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                .fill(CapyTheme.surfaceRaised)
+            shape.fill(isDisabled ? CapyTheme.surfaceRaised : CapyTheme.tint)
         case .capsule:
-            Capsule().fill(CapyTheme.surfaceRaised)
+            shape
+                .fill(CapyTheme.surface)
+                .overlay(shape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
         }
     }
 }
@@ -169,7 +180,9 @@ private struct CalendarPopover: View {
         picker
             .datePickerStyle(.graphical)
             .labelsHidden()
-            .tint(CapyTheme.accent)
+            // The system tint, not the accent: the chosen day's number is white on it, which
+            // Graphite dark's white accent would swallow.
+            .tint(CapyTheme.controlTint)
             .padding()
             .frame(minWidth: 320)
             .presentationCompactAdaptation(.popover)

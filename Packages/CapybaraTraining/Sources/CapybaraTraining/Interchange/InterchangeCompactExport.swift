@@ -257,6 +257,8 @@ nonisolated public enum InterchangeCompactExport {
         public var cycling: InterchangeCyclingSession?
         /// Issue #518: `InterchangeDayChecksum` of the day, echoed back by a week plan.
         public var checksum: String?
+        /// Issue #942: the planned start time, `"HH:mm"`, of a planned day that has one.
+        public var startTime: String?
     }
 
     nonisolated public struct Slot: Codable, Equatable, Sendable {

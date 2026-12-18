@@ -41,13 +41,14 @@ struct UpcomingBlockSection: View {
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
                     VStack(alignment: .leading, spacing: CapyTheme.space4) {
                         Text("Next block")
-                            .capyOverline()
-                            .foregroundStyle(.secondary)
+                            .capySubhead()
+                            .foregroundStyle(CapyTheme.muted)
                         Text(verbatim: name)
-                            .font(.capySectionTitle)
+                            .capySectionTitle()
+                            .foregroundStyle(CapyTheme.ink)
                         Text(verbatim: startLine)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(.capyRowSubtitle)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                     .accessibilityElement(children: .combine)
                     HStack(spacing: CapyTheme.space8) {
@@ -56,7 +57,7 @@ struct UpcomingBlockSection: View {
                         }
                         TintedPillButton(
                             title: "Open block", systemImage: "calendar",
-                            tint: onStartEarly == nil ? CapyTheme.accent : .secondary, action: onOpen
+                            tint: onStartEarly == nil ? CapyTheme.accentText : CapyTheme.muted, action: onOpen
                         )
                     }
                 }

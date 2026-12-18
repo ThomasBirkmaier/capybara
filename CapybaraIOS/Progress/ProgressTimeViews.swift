@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import CapybaraTraining
+import CapybaraDesignTokens
 
 // Issue #632: the "Training time" card on the Progress tab — strength and ride hours per year,
 // month or week, the ride split by intensity, the distance, and each figure against the period
@@ -16,6 +17,7 @@ struct ProgressTimeCard: View {
     @State private var selectedStart: Date?
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 150
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var summary: TrainingTime.Summary {
         TrainingTime.summary(entries: entries, scale: scale, anchor: anchor ?? Date())
@@ -32,13 +34,11 @@ struct ProgressTimeCard: View {
     /// Nothing trained yet (a new coached athlete): a note, like the load card's.
     private var emptyCard: some View {
         CapyCard {
-            VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                Text("Training time")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: CapyTheme.space8) {
+                StatsCardTitle("Training time")
                 Text("Log a session or import a ride to see your training time.")
-                    .font(.capyBody)
-                    .foregroundStyle(.secondary)
+                    .font(.capyLabel)
+                    .foregroundStyle(CapyTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -50,21 +50,10 @@ struct ProgressTimeCard: View {
         let selected = selectedStart.flatMap { start in summary.buckets.first { $0.id == start } }
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                Text("Training time")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
-                // Periods are chips everywhere (issue #707), like the load screen's ranges; here
-                // they share the row so each is a full tap target. Week, month, year: from the
-                // closest look to the widest, as on the power curve card below.
-                HStack(spacing: CapyTheme.space8) {
-                    ForEach(TrainingTime.Scale.allCases.reversed(), id: \.self) { option in
-                        CapyFilterChip(
-                            title: TimeText.scaleTitle(option), isSelected: scale == option, fillsWidth: true
-                        ) {
-                            scale = option
-                        }
-                    }
-                }
+                StatsCardTitle("Training time")
+                // Week, month, year: from the closest look to the widest, as on the power curve
+                // card; a segmented control inside the card (#957), each segment a full target.
+                ProgressScaleSegmented(scale: $scale)
                 pager(summary)
                 TimeFigures(summary: summary)
                 TimeBars(summary: summary, selectedStart: selected?.id) { tapBar($0, in: summary) }
@@ -87,8 +76,11 @@ struct ProgressTimeCard: View {
             .simultaneousGesture(swipe(summary))
         }
         .onChange(of: scale) {
-            anchor = nil
-            selectedStart = nil
+            // Issue #961: in the same motion as the scale, so the bars morph in one go.
+            withAnimation(ProgressScaleSegmented.animation(reduceMotion: reduceMotion)) {
+                anchor = nil
+                selectedStart = nil
+            }
         }
     }
 
@@ -104,34 +96,19 @@ struct ProgressTimeCard: View {
 
     private func pager(_ summary: TrainingTime.Summary) -> some View {
         HStack {
-            pageButton("chevron.left", label: "Earlier", enabled: summary.canGoBack) { page(-1) }
+            ProgressPageButton(symbol: "chevron.left", label: "Earlier", enabled: summary.canGoBack) { page(-1) }
             Spacer()
             // A week's title with its dates stays on one line; it wraps only at the large sizes.
             Text(verbatim: TimeText.periodTitle(summary))
-                .font(.capyCardHeading)
+                .font(.capyCardTitle)
+                .foregroundStyle(CapyTheme.ink)
                 .monospacedDigit()
                 .multilineTextAlignment(.center)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 .minimumScaleFactor(0.7)
             Spacer()
-            pageButton("chevron.right", label: "Later", enabled: summary.canGoForward) { page(1) }
+            ProgressPageButton(symbol: "chevron.right", label: "Later", enabled: summary.canGoForward) { page(1) }
         }
-    }
-
-    private func pageButton(
-        _ symbol: String, label: LocalizedStringKey, enabled: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? CapyTheme.accent : Color.secondary.opacity(0.4))
-                .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
-                .background(Circle().fill(enabled ? CapyTheme.accent.opacity(0.14) : CapyTheme.surface))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(Text(label))
     }
 
     private func page(_ count: Int) {
@@ -225,23 +202,22 @@ private struct TimeFigures: View {
             }
             Text(verbatim: TimeText.comparison(summary))
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
     private func figure(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: item.value)
-                .font(.capyNumL)
+            ValueUnitText(formatted: item.value, size: .kpi)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
             Text(item.title)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             if let change = item.change {
                 Text(verbatim: change)
                     .font(.capyTag)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -301,7 +277,7 @@ private struct TimeBars: View {
                             x: .value("Period", String(item.offset)), y: .value("Hours", item.element / 3_600),
                             width: .ratio(0.8), height: .fixed(2)
                         )
-                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .foregroundStyle(CapyTheme.ink.opacity(0.75))
                     }
                 }
             }
@@ -330,24 +306,23 @@ private struct TimeBars: View {
                         let bucket = buckets[index]
                         VStack(spacing: 1) {
                             Text(verbatim: TimeText.barLabel(summary.scale, bucket))
-                                .fontWeight(bucket.id == selectedStart ? .bold : .regular)
-                                .foregroundStyle(bucket.id == selectedStart ? Color.primary : Color.secondary)
+                                .fontWeight(bucket.id == selectedStart ? .semibold : .medium)
+                                .foregroundStyle(bucket.id == selectedStart ? CapyTheme.ink : CapyTheme.muted)
                             Text(verbatim: bucket.totals.distanceMeters > 0
                                 ? TimeText.shortDistance(bucket.totals.distanceMeters) : " ")
-                                .foregroundStyle(Color.secondary.opacity(0.7))
+                                .foregroundStyle(CapyTheme.muted)
                         }
-                        .font(.caption2)
+                        .font(.capyMicro)
                     }
                 }
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
-                AxisGridLine()
-                AxisValueLabel()
+                StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
+                AxisValueLabel().font(StatsChartStyle.axisFont).foregroundStyle(CapyTheme.muted)
             }
         }
-        .statsChartMotion()
         // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Training time per period"))
@@ -370,11 +345,11 @@ private struct TimeBucketDetail: View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack {
                 Text(verbatim: title)
-                    .font(.capyCardHeading)
+                    .font(.capyLabel.weight(.semibold))
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer()
-                Text(verbatim: TimeText.duration(totals.totalSeconds))
-                    .font(.capyNum)
-                    .foregroundStyle(.secondary)
+                ValueUnitText(formatted: TimeText.duration(totals.totalSeconds), size: .rowValue,
+                              emphasis: .planned)
             }
             row(
                 String(localized: "Strength · \(totals.strengthSessions)×"), seconds: totals.strengthSeconds,
@@ -391,14 +366,16 @@ private struct TimeBucketDetail: View {
             if totals.rides > 0 {
                 Text(verbatim: TimeText.rideLine(totals))
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             Text(verbatim: hint)
                 .font(.capyCaption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(CapyTheme.muted)
         }
         .padding(CapyTheme.space12)
-        .background(CapyTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: CapyTheme.radiusControl))
+        .background(
+            CapyTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
+        )
     }
 
     private func row(_ title: String, seconds: Double, largest: Double, color: Color) -> some View {
@@ -407,19 +384,113 @@ private struct TimeBucketDetail: View {
                 Circle().fill(color).frame(width: 8, height: 8)
                 Text(verbatim: title)
                     .font(.capyLabel)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer()
-                Text(verbatim: TimeText.duration(seconds))
-                    .font(.capyNum)
+                ValueUnitText(formatted: TimeText.duration(seconds), size: .rowValue)
             }
             GeometryReader { proxy in
-                Capsule()
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(color)
                     .frame(width: proxy.size.width * min(1, seconds / largest))
             }
             .frame(height: 5)
-            .background(Color.secondary.opacity(0.15), in: Capsule())
+            .background(CapyTheme.separator, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Shared controls
+
+/// Week, month and year as a segmented control inside a card (design language §4, #957): a
+/// `surfaceRaised` track at the chip radius, the picked segment on the card's surface at the
+/// segment radius, its label semibold. A switch is felt (`toggle`), like the filter chips.
+/// Issue #961: the switch runs in the one spring, so the picked segment slides over and the
+/// card's bars and lines morph to the new period instead of being redrawn (in place under
+/// Reduce Motion).
+struct ProgressScaleSegmented: View {
+    @Binding var scale: TrainingTime.Scale
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+
+    private static let inset: CGFloat = 2
+
+    /// The motion of a scale switch, for the resets a card makes in answer to it.
+    static func animation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : CapyTheme.Motion.move
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            // Week, month, year: from the closest look to the widest.
+            ForEach(TrainingTime.Scale.allCases.reversed(), id: \.self) { option in
+                segment(option)
+            }
+        }
+        .padding(Self.inset)
+        .background(
+            CapyTheme.surfaceRaised,
+            in: RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
+        )
+    }
+
+    private func segment(_ option: TrainingTime.Scale) -> some View {
+        let isSelected = scale == option
+        return Button {
+            guard !isSelected else { return }
+            CapyHaptics.play(.toggle)
+            withAnimation(Self.animation(reduceMotion: reduceMotion)) {
+                scale = option
+            }
+        } label: {
+            Text(TimeText.scaleTitle(option))
+                .font(.capyLabel)
+                .fontWeight(isSelected ? .semibold : .regular)
+                .foregroundStyle(CapyTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget - 2 * Self.inset)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: CapyTheme.radiusSegment, style: .continuous)
+                            .fill(selectedFill)
+                            .matchedGeometryEffect(id: "selectedSegment", in: selection)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// The card's surface lifts the segment off the track in light mode; in dark mode the
+    /// surface is darker than the track, so the segment is a lighter grey there.
+    private var selectedFill: Color {
+        colorScheme == .dark ? CapyTheme.faint.opacity(0.5) : CapyTheme.surface
+    }
+}
+
+/// The earlier / later button beside a period's title: a plain chevron with a full target, `muted`
+/// while it can page, `faint` at the end.
+struct ProgressPageButton: View {
+    let symbol: String
+    let label: LocalizedStringKey
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(enabled ? CapyTheme.muted : CapyTheme.faint.opacity(0.6))
+                .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(Text(label))
     }
 }
 
@@ -427,14 +498,17 @@ private struct TimeBucketDetail: View {
 
 /// The card's wording and colors.
 enum TimeText {
-    static let strengthColor = CapyTheme.accent
+    static let strengthColor = CapyTheme.strength
 
+    /// A ride's intensity in the ride color (#957): easy, middle and hard at 38, 68 and 100 %
+    /// (`ThemePalette.rideIntensityOpacities`); a ride without zone data grey.
     static func color(_ intensity: TrainingTime.Intensity) -> Color {
+        let opacities = ThemePalette.rideIntensityOpacities
         switch intensity {
-        case .easy: RideZoneStyle.color(2)
-        case .middle: RideZoneStyle.color(4)
-        case .hard: RideZoneStyle.color(5)
-        case .noData: Color.secondary.opacity(0.45)
+        case .easy: return CapyTheme.ride.opacity(opacities[0])
+        case .middle: return CapyTheme.ride.opacity(opacities[1])
+        case .hard: return CapyTheme.ride.opacity(opacities[2])
+        case .noData: return CapyTheme.faint
         }
     }
 

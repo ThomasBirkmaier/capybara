@@ -34,6 +34,7 @@ struct ActivityImportScreen: View {
             }
             importedSection
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("Import activities")
         .navigationBarTitleDisplayMode(.inline)
@@ -102,12 +103,12 @@ struct ActivityImportScreen: View {
                         ProgressView(value: Double(done), total: Double(total))
                         Text("Reading \(done) of \(total) files…")
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     } else {
                         ProgressView()
                         Text("Looking for activity files…")
                             .font(.capyCaption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 .capyListRow()
@@ -165,17 +166,17 @@ struct ActivityImportScreen: View {
                     ProgressView()
                     Text("Connecting to the Edge…")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 case .searching(let read, let total):
                     ProgressView(value: Double(read), total: Double(max(total, 1)))
                     Text("Looking for rides: \(read) of \(total) file slots…")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 case .loading(let file, let total, let share):
                     ProgressView(value: share)
                     Text("Loading ride \(file) of \(total): \(Int((share * 100).rounded())) %")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -252,7 +253,7 @@ struct ActivityImportScreen: View {
                 systemImage: "info.circle"
             )
             .font(.capyCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
             .capyListRow()
         }
     }
@@ -265,7 +266,7 @@ struct ActivityImportScreen: View {
                         .font(.capyCaption.weight(.semibold))
                     Text(verbatim: failure.reason)
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         } label: {
@@ -306,7 +307,7 @@ struct ActivityImportScreen: View {
             Text(verbatim: title)
             Spacer(minLength: 0)
             Text(verbatim: value)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .monospacedDigit()
         }
     }
@@ -326,14 +327,16 @@ struct OtherActivitiesScreen: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: activity.displayName)
-                        .font(.capyBody.weight(.semibold))
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
                     Text(verbatim: ActivityFormat.caption(activity))
-                        .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
         }
+        .textCase(nil)
         .capyListBackground()
         .navigationTitle("Other activities")
         .navigationBarTitleDisplayMode(.inline)

@@ -109,17 +109,20 @@ struct BlockStatisticsScreen: View {
             selected: selection, isInPlanning: isInPlanning, hasResolvedDays: hasResolvedDays
         )
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 scopeLine(for: segment)
                 segmentPicker(segments: segments, selected: segment)
                 switch segment {
                 case .planVsActual:
-                    PlanActualKPIView(summary: adherence)
-                    PlanAdherenceDayGrid(
-                        summary: adherence,
-                        showsCycleHeaders: Set(adherence.days.map(\.cycleID)).count >= 2
-                    )
-                    .padding(.top, 4)
+                    CapyCard {
+                        PlanActualKPIView(summary: adherence)
+                    }
+                    CapyCard {
+                        PlanAdherenceDayGrid(
+                            summary: adherence,
+                            showsCycleHeaders: Set(adherence.days.map(\.cycleID)).count >= 2
+                        )
+                    }
                 case .distribution:
                     distributionContent
                 case .oneRM:
@@ -128,7 +131,9 @@ struct BlockStatisticsScreen: View {
                     exerciseContent
                 }
             }
-            .padding(20)
+            .padding(.horizontal, CapyTheme.screenMargin)
+            .padding(.top, CapyTheme.space16)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         .navigationTitle("Statistics")
@@ -178,9 +183,11 @@ struct BlockStatisticsScreen: View {
         let options = block.map { LiftProgression.oneRMOptions(in: $0) } ?? []
         if let block, !options.isEmpty {
             ForEach(options) { option in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
                     Text(option.name)
-                        .font(.capyCardHeading)
+                        .capySectionTitle()
+                        .foregroundStyle(CapyTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
                     LiftProgressionView(
                         option: option,
                         points: LiftProgression.points(
@@ -193,20 +200,19 @@ struct BlockStatisticsScreen: View {
                     )
                 }
             }
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: CapyTheme.space8) {
                 Image(systemName: "info.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 Text("Estimated only from sets at RPE 7 or higher with up to 8 reps.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             }
+            .font(.capyCaption)
         } else {
-            ContentUnavailableView(
+            CapyEmptyState.card(
                 "No main lifts in this block",
-                systemImage: "chart.line.uptrend.xyaxis",
-                description: Text("The estimated 1RM is charted for main lifts trained with weight.")
+                message: "The estimated 1RM is charted for main lifts trained with weight."
             )
-            .padding(.top, 40)
         }
     }
 
@@ -241,21 +247,16 @@ struct BlockStatisticsScreen: View {
             }
             footnote
         } else if values == .actual && isActive {
-            ContentUnavailableView(
+            CapyEmptyState.card(
                 "No hard sets logged yet",
-                systemImage: "scalemass",
                 // swiftlint:disable:next line_length
-                description: Text("Sets at RPE 7 or higher count as hard sets — the distribution is computed from the performed ones.")
+                message: "Sets at RPE 7 or higher count as hard sets — the distribution is computed from the performed ones."
             )
-            .padding(.top, 40)
         } else {
-            ContentUnavailableView(
+            CapyEmptyState.card(
                 "No hard sets planned",
-                systemImage: "scalemass",
-                // swiftlint:disable:next line_length
-                description: Text("Sets planned at RPE 7 or higher count as hard sets — the distribution is computed from them.")
+                message: "Sets planned at RPE 7 or higher count as hard sets — the distribution is computed from them."
             )
-            .padding(.top, 40)
         }
     }
 
@@ -291,7 +292,7 @@ struct BlockStatisticsScreen: View {
         } else {
             Text(rangeLabel(name: String(localized: "Whole block"), days: block?.allDays ?? []))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -312,7 +313,7 @@ struct BlockStatisticsScreen: View {
                     .font(.caption2)
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -332,44 +333,45 @@ struct BlockStatisticsScreen: View {
     private func totalChips(hardSets: Double, tonnage: Double) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "flame.fill")
-                .foregroundStyle(CapyTheme.accent)
+                .foregroundStyle(CapyTheme.muted)
             Text(verbatim: IOSFormat.setsPerWeek(hardSets))
-                .font(.headline.weight(.bold))
-                .monospacedDigit()
+                .font(.capyNum)
+                .foregroundStyle(CapyTheme.ink)
             Text("hard sets / week")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             Rectangle()
-                .fill(.secondary.opacity(0.35))
-                .frame(width: 1, height: 18)
+                .fill(CapyTheme.separator)
+                .frame(width: CapyTheme.hairlineWidth, height: 18)
             Text("Load")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(verbatim: "\(IOSFormat.tonnage(tonnage, unit: prefs.unit)) \(prefs.unit.unitLabel)")
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
+            ValueUnitText(
+                IOSFormat.tonnage(tonnage, unit: prefs.unit), unit: prefs.unit.unitLabel,
+                size: .custom(13, relativeTo: .footnote)
+            )
         }
         .capyRaisedChipBackground()
     }
 
     private var footnote: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: CapyTheme.space8) {
             Image(systemName: "info.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             if isActive && values == .actual {
                 // swiftlint:disable:next line_length
                 Text("Hard sets per week: performed sets at RPE 7 or higher (without a logged RPE, the planned one), split by the exercise's muscle shares, averaged over the weeks trained in the selected range.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             } else {
                 // swiftlint:disable:next line_length
                 Text("Hard sets per week: sets planned at RPE 7 or higher, split by the exercise's muscle shares, averaged over the weeks in the selected range.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
-        .padding(.top, 4)
+        .font(.capyCaption)
+        .padding(.top, CapyTheme.space4)
     }
 }
 

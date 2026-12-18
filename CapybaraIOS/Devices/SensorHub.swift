@@ -173,6 +173,9 @@ protocol SensorBackend: AnyObject {
     @ObservationIgnored private var pickUp: RidePickUp.Phase?
     /// Everyone who wants the devices connected.
     var holds: Int { rideHolds + linkHolds }
+    /// A ride screen (or a ride picked up at launch) holds the devices. The Ride tab's link hold
+    /// doesn't count: a rebuild of the tabs only takes that one again (issue #954's scheme lock).
+    var isHeldByRide: Bool { rideHolds > 0 }
     /// When a notification last advanced the recording (monotonic seconds).
     @ObservationIgnored private var lastNotificationTick: TimeInterval?
     /// Set by `didBecomeActive`, cleared by the next screen tick, which logs the gap.
@@ -185,6 +188,8 @@ protocol SensorBackend: AnyObject {
     @ObservationIgnored private var rest = RideDeviceRest()
     /// Issue #897: the devices went while a ride screen still holds them; the front brings them back.
     @ObservationIgnored private(set) var isResting = false
+    /// Issue #962: the ride's Live Activity, shown while a ride screen holds the devices.
+    @ObservationIgnored private let rideActivity = RideLiveActivityController()
 
     init(
         defaults: UserDefaults = .standard,
@@ -275,6 +280,8 @@ protocol SensorBackend: AnyObject {
         guard rideHolds > 0 else { return }
         rideHolds -= 1
         guard rideHolds == 0 else { return }
+        // Issue #962: the ride's Live Activity goes with the last ride screen.
+        rideActivity.end()
         // Review R-9: whatever ride the recorder holds is saved before it goes — with holders of
         // two days overlapping, the last one to leave may not be the recorder's own.
         saveRecording()
@@ -421,6 +428,12 @@ protocol SensorBackend: AnyObject {
         )
         let elapsed = (planEnd ?? clock).elapsed(at: wall)
         steerTrainer(elapsed: elapsed, isRunning: clock.isRunning && planEnd == nil, force: false)
+        // Issue #962: the held, still open ride on the Lock Screen; the controller sends only what
+        // `RideActivityContent.shouldSend` lets through.
+        if rideHolds > 0, let ride = rideState(for: recorder.dayID) {
+            rideActivity.show(segments: segments, ride: ride, clock: planEnd ?? clock,
+                              powerWatts: average(.power)?.value, dayID: recorder.dayID, now: wall)
+        }
         guard clock.isRunning else { return }
         defer { if let planEnd { pauseAtPlanEnd(planEnd, from: clock) } }
         let instant = now
@@ -541,6 +554,8 @@ protocol SensorBackend: AnyObject {
     /// the next stopwatch change (`updateClock`) brings it back.
     func clearRecording(dayID: UUID) {
         recordings.delete(dayID: dayID)
+        // Issue #962: a saved or thrown-away ride takes its Live Activity with it.
+        rideActivity.end(dayID: dayID)
         if recorder?.dayID == dayID {
             recorder = RideRecorder(dayID: dayID)
             savedCount = 0

@@ -107,6 +107,14 @@ second block:
 - **Day dates** (every `date` field of a day, in all plan kinds): preferably plain `yyyy-MM-dd`
   (`2026-12-07`). A full ISO 8601 value works too; then the written date counts, not the offset and
   not the iPhone's time zone (`2026-12-07T00:00:00+02:00` is 7 December). Since review M6.
+- **Start times** (since #942): a day's optional `startTime` in block plans, week plans and
+  revisions, `"HH:mm"` on a 24-hour clock (`"07:15"`, `"18:30"`, 00:00 to 23:59), read on the iPhone's
+  clock on the written day. It is kept apart from `date`: a time inside `date` still counts for
+  nothing. Anything else (`"24:00"`, `"7:30"`, `"18:5"`) rejects the whole plan (`invalidStartTime`).
+  The session shows it in the app and "Add to Calendar" / "Add week to calendar" puts it there at that
+  time instead of the chosen one; entries already in the calendar keep their time. Sessions the app
+  adds or copies itself (Add week, Create weeks, repeating a block) get none, and moving a missed
+  session to today drops it.
 - Optional fields may be missing. Unknown fields are ignored.
 - Enum values are the raw values from the export (`kind` = `main_lift`, `variation`, `accessory`,
   `warm_up`, `mobility`, `stretch`, `rehab`; `target` = `reps` | `time`; `load` = `loaded` |
@@ -205,6 +213,7 @@ rounded to two decimals. The MCP server gives the observed factor per variation 
 | `weeks[].days[]` | Array | days of the week |
 | `date` | Date | training day; ascending across the whole block. At most one strength day and one ride day per calendar day |
 | `note` | String? | note for the day |
+| `startTime` | String? | since #942: the session's start time, `"HH:mm"` (see "Ground rules"); missing or `""` = none |
 | `sessionType` | String? | `"strength"` or `"cycling"`. If missing, the day is a ride day if it carries `cycling`, otherwise a strength day |
 | `exercises[]` | Array | exercises in order: `exerciseId` or `newExerciseKey`, `note`?, `sets[]`; strength days only |
 | `cycling` | Object | ride days only: either `name` and `segments[]` like the planned part of `cycling` in `export-v1.md` › "Rides" (absolute watts), or `templateId` (+ `scalePercent`?) from the interval library, see below. A `result` is ignored (warning), the day starts as planned |
@@ -451,8 +460,9 @@ Code: `InterchangeWeekPlan` (value types + check), `InterchangeWeekPlanImporter`
 | `days[]` | Array | only the days that should change; may be empty (`[]`) if `exerciseAdjustments` changes something |
 | `days[].dayId` | UUID | `id` of the day from the context file |
 | `days[].checksum` | String | `checksum` of the day from the context file, returned unchanged |
-| `days[].date` | Date | new date; only the calendar day counts, the day's time stays |
+| `days[].date` | Date | new date; only the calendar day counts (a start time goes in `startTime`) |
 | `days[].note` | String? | replaces the day's note; `""` deletes it, missing = stays |
+| `days[].startTime` | String? | since #942: the session's start time `"HH:mm"`; `""` deletes it, missing = stays (also when the day moves). A day may get only a new start time |
 | `exerciseAdjustments` | Array? | since #603: new 1RM factors for variations, since #862 also systemic loads and muscle shares, see "`exerciseAdjustments[]`" |
 
 The **whole** plan is rejected if any of these applies:
@@ -468,6 +478,7 @@ The **whole** plan is rejected if any of these applies:
   is and only gets a new note may be today)
 - a day contains `exercises` or `cycling`: content is changed by a revision (see "Adjusting the
   running block"), not by a week plan
+- a `startTime` that is not `"HH:mm"` or `""` (`invalidStartTime`)
 
 Warnings: export older than the last logged set (`basedOnExportAt`), two strength sessions on the
 same day, an exercise adjustment that moves a value a lot or not at all (as for the block plan).
@@ -524,6 +535,7 @@ Code: `InterchangeBlockRevision` (value types), `InterchangeBlockRevisionValidat
 | `days[].week` | String? | the day's week: `id` of a week from the context file or a `key` from `newWeeks`; missing = stays (required for a new day) |
 | `days[].date` | Date? | (new) date, only the calendar day counts; missing = stays (required for a new day) |
 | `days[].note` | String? | replaces the note; `""` deletes it, missing = stays |
+| `days[].startTime` | String? | since #942: the start time `"HH:mm"`; `""` deletes it, missing = stays (a new day then has none). Not with `remove` |
 | `days[].sessionType` | String? | only for a new day: `"strength"` or `"cycling"` (missing = from the content) |
 | `days[].exercises` | Array? | replaces the **whole** exercise list of the strength day, structure as for the block plan |
 | `days[].cycling` | Object? | replaces the ride of the ride day, structure as for the block plan |
@@ -545,7 +557,8 @@ The **whole** plan is rejected if any of these applies:
 - `remove` together with other fields or without `dayId` (`revisionRemoveWithChanges`); a day
   would change its kind, strength ↔ ride (`revisionKindChange`); a new day without week, date or
   content (`revisionNewDayIncomplete`); an unknown week (`revisionUnknownWeek`); a moved or new day more
-  than two years from today (`dateOutOfRange`, #891)
+  than two years from today (`dateOutOfRange`, #891); a `startTime` that is not `"HH:mm"` or `""`
+  (`invalidStartTime`, #942)
 - a new week without `key` or with a duplicated `key` (`revisionInvalidNewWeek`) or, in the end,
   without days (`emptyWeek`)
 - afterwards, the days of a week span more than 7 days or lie before those of the previous week; a

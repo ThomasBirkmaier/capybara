@@ -54,6 +54,13 @@ struct LiftProgressionView: View {
     var firstWorkingSetLabel: String { String(localized: "First working set") }
     var lastSetLabel: String { String(localized: "Last set") }
 
+    // MARK: - Series colors (#957): the plan quiet and grey, what was done in strength's color
+
+    var plannedColor: Color { StatsChartStyle.plannedColor }
+    var doneColor: Color { CapyTheme.strength }
+    /// A second done line beside the first (the last set's RPE): strength's color, lighter.
+    var secondDoneColor: Color { CapyTheme.strength.opacity(0.45) }
+
     // MARK: - Shared chart pieces
 
     /// One series: a line per contiguous run (`series:` keeps runs apart, the shared
@@ -76,26 +83,27 @@ struct LiftProgressionView: View {
                             x: .value("Session", point.index), y: .value("Value", y),
                             series: .value("Run", "\(label) \(runIndex)")
                         )
-                        .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                        .lineStyle(StatsChartStyle.plannedStroke)
                     } else {
                         LineMark(
                             x: .value("Session", point.index), y: .value("Value", y),
                             series: .value("Run", "\(label) \(runIndex)")
                         )
+                        .lineStyle(StatsChartStyle.doneStroke)
                     }
                     if isRecord(point) {
                         PointMark(x: .value("Session", point.index), y: .value("Value", y))
-                            .symbolSize(30)
+                            .symbolSize(dashed ? 16 : 24)
                             .annotation(position: .top) {
                                 Image(systemName: "star.fill")
                                     .font(.caption2)
-                                    .foregroundStyle(CapyTheme.accent)
+                                    .foregroundStyle(CapyTheme.strength)
                             }
                             .accessibilityLabel(Text(pointAccessibilityLabel(point)))
                             .accessibilityValue(Text(verbatim: "\(label) \(formatted(y))"))
                     } else {
                         PointMark(x: .value("Session", point.index), y: .value("Value", y))
-                            .symbolSize(30)
+                            .symbolSize(dashed ? 16 : 24)
                             .accessibilityLabel(Text(pointAccessibilityLabel(point)))
                             .accessibilityValue(Text(verbatim: "\(label) \(formatted(y))"))
                     }
@@ -105,8 +113,8 @@ struct LiftProgressionView: View {
         .foregroundStyle(by: .value("Series", label))
     }
 
-    /// The latest logged value as a pulsing live dot (issue #527), like the end of the ride's
-    /// live graph. The mark itself is invisible; its overlay annotation draws the dot.
+    /// The latest logged value as a dot (issue #527). It stays still: motion only answers an
+    /// action (design language §8). The mark itself is invisible; its overlay annotation draws it.
     @ChartContentBuilder
     func latestDot(
         _ runs: [[LiftProgression.LiftPoint]], value: @escaping (LiftProgression.LiftPoint) -> Double?
@@ -116,9 +124,8 @@ struct LiftProgressionView: View {
                 .symbolSize(0)
                 .annotation(position: .overlay) {
                     Circle()
-                        .fill(Color.primary)
+                        .fill(CapyTheme.ink)
                         .frame(width: 7, height: 7)
-                        .capyPulse(color: .primary)
                 }
                 .accessibilityHidden(true)
         }
@@ -172,15 +179,15 @@ struct LiftProgressionView: View {
     var todayMark: some ChartContent {
         if let marker = LiftProgression.todayMarker(in: points) {
             RuleMark(x: .value("Today", marker))
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
                 .annotation(
                     position: .top, alignment: .center,
                     overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
                 ) {
                     Text("Today")
-                        .font(.caption2)
-                        .foregroundStyle(Color.secondary)
+                        .font(.capyMicro)
+                        .foregroundStyle(CapyTheme.muted)
                         .padding(.horizontal, 3)
                         .background(CapyTheme.surface)
                 }
@@ -218,6 +225,7 @@ struct LiftProgressionView: View {
             if let index = value.as(Int.self), let match = marks.first(where: { $0.index == index }) {
                 AxisValueLabel { Text(match.label) }
                     .font(StatsChartStyle.axisFont)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -244,8 +252,10 @@ struct LiftProgressionView: View {
         StatsLegendEntry(color: color, label: label)
     }
 
-    func chartCard(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
-        StatsChartCard(title, content: content)
+    func chartCard(
+        _ title: LocalizedStringKey, unit: String? = nil, @ViewBuilder content: () -> some View
+    ) -> some View {
+        StatsChartCard(title, unit: unit, content: content)
     }
 
     func emptyNote(_ text: LocalizedStringKey) -> some View {

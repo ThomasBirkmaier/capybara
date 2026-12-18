@@ -218,13 +218,16 @@ import CapybaraTraining
 
     // MARK: - Triggers
 
-    /// A session or ride was just finished: back it up right away.
+    /// A session or ride was just finished: back it up right away. Issue #962: the home-screen
+    /// widget's week follows at the same moments, also without a backup folder.
     func sessionEnded() {
+        WeekWidgetSnapshot.refresh(context: container.mainContext)
         backUp(.sessionEnded)
     }
 
     /// The app is going to the background.
     func appDidEnterBackground() {
+        WeekWidgetSnapshot.refresh(context: container.mainContext)
         backUp(.background)
     }
 
@@ -604,6 +607,8 @@ extension TrainingBackupController {
         lastError = nil
         restoreCount += 1
         setHeld(false)
+        // Issue #962: the widget shows the restored week.
+        WeekWidgetSnapshot.refresh(context: context)
         safetyCopies = (try? TrainingBackupFiles.safetyCopies()) ?? []
         // The restored state becomes the newest backup, so a later reinstall finds it first.
         // Series still missing stay flagged in it (`ExternalActivity.seriesMissing`).

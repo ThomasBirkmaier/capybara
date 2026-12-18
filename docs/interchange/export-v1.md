@@ -102,6 +102,7 @@ Each snapshot applies from `effectiveDate` until a later one replaces it. `value
 | `status` | `planned`, `completed`, `skipped` |
 | `note` | note for the day |
 | `startedAt` | when the stopwatch was started |
+| `startTime` | since #942: the planned start time `"HH:mm"` of a planned, not started day without a log; missing otherwise |
 | `durationSeconds` | training duration (without pauses) |
 | `timeToFirstSetSeconds` | time from the start to the first work set |
 | `averageSetGapSeconds`, `setGapSampleCount` | mean gap between finished sets and the number of gaps behind it |

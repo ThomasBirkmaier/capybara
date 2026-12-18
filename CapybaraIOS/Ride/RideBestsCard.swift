@@ -9,30 +9,30 @@ struct RideBestsCard: View {
     let onApply: (RideBests.Suggestion) -> Void
 
     var body: some View {
-        CapyCard(style: .classic) {
+        CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 Text("New bests")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 ForEach(suggestions, id: \.value) { suggestion in
                     HStack(spacing: CapyTheme.space12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: RideBestsText.headline(suggestion))
                                 .font(.capyLabel)
+                                .foregroundStyle(CapyTheme.ink)
                             Text(verbatim: RideBestsText.detail(suggestion))
                                 .font(.capyCaption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(CapyTheme.muted)
                         }
                         Spacer(minLength: 0)
                         Button("Apply") { onApply(suggestion) }
-                            .buttonStyle(.bordered)
-                            .tint(CapyTheme.accent)
+                            .buttonStyle(RideBarButtonStyle(prominent: true))
                     }
                     .accessibilityElement(children: .combine)
                 }
                 Text("Applying updates your power profile in Settings.")
                     .font(.capyCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }

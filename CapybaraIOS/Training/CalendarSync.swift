@@ -79,7 +79,9 @@ import CapybaraTraining
                 ?? store.sources.first(where: { $0.sourceType == .local }) else { throw SyncError.noAccount }
         let calendar = EKCalendar(for: .event, eventStore: store)
         calendar.title = String(localized: "Training")
-        calendar.cgColor = UIColor(CapyTheme.accent).cgColor
+        // The strength data color (issue #957): the accent is a control color, black or white in
+        // Graphite.
+        calendar.cgColor = UIColor(CapyTheme.strength).cgColor
         calendar.source = source
         try store.saveCalendar(calendar, commit: true)
         return calendar

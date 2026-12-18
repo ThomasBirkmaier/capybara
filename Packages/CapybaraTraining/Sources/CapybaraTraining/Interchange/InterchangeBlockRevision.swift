@@ -70,6 +70,9 @@ nonisolated public struct InterchangeBlockRevision: Codable, Equatable, Sendable
         public var cycling: InterchangeCyclingSession?
         /// true removes the existing day.
         public var remove: Bool?
+        /// Issue #942: the session's start time, `"HH:mm"`; `""` removes it, absent = it stays (a
+        /// new day then has none).
+        public var startTime: String?
 
         var removes: Bool { remove == true }
         var hasContent: Bool { exercises != nil || cycling != nil }
@@ -102,8 +105,12 @@ nonisolated public struct InterchangeBlockRevisionOperation: Equatable, Sendable
     /// The new note; nil = it stays.
     public var newNote: String?
     public var content: Content?
+    /// Issue #942: the start time before and after, in minutes after midnight; nil = none.
+    public var oldStartMinute: Int?
+    public var newStartMinute: Int?
 
     public var movesDate: Bool { oldDate.map { $0 != newDate } ?? false }
+    public var changesStart: Bool { oldStartMinute != newStartMinute }
     public var changesWeek: Bool { oldWeekIndex.map { $0 != weekIndex } ?? false }
 }
 

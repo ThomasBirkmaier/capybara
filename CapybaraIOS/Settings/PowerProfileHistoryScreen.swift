@@ -37,13 +37,10 @@ struct PowerProfileHistoryScreen: View {
                 .listRowSeparator(.hidden)
             }
             if history.entries.isEmpty {
-                ContentUnavailableView(
-                    "No values yet",
-                    systemImage: "bolt",
-                    description: Text("Save your power profile, or add values you knew earlier.")
-                )
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                Section {
+                    CapyEmptyState.row("Save your power profile, or add values you knew earlier.", systemImage: "bolt")
+                        .capyListRow()
+                }
             } else {
                 Section {
                     ForEach(history.entries.reversed()) { entry in
@@ -69,6 +66,7 @@ struct PowerProfileHistoryScreen: View {
                 }
             }
         }
+        .textCase(nil)
         .capyListBackground()
         .onAppear {
             if estimate == nil {
@@ -105,6 +103,7 @@ struct PowerProfileHistoryScreen: View {
             presenting: pendingDeletion
         ) { entry in
             Button("Delete entry", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
                 profile?.removePowerProfileEntry(entry.id)
                 modelContext.saveChanges()
             }
@@ -132,7 +131,7 @@ struct PowerProfileHistoryScreen: View {
             Text(verbatim: shown.map { $0.0.text($0.1) }.joined(separator: " · "))
                 .font(.capyCaption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
@@ -177,13 +176,15 @@ private struct PowerProfileEntrySheet: View {
                         .font(.capyNum)
                         .frame(maxWidth: 72)
                         Text(value.reference == nil ? "bpm" : "W")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
             } footer: {
                 Text("Fill in only what you know; the rest stays as before.")
             }
         }
+        .textCase(nil)
+        .capyListBackground()
         .navigationTitle("Earlier values")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

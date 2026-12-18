@@ -28,12 +28,12 @@ struct ProgressPowerProfileScreen: View {
                     heartRatePoints: estimate?.series ?? [], aerobicHeartRate: estimate?.aerobicHeartRate
                 )
                 Text("Values you know are entered in Settings › Power profile.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
             }
-            .padding(.top, CapyTheme.space12)
+            .padding(.top, CapyTheme.space16)
             .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, CapyTheme.space24)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         // While imported rides still wait for their steady parts, look again every few seconds,
@@ -55,8 +55,9 @@ struct ProgressPowerProfileScreen: View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 Text("Today")
-                    .capyOverline()
-                    .foregroundStyle(.secondary)
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                 LazyVGrid(
                     columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
                     alignment: .leading, spacing: CapyTheme.space12
@@ -78,7 +79,7 @@ struct ProgressPowerProfileScreen: View {
                 if !resolved.estimated.isEmpty {
                     Text("≈ estimated from your rides.")
                         .font(.capyCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -88,10 +89,12 @@ struct ProgressPowerProfileScreen: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
-            Text(verbatim: value.map { "\(estimated ? "≈ " : "")\($0) \(unit)" } ?? "–")
-                .font(.capyLabel)
-                .monospacedDigit()
+                .foregroundStyle(CapyTheme.muted)
+            // The value strong with its unit small and grey (§3); "≈" marks an estimate.
+            ValueUnitText(value.map { "\(estimated ? "≈ " : "")\($0)" } ?? "–", unit: value == nil ? nil : unit,
+                          size: .prominent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .accessibilityElement(children: .combine)
     }

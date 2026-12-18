@@ -175,6 +175,7 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
             ?? InterchangePlanSummary.DayLine(date: operation.newDate, note: "", exercises: [], ride: nil)
         line.date = operation.newDate
         if let note = operation.newNote { line.note = note }
+        line.startMinute = operation.newStartMinute
         switch operation.content {
         case .exercises(let slots):
             line.exercises = slots.map { InterchangePlanSummary.line($0, library: library, newByKey: newByKey) }

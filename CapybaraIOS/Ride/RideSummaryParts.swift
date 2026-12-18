@@ -205,8 +205,8 @@ struct RideTraceView: View {
                 Text(verbatim: label(mark))
             }
         }
-        .font(.capyOverline)
-        .foregroundStyle(.secondary)
+        .font(.capyMicro)
+        .foregroundStyle(CapyTheme.muted)
     }
 }
 
@@ -239,16 +239,16 @@ struct RideZoneBar: View {
                 .scaleEffect(x: grown || !animates || reduceMotion ? 1 : 0.001, anchor: .leading)
             }
             .frame(height: 14)
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             HStack(spacing: 0) {
                 ForEach(Array(seconds.enumerated()), id: \.offset) { index, value in
                     VStack(spacing: 2) {
                         Text(verbatim: "Z\(index + 1)")
-                            .font(.capyOverline)
-                            .foregroundStyle(RideZoneStyle.color(index + 1))
+                            .font(.capyMicro)
+                            .foregroundStyle(CapyTheme.muted)
                         Text(verbatim: "\(Int((Double(value) / 60).rounded()))′")
                             .font(.capyCaption)
-                            .foregroundStyle(value > 0 ? .primary : .secondary)
+                            .foregroundStyle(value > 0 ? CapyTheme.ink : CapyTheme.muted)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
@@ -270,13 +270,12 @@ struct RideStatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: value)
-                .font(.capyNumL)
+            ValueUnitText(formatted: value, size: .prominent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(title)
                 .font(.capyCaption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
                 .capySingleLine(wrapsTo: 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -7,6 +7,8 @@ import CapybaraTraining
 /// is current. Shows nothing while there is no notebook.
 struct CoachNotesRow: View {
     let profileID: UUID?
+    /// False inside the Plan tab's Claude group (issue #947), which brings the card.
+    var card = true
 
     @Environment(CoachNotesStore.self) private var store
     @Environment(AppRouter.self) private var router
@@ -19,7 +21,9 @@ struct CoachNotesRow: View {
                 PlanBlockRowLabel(
                     title: String(localized: "Coach notes"),
                     caption: CoachNotesFormat.headline(notes.headline(lastSeen: store.lastSeen(for: profileID))),
-                    systemImage: "book.closed"
+                    systemImage: "book.closed",
+                    iconTint: CapyTheme.accentText,
+                    card: card
                 )
             }
             .buttonStyle(.plain)

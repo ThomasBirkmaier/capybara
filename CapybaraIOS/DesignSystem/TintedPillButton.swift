@@ -1,29 +1,37 @@
 import SwiftUI
 
-/// The **secondary action** capsule (§2.6): quiet tinted fill and tinted label, subordinate
-/// to the one gradient primary on the screen. A muted `tint` (e.g. `.secondary`) keeps an
-/// escape hatch from competing for attention. Currently unreferenced — the session header
-/// moved to icon circles (#176); this stays as the control vocabulary for text-labeled
-/// secondaries in the Phase-4 screens.
+/// The **secondary action** (design language §6, issue #956): the primary button's shape and
+/// size (`PrimaryTintButton`: radius 12, 10 inside a card, 46 pt tall, 16 pt semibold), on a quiet
+/// `surfaceRaised` fill with its label in `tint` (`accentText` by default), so it never competes
+/// with the one primary on the screen. A muted `tint` (e.g. `.secondary`) keeps an escape hatch
+/// quieter still.
 struct TintedPillButton: View {
     let title: LocalizedStringKey
     var systemImage: String?
-    var tint: Color = CapyTheme.accent
+    var tint: Color = CapyTheme.accentText
     let action: () -> Void
 
+    @Environment(\.capyInsideCard) private var insideCard
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
+        let shape = RoundedRectangle(
+            cornerRadius: insideCard ? CapyTheme.radiusControlInCard : CapyTheme.radiusControlFiligree,
+            style: .continuous
+        )
         Button(action: action) {
             label
-                .font(.headline)
-                // A capsule label never wraps or hyphenates — the pill claims its width and
+                .font(.callout.weight(.semibold))
+                // The label never wraps or hyphenates — the button claims its width and
                 // flexible neighbours give way instead.
                 .lineLimit(1)
                 .fixedSize()
-                .foregroundStyle(tint)
+                .foregroundStyle(isEnabled ? tint : CapyTheme.muted)
                 .padding(.horizontal, CapyTheme.space20)
                 .padding(.vertical, CapyTheme.space8)
-                .frame(minHeight: CapyTheme.minTarget)
-                .background(tint.opacity(0.12), in: Capsule())
+                .frame(minHeight: CapyTheme.primaryButtonHeight)
+                .background(CapyTheme.surfaceRaised, in: shape)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
     }

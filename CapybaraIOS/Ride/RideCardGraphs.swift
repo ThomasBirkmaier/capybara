@@ -197,7 +197,8 @@ struct RideColumnGraph: View {
     }
 
     private func color(_ value: Double) -> Color {
-        model.zoneNumber(value).map(RideZoneStyle.color) ?? Color.primary
+        // Without zones the columns are grey (design language §1.3).
+        model.zoneNumber(value).map(RideZoneStyle.color) ?? CapyTheme.muted
     }
 
     private func drawBackdrop(in context: inout GraphicsContext, size: CGSize) {
@@ -276,8 +277,8 @@ struct RideColumnGraph: View {
     private func nextHint(_ next: RideCardGraph.NextSegment) -> some View {
         let time = IOSFormat.stopwatch(TimeInterval(next.seconds))
         return Text(verbatim: "\(time) → \(RideCardGraphText.power(next.planned))")
-            .font(.caption2.weight(.semibold).monospacedDigit())
-            .foregroundStyle(.secondary)
+            .font(.capyMicro)
+            .foregroundStyle(CapyTheme.muted)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .topTrailing)
     }
@@ -307,7 +308,7 @@ struct RideSpreadGraph: View {
                     let left = CGFloat(target.lower - Double(spread.lower)) * width
                     let right = CGFloat(target.upper - Double(spread.lower) + 1) * width
                     Rectangle()
-                        .fill(RideZoneStyle.corridorFill.opacity(0.7))
+                        .fill(TargetCorridor.Metric.cadence.tint.opacity(0.10))
                         .frame(width: max(0, min(size.width, right) - max(0, left)), height: height)
                         .offset(x: max(0, left), y: Self.headroom)
                 }
@@ -325,8 +326,8 @@ struct RideSpreadGraph: View {
                 .animation(reduceMotion ? nil : .linear(duration: 1), value: spread.counts)
                 if let share = spread.share {
                     Text(verbatim: String(localized: "\(share) % on target · \(model.window)"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.capyMicro)
+                        .foregroundStyle(CapyTheme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -341,7 +342,8 @@ struct RideSpreadGraph: View {
            min(max(Int(value.rounded()), model.spread.lower), model.spread.upper) == rpm {
             return TargetCorridor.Metric.cadence.tint
         }
+        // Issue #957: inside the target the cadence color at 55 %, outside a raised grey.
         let inside = model.target.map { $0.contains(Double(rpm)) } ?? true
-        return Color.primary.opacity(inside ? 0.55 : 0.22)
+        return inside ? TargetCorridor.Metric.cadence.tint.opacity(0.55) : CapyTheme.faint.opacity(0.6)
     }
 }

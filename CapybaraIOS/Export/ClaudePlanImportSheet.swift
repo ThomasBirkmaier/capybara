@@ -91,6 +91,7 @@ struct ClaudePlanImportSheet: View {
                     rejectedContent(errors: errors, warnings: warnings)
                 }
             }
+            .textCase(nil)
             .capyListBackground()
             .confirmationDialog(
                 "Update “\(replacedBlockName)”?", isPresented: $confirmsReplacing, titleVisibility: .visible
@@ -276,19 +277,19 @@ struct ClaudePlanImportSheet: View {
         Section {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 Text(verbatim: summary.blockName)
-                    .font(.capyCardHeading)
+                    .font(.capyCardTitle)
                 if let period = period(summary) {
                     Text(verbatim: period)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
                 Text(verbatim: overviewLine(summary))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
                 if let createdBy = summary.createdBy, !createdBy.isEmpty {
                     Text("Planned by \(createdBy)")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .capyListRow()
@@ -332,11 +333,11 @@ struct ClaudePlanImportSheet: View {
                 } label: {
                     HStack {
                         Text(verbatim: week.name)
-                            .font(.capyCardHeading)
+                            .font(.capyCardTitle)
                         Spacer(minLength: 0)
                         Text("\(week.days.count) days")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(CapyTheme.muted)
                     }
                 }
                 .capyListRow()
@@ -363,21 +364,27 @@ struct ClaudePlanImportSheet: View {
         return start == end ? start : "\(start) – \(end)"
     }
 
+    /// "Tue, 15 Dec", with the planned start time when the plan gives one (issue #942).
+    private func dayTitle(_ day: InterchangePlanSummary.DayLine) -> String {
+        let date = day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return day.startMinute.map { "\(date) · \(PlannedStartTime.label($0))" } ?? date
+    }
+
     private func dayRow(_ day: InterchangePlanSummary.DayLine) -> some View {
         VStack(alignment: .leading, spacing: CapyTheme.space4) {
-            Text(verbatim: day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+            Text(verbatim: dayTitle(day))
                 .font(.subheadline.weight(.semibold))
             if !day.note.isEmpty {
                 Text(verbatim: day.note)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             if let ride = day.ride {
                 rideRows(ride)
             } else if day.exercises.isEmpty {
                 Text("No exercises")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             ForEach(Array(day.exercises.enumerated()), id: \.offset) { _, exercise in
                 VStack(alignment: .leading, spacing: 1) {
@@ -387,13 +394,13 @@ struct ClaudePlanImportSheet: View {
                         if exercise.isNew {
                             Text("New")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(CapyTheme.accent)
+                                .foregroundStyle(CapyTheme.accentText)
                         }
                     }
                     Text(verbatim: setsText(exercise))
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(CapyTheme.muted)
                 }
             }
         }
@@ -406,20 +413,20 @@ struct ClaudePlanImportSheet: View {
             HStack(spacing: CapyTheme.space4) {
                 Image(systemName: "bicycle")
                     .font(.caption)
-                    .foregroundStyle(CapyTheme.accent)
+                    .foregroundStyle(CapyTheme.ride)
                     .accessibilityHidden(true)
                 Text(verbatim: ride.name.isEmpty ? String(localized: "Ride") : ride.name)
                     .font(.callout)
                 Text(verbatim: RideFormat.minutes(ride.totalSeconds))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             ForEach(Array(ride.segments.enumerated()), id: \.offset) { _, segment in
                 Text(verbatim: "\(segment.name) · \(RideFormat.segmentLine(segment))")
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
@@ -508,7 +515,7 @@ extension ClaudePlanImportSheet {
                 .font(.footnote)
         } icon: {
             Image(systemName: severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(severity == .error ? Color.red : CapyTheme.cautionText)
+                .foregroundStyle(severity == .error ? CapyTheme.destructive : CapyTheme.cautionText)
         }
     }
 }
@@ -630,16 +637,16 @@ extension ClaudePlanImportSheet {
             Text(verbatim: [line.kind.displayName, line.target.displayName, line.load.displayName]
                 .joined(separator: " · "))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(CapyTheme.muted)
             if let base = line.baseName, let factor = line.factor {
                 Text("Base: \(base) × \(IOSFormat.weight(factor))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
             if let category = line.categoryName {
                 Text("Category: \(category)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }
