@@ -2,17 +2,22 @@ import SwiftUI
 import SwiftData
 import CapybaraTraining
 
-/// The overview of a finished strength session (issue #513), built like the ride overview
-/// (`RiddenRidePage`): the result in one sentence, four tiles (duration, plan completion, hard sets,
-/// records), the session's new bests and one card per main lift with its estimated 1RM against
-/// the last time and the RPE of its first working set and its last set. Shown by
-/// `TrainingSessionScreen` for a completed day, right after "Finish" and when the session is
-/// opened later. All figures come from `StrengthSessionSummary`; the share actions sit in the
-/// screen's one share menu (`trainingShareMenu`).
+/// A trained strength session on one page (issues #513, #1030), headed like every day page
+/// (`DayPageHeader`, issue #1032) and built like the ride overview
+/// (`RiddenRidePage`): for a finished day the result in one sentence, four tiles (duration, plan
+/// completion, hard sets, records) and the new bests, then the time chips and every exercise in the
+/// same card as the planned day (`SetTableCard`), a main lift with its estimated 1RM against the
+/// last time and the RPE of its first working set and its last set in the card's foot. Shown by
+/// `TrainingSessionScreen` for every read-only day: right after "Finish", when a finished session
+/// is opened later, and for every session History opens. All figures come from
+/// `StrengthSessionSummary`; the share actions sit in the screen's one share menu
+/// (`trainingShareMenu`).
 struct StrengthSessionOverview: View {
     let day: TrainingDay
-    let onShowSets: () -> Void
-    let onDone: () -> Void
+    /// The weight range planned for a set, to tell whether a done set departed from its plan.
+    let suggestion: (PlannedExercise, LoggedSet) -> WeightSuggestion.Range?
+    /// Reopens a finished day; nil on History's read-only route, which can't.
+    var onReopen: (() -> Void)?
 
     @Query private var allPhysiology: [StrengthSnapshot]
     @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
@@ -31,10 +36,13 @@ struct StrengthSessionOverview: View {
 
     private var text: StrengthSummaryText { StrengthSummaryText(unit: prefs.unit) }
 
+    private var isFinished: Bool { day.status == .completed }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
-                if let summary {
+                header
+                if isFinished, let summary {
                     Text(text.headline(summary.headline))
                         .font(.capyRowTitle)
                         .foregroundStyle(CapyTheme.muted)
@@ -44,13 +52,12 @@ struct StrengthSessionOverview: View {
                     if !summary.records.isEmpty {
                         recordsCard(summary.records).overviewAppear(2, shown, reduceMotion)
                     }
-                    ForEach(Array(summary.mainLifts.enumerated()), id: \.element.id) { index, lift in
-                        mainLiftCard(lift).overviewAppear(3 + index, shown, reduceMotion)
-                    }
                 }
+                // The tiles carry the duration of a finished day; History's other days keep it here.
+                SessionStatsStrip(day: day, showsDuration: !isFinished, insetsHorizontally: false)
+                exerciseCards
                 // Issue #521: the block's last session leads to its review.
                 BlockEndCard(day: day)
-                buttons
             }
             .padding(.horizontal, CapyTheme.screenMargin)
             .padding(.bottom, CapyTheme.sectionGap)
@@ -68,12 +75,137 @@ struct StrengthSessionOverview: View {
         .onChange(of: day.status) { refresh() }
     }
 
+    // MARK: - Header (issue #1032)
+
+    /// The head every day page shares, with Reopen at the end of the date line.
+    private var header: some View {
+        DayPageHeader(
+            date: day.date, kind: String(localized: "Strength"), week: day.cycle?.name,
+            title: DayHeading.strengthName(of: day).text,
+            chips: DayHeading.trainedFigures(of: day).chips(unit: prefs.unit)
+        ) {
+            if isFinished, let onReopen {
+                Button(action: onReopen) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.accentText)
+                        .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
+                        .background(CapyTheme.surface, in: Circle())
+                        .overlay(Circle().strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Reopen"))
+            }
+        }
+    }
+
     private func refresh() {
+        guard isFinished else { summary = nil; return }
         summary = StrengthSessionSummary.summary(
             of: day, allMetrics: allMetrics, snapshots: snapshots,
             increment: prefs.effectiveStepKg, oneRMIncrement: prefs.oneRMIncrementKg,
             curves: loadCurves
         )
+    }
+
+    // MARK: - Exercises (issue #1030)
+
+    /// Every exercise of the day in its order, skipped ones included; a main lift's figures go
+    /// into the foot of its first card only (an exercise planned twice is one lift).
+    private var exerciseCards: some View {
+        let lifts = summary?.mainLifts ?? []
+        var claimed = Set<UUID>()
+        var footed: [UUID: StrengthSessionSummary.MainLift] = [:]
+        for slot in day.sortedExercises {
+            guard let id = slot.effectiveExercise?.id, !claimed.contains(id),
+                  let lift = lifts.first(where: { $0.id == id }) else { continue }
+            claimed.insert(id)
+            footed[slot.id] = lift
+        }
+        return ForEach(day.sortedExercises) { slot in
+            exerciseCard(slot, lift: footed[slot.id])
+        }
+    }
+
+    private func exerciseCard(_ slot: PlannedExercise, lift: StrengthSessionSummary.MainLift?) -> some View {
+        let content = SetTableContent(exercise: slot, unit: prefs.unit)
+        return SetTableCard(
+            name: content.name, accent: content.accent, shortForm: content.doneShortForm,
+            columns: content.columns, rows: content.doneRows { suggestion(slot, $0) },
+            tags: content.tags, isDimmed: content.isSkipped
+        ) {
+            if let lift { liftFoot(lift) }
+        }
+    }
+
+    /// "e1RM 104.5 kg +2.5 kg · RPE 6 → 7 · vs. plan +0.5", in one quiet line under the sets.
+    private func liftFoot(_ lift: StrengthSessionSummary.MainLift) -> some View {
+        VStack(alignment: .leading, spacing: CapyTheme.space8) {
+            Rectangle()
+                .fill(CapyTheme.separator)
+                .frame(height: CapyTheme.hairlineWidth)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: CapyTheme.space12) { liftFigures(lift) }
+                VStack(alignment: .leading, spacing: CapyTheme.space4) { liftFigures(lift) }
+            }
+            .font(.capyCaption)
+            .foregroundStyle(CapyTheme.muted)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func liftFigures(_ lift: StrengthSessionSummary.MainLift) -> some View {
+        HStack(spacing: CapyTheme.space4) {
+            Text("e1RM")
+            figure(lift.estimatedOneRM.map { text.weight(text.roundedToTenth($0)) } ?? "—")
+            if let change = lift.oneRMChange {
+                let rounded = text.roundedChange(change)
+                // Green when up, caution when down, as the e1RM tile showed it.
+                let tint: Color = rounded == 0
+                    ? CapyTheme.muted
+                    : rounded > 0 ? CapyTheme.success : CapyTheme.cautionText
+                Text(verbatim: text.signedWeight(change))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+            }
+            if lift.estimatedOneRM == nil {
+                CapyInfoButton(
+                    "About the e1RM",
+                    lines: "Estimated only from sets at RPE 7 or higher with up to 8 reps."
+                )
+            }
+        }
+        .accessibilityElement(children: .contain)
+        if lift.firstWorkingSetRPE != nil || lift.lastSetRPE != nil {
+            let first = rpeText(lift.firstWorkingSetRPE)
+            let last = rpeText(lift.lastSetRPE)
+            HStack(spacing: CapyTheme.space4) {
+                Text("RPE")
+                figure("\(first) → \(last)")
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("RPE first set \(first), last set \(last)"))
+        }
+        if let deviation = lift.rpeDeviation {
+            HStack(spacing: CapyTheme.space4) {
+                Text("vs. plan")
+                figure(IOSFormat.signedRPEPoints(deviation))
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func rpeText(_ value: Double?) -> String {
+        value.map { IOSFormat.rpe($0) } ?? "—"
+    }
+
+    private func figure(_ value: String) -> some View {
+        Text(verbatim: value)
+            .monospacedDigit()
+            .fontWeight(.semibold)
+            .foregroundStyle(CapyTheme.ink)
     }
 
     // MARK: - Sections
@@ -87,16 +219,16 @@ struct StrengthSessionOverview: View {
     private func tiles(_ summary: StrengthSessionSummary.Summary) -> some View {
         CapyCard {
             CapyTileRow {
-                RideStatTile(
+                CapyFigure(
                     title: String(localized: "Duration"),
                     value: summary.durationSeconds.map { IOSFormat.stopwatch($0) } ?? "—"
                 )
-                RideStatTile(
+                CapyFigure(
                     title: String(localized: "Plan"),
                     value: summary.planCompletion.map { IOSFormat.wholePercent($0) } ?? "—"
                 )
-                RideStatTile(title: String(localized: "Hard sets"), value: "\(summary.hardSets)")
-                RideStatTile(title: String(localized: "Records"), value: "\(summary.records.count)")
+                CapyFigure(title: String(localized: "Hard sets"), value: "\(summary.hardSets)")
+                CapyFigure(title: String(localized: "Records"), value: "\(summary.records.count)")
             }
         }
     }
@@ -109,7 +241,7 @@ struct StrengthSessionOverview: View {
                     HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
                         // A record is the app's one green (design language §2.3).
                         Image(systemName: "star.fill")
-                            .font(.caption)
+                            .font(.capyCaption)
                             .foregroundStyle(CapyTheme.success)
                         Text(record.name)
                             .font(.capyLabel)
@@ -124,107 +256,6 @@ struct StrengthSessionOverview: View {
                 }
             }
         }
-    }
-
-    private func mainLiftCard(_ lift: StrengthSessionSummary.MainLift) -> some View {
-        CapyCard {
-            VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                CapyAdaptiveStack(alignment: .firstTextBaseline) {
-                    Text(lift.name)
-                        .font(.capyCardTitle)
-                        .foregroundStyle(CapyTheme.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let topSet = lift.topSet {
-                        Text(verbatim: text.topSet(topSet))
-                            .font(.capyCaption)
-                            .foregroundStyle(CapyTheme.muted)
-                    }
-                }
-                CapyTileRow {
-                    oneRMTile(lift)
-                    RideStatTile(
-                        title: String(localized: "RPE first set"),
-                        value: lift.firstWorkingSetRPE.map { IOSFormat.rpe($0) } ?? "—"
-                    )
-                    RideStatTile(
-                        title: String(localized: "RPE last set"),
-                        value: lift.lastSetRPE.map { IOSFormat.rpe($0) } ?? "—"
-                    )
-                }
-                if let deviation = lift.rpeDeviation {
-                    Text("RPE vs. plan: \(IOSFormat.signedRPEPoints(deviation))")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-                if lift.estimatedOneRM == nil {
-                    Label(
-                        "Estimated only from sets at RPE 7 or higher with up to 8 reps.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                }
-            }
-        }
-    }
-
-    /// Today's estimate with its change since the last time, green when up, caution when down.
-    private func oneRMTile(_ lift: StrengthSessionSummary.MainLift) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // A tenth is precision enough for an estimate (raw values read "135.32 kg").
-            ValueUnitText(formatted: lift.estimatedOneRM.map { text.weight(text.roundedToTenth($0)) } ?? "—",
-                          size: .prominent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            // Caption right under the value, as in the neighbouring RPE tiles.
-            Text("e1RM")
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-            if let change = lift.oneRMChange {
-                let rounded = text.roundedChange(change)
-                let tint: Color = rounded == 0
-                    ? CapyTheme.muted
-                    : rounded > 0 ? CapyTheme.success : CapyTheme.cautionText
-                Text(verbatim: text.signedWeight(change))
-                    .font(.capyCaption)
-                    .foregroundStyle(tint)
-                if let date = lift.previousDate {
-                    Text("since \(date.formatted(.dateTime.day().month(.abbreviated)))")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: - Buttons
-
-    private var buttons: some View {
-        VStack(spacing: CapyTheme.space12) {
-            Button(action: onShowSets) {
-                HStack(spacing: 2) {
-                    Text("Show all sets")
-                    Image(systemName: "chevron.right")
-                        .accessibilityHidden(true)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CapyTheme.accentText)
-                .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button(action: onDone) {
-                Text("Done")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accentText)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.top, CapyTheme.space8)
     }
 }
 

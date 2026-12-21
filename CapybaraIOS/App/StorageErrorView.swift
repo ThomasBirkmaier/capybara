@@ -23,10 +23,10 @@ struct StorageErrorView: View {
                     .font(.capyCardTitle)
                     .foregroundStyle(CapyTheme.cautionText)
                 Text("Nothing was deleted. Your training data is still on this iPhone.")
-                    .font(.body.weight(.semibold))
+                    .font(.capyRowTitle.weight(.semibold))
                     .foregroundStyle(CapyTheme.ink)
                 Text("Don't delete Capybara: that would delete your data with it.")
-                    .font(.body.weight(.semibold))
+                    .font(.capyRowTitle.weight(.semibold))
                     .foregroundStyle(CapyTheme.ink)
                 VStack(alignment: .leading, spacing: CapyTheme.space8) {
                     Text("Try this:")
@@ -40,7 +40,7 @@ struct StorageErrorView: View {
                 .foregroundStyle(CapyTheme.muted)
                 if let error {
                     Text("Error code: \(PersistenceController.errorCode(error))")
-                        .font(.caption.monospaced())
+                        .font(.capyCaption.monospaced())
                         .foregroundStyle(CapyTheme.muted)
                         .textSelection(.enabled)
                 }

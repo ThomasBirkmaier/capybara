@@ -30,7 +30,6 @@ extension LiftProgressionView {
         let fromKg = prefs.unit.fromKg
         let workingRuns = LiftProgression.runs(of: points) { $0.workingOneRM != nil }
         let loggedRuns = LiftProgression.runs(of: points) { $0.estimatedOneRM != nil }
-        let hasRecord = points.contains(where: \.isRecord)
         chartCard("Estimated 1RM", unit: prefs.unit.unitLabel) {
             if workingRuns.isEmpty && loggedRuns.isEmpty {
                 emptyNote("Nothing planned or logged for this exercise yet.")
@@ -85,11 +84,6 @@ extension LiftProgressionView {
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("Estimated 1RM"))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
-                if hasRecord {
-                    Text("★ A new estimated max — the same test as the in-session celebration.")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
             }
         }
     }
@@ -164,9 +158,6 @@ extension LiftProgressionView {
                 .frame(height: chartHeight)
                 .accessibilityLabel(Text("RPE"))
                 .accessibilityValue(Text(verbatim: comparisonSummary(comparison)))
-                Text("First working set: the first set at the day's top weight.")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }

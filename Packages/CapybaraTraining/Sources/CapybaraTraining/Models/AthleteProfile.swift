@@ -112,7 +112,7 @@ public final class AthleteProfile {
         powerProfile = updated
     }
 
-    /// Adds values known from an earlier day (Settings › Power profile › History); the current
+    /// Adds values known from an earlier day (the power profile's History); the current
     /// profile stays as it is.
     public func addEarlierPowerProfileValues(_ values: PowerProfile, on day: Date, calendar: Calendar = .current) {
         let start = calendar.startOfDay(for: day)

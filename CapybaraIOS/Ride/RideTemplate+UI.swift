@@ -17,7 +17,7 @@ extension RideTemplate.Category {
 }
 
 extension RideTemplate {
-    /// "Threshold · 52 min · FTP" — the list row's second line.
+    /// "Threshold · 52 min · FTP" — what VoiceOver reads after a library row's name (issue #1000).
     var caption: String {
         var parts = [category.title, RideFormat.minutes(totalSeconds)]
         if let mainReference { parts.append(mainReference.shortTitle) }
@@ -38,17 +38,25 @@ extension RelativePowerTarget {
 struct RideTemplateStrip: View {
     let template: RideTemplate
     var height: CGFloat = 24
+    /// Issue #989: the segment the profile chart reads out; the other bars step back.
+    var highlighted: Int?
+
+    /// The gap between two bars: finer when the ride has many segments.
+    static func spacing(barCount: Int) -> CGFloat {
+        barCount > 40 ? 0.5 : 1.5
+    }
 
     var body: some View {
         let bars = template.strip()
         GeometryReader { proxy in
-            let spacing: CGFloat = bars.count > 40 ? 0.5 : 1.5
+            let spacing = Self.spacing(barCount: bars.count)
             let usable = max(proxy.size.width - spacing * CGFloat(max(bars.count - 1, 0)), 0)
             HStack(alignment: .bottom, spacing: spacing) {
-                ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
+                ForEach(Array(bars.enumerated()), id: \.offset) { index, bar in
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(RideZoneStyle.color(bar.zone))
                         .frame(width: usable * bar.width, height: proxy.size.height * bar.height)
+                        .opacity(RideProfileChartStyle.opacity(index: index, highlighted: highlighted))
                 }
             }
             .frame(maxHeight: .infinity, alignment: .bottom)

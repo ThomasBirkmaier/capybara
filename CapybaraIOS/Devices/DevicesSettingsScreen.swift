@@ -55,9 +55,19 @@ struct DevicesSettingsScreen: View {
                 }
                 shiftingRow
             } header: {
-                Text("Paired")
-            } footer: {
-                Text("Power and cadence come from the power meter; the trainer steps in when it is missing.")
+                // M3: what used to stand under the list and in "Good to know", behind the ⓘ (#1009).
+                HStack(spacing: 0) {
+                    Text("Paired")
+                    CapyInfoButton(
+                        "Good to know",
+                        lines: "Power and cadence come from the power meter; the trainer steps in when it is missing.",
+                        """
+                        Assioma pedals keep only one Bluetooth connection: close other apps that use them \
+                        (ANT+ to a bike computer works alongside).
+                        """,
+                        "A heart-rate strap must not be held exclusively by a watch."
+                    )
+                }
             }
             Section {
                 Button(scanTitle) {
@@ -85,20 +95,6 @@ struct DevicesSettingsScreen: View {
                 }
             }
             bikeComputerSection
-            Section {
-                Text(
-                    """
-                    Assioma pedals keep only one Bluetooth connection: close other apps that use them \
-                    (ANT+ to a bike computer works alongside). A heart-rate strap must not be held \
-                    exclusively by a watch.
-                    """
-                )
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .capyListRow()
-            } header: {
-                Text("Good to know")
-            }
         }
         .textCase(nil)
         .capyListBackground()
@@ -225,8 +221,8 @@ struct DevicesSettingsScreen: View {
     private var edgeFooter: some View {
         Text(
             """
-            A Garmin Edge hands its rides to Capybara under Settings › Import activities, also \
-            the ones Garmin Connect already has. Garmin Connect may stay paired; the Edge is \
+            A Garmin Edge hands its rides to Capybara under Ride › All rides › Import activities, \
+            also the ones Garmin Connect already has. Garmin Connect may stay paired; the Edge is \
             found while it is connected to it.
             """
         )

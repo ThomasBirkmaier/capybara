@@ -4,18 +4,23 @@ import SwiftUI
 /// tab's "Library" and "Recent rides", and the Plan tab's sections (issue #580). It starts at the
 /// screen's one left edge (20 pt) like the cards, and sits `sectionTitleGap` (10 pt) above its
 /// card (issue #956). Instead of the link it can carry a plus that adds to the section (issue
-/// #968, "New block", "Add athlete"); `addLabel` is what VoiceOver reads for it.
+/// #968, "New block", "Add athlete"); `addLabel` is what VoiceOver reads for it. A link that
+/// switches to another tab carries the arrow instead of the chevron (`CapyLinkMark`, issue #1020)
+/// and `tabHint`, which names that tab for VoiceOver.
 struct CapySectionHeader: View {
     let title: String
     var link: String?
+    var tabHint: String?
     var action: () -> Void = {}
     var addLabel: String?
     var onAdd: () -> Void = {}
 
     /// A title, optionally with an "All ›"-style link (the trailing closure is its action).
-    init(title: String, link: String? = nil, action: @escaping () -> Void = {}) {
+    /// `tabHint` marks a link that switches to another tab and is what VoiceOver reads as its hint.
+    init(title: String, link: String? = nil, tabHint: String? = nil, action: @escaping () -> Void = {}) {
         self.title = title
         self.link = link
+        self.tabHint = tabHint
         self.action = action
     }
 
@@ -36,7 +41,7 @@ struct CapySectionHeader: View {
                 Button(action: action) {
                     HStack(spacing: 2) {
                         Text(link)
-                        Image(systemName: "chevron.right")
+                        CapyLinkMark(switchesTab: tabHint != nil)
                     }
                     .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
@@ -47,6 +52,7 @@ struct CapySectionHeader: View {
                     .padding(.vertical, -CapyTheme.space12)
                 }
                 .buttonStyle(.plain)
+                .accessibilityHint(Text(verbatim: tabHint ?? ""))
             } else if let addLabel {
                 Button(action: onAdd) {
                     // The link's type and weight, so the plus matches "All ›" (issue #968).

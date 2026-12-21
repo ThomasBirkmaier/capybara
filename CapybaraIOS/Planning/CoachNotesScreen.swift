@@ -83,7 +83,7 @@ struct CoachNotesPage: View {
             if !open.isEmpty {
                 CoachNotesCard(title: "Right now", changed: open.contains { changes.issues.contains($0.id) }) {
                     ForEach(Array(open.enumerated()), id: \.element.id) { index, issue in
-                        if index > 0 { Divider().overlay(CapyTheme.separator) }
+                        if index > 0 { CapyRowDivider(insidePaddedCard: true) }
                         CoachIssueView(issue: issue)
                     }
                 }
@@ -442,7 +442,7 @@ private struct CoachPreferencesView: View {
                         .font(.capyLabel)
                         .foregroundStyle(tint)
                         .padding(.horizontal, CapyTheme.space12)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, CapyTheme.space8)
                         .capyTagBackground(tint.opacity(0.14))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -485,7 +485,7 @@ private struct CoachPastIssuesCard: View {
                 .accessibilityHint(isOpen ? Text("Hides them") : Text("Shows them"))
                 if isOpen {
                     ForEach(issues) { issue in
-                        Divider().overlay(CapyTheme.separator)
+                        CapyRowDivider(insidePaddedCard: true)
                         VStack(alignment: .leading, spacing: CapyTheme.space4) {
                             Text(verbatim: issue.title)
                                 .font(.capyRowTitle.weight(.semibold))

@@ -12,7 +12,7 @@ import CapybaraTraining
 /// directly observed max — the headline and copy name it as an estimate ("Estimated new max"),
 /// and a provenance line beneath the value names the set it was derived from ("from 80 kg × 6 @
 /// RPE 6.5"). The word on THIS card is "Estimated" (the issue's own proposed headline); the value
-/// adopting writes still carries `OneRepMaxSettingsScreen`'s "Projected" caption in the 1RM
+/// adopting writes still carries the "Projected" caption (`OneRepMaxEstimateHint`) in the 1RM
 /// history. Same non-observed provenance named at both surfaces, not one shared string — don't
 /// "unify" them without first deciding which of the two words wins.
 ///
@@ -82,7 +82,7 @@ struct OneRepMaxCelebrationView: View {
 
             // swiftlint:disable:next line_length
             Text("from \(IOSFormat.weight(sourceWeight, unit: prefs.unit)) \(prefs.unit.unitLabel) × \(sourceReps) @ RPE \(IOSFormat.rpe(sourceRPE))")
-                .font(.footnote)
+                .font(.capyCaption)
                 .foregroundStyle(CapyTheme.muted)
                 .multilineTextAlignment(.center)
 
@@ -95,7 +95,7 @@ struct OneRepMaxCelebrationView: View {
                 .font(.capyTag)
                 .foregroundStyle(CapyTheme.success)
                 .padding(.horizontal, CapyTheme.space12)
-                .padding(.vertical, 6)
+                .padding(.vertical, CapyTheme.space8)
                 .background(
                     CapyTheme.successTint,
                     in: RoundedRectangle(cornerRadius: CapyTheme.radiusTag, style: .continuous)
@@ -103,14 +103,14 @@ struct OneRepMaxCelebrationView: View {
             }
 
             Text("Previous best \(IOSFormat.weight(previousValue, unit: prefs.unit)) \(prefs.unit.unitLabel)")
-                .font(.footnote)
+                .font(.capyCaption)
                 .foregroundStyle(CapyTheme.muted)
 
             VStack(spacing: 10) {
                 PrimaryTintButton(title: "Adopt new max", expands: true, action: onAdopt)
 
                 Button("Not now", action: onDismiss)
-                    .font(.subheadline.weight(.medium))
+                    .font(.capyLabel.weight(.medium))
                     .foregroundStyle(CapyTheme.muted)
             }
             .padding(.top, CapyTheme.space4)

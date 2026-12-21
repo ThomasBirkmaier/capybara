@@ -81,7 +81,7 @@ struct CalendarPickerSheet: View {
             Spacer(minLength: 0)
             if calendar.calendarIdentifier == lastUsedIdentifier {
                 Image(systemName: "checkmark")
-                    .font(.body.weight(.semibold))
+                    .font(.capyRowTitle.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
             }
         }

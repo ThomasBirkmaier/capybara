@@ -160,19 +160,23 @@ extension BlockWeekStrip {
         let weeks = block.sortedCycles.map { cycle in
             WeekInput(
                 id: cycle.id, name: cycle.name, isDeload: cycle.isDeloadWeek,
-                sessions: cycle.days.map { day in
-                    Session(
-                        id: day.id, date: day.date, kind: day.isCycling ? .ride : .strength,
-                        status: day.status,
-                        isAbandonedRide: day.isCycling && day.rideOrigin != nil && day.status == .planned
-                            && day.startedAt == nil && day.rideResult == nil
-                    )
-                }
+                sessions: cycle.days.map(session(for:))
             )
         }
         return strip(
             weeks: weeks, pendingWeeks: BlockPlanner.pendingIterationCount(in: block),
             today: today, calendar: calendar
+        )
+    }
+
+    /// A day of a block as the strip reads it; `BlockOutcome` counts the same sessions.
+    @MainActor
+    public static func session(for day: TrainingDay) -> Session {
+        Session(
+            id: day.id, date: day.date, kind: day.isCycling ? .ride : .strength,
+            status: day.status,
+            isAbandonedRide: day.isCycling && day.rideOrigin != nil && day.status == .planned
+                && day.startedAt == nil && day.rideResult == nil
         )
     }
 }

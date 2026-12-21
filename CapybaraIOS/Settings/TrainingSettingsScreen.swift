@@ -71,25 +71,17 @@ struct TrainingSettingsScreen: View {
 
     var body: some View {
         List {
-            if let profile = profiles.ownProfile {
-                Section {
+            // M3: name, unit and weight step in one group, without standing sentences; only a
+            // name error shows below it.
+            Section {
+                if let profile = profiles.ownProfile {
                     settingRow(title: "Name", value: profile.name) {
                         editingName = true
                     }
-                } footer: {
-                    Text(nameError ?? String(
-                        localized: "Shown in Progress beside coached athletes and in the Claude exchange."
-                    ))
                 }
-            }
-            Section {
                 settingRow(title: "Unit", value: Self.unitLabel(prefs.unit)) {
                     activePicker = .unit
                 }
-            } footer: {
-                Text("Weights throughout the app display and are entered in this unit.")
-            }
-            Section {
                 settingRow(
                     title: "Weight step",
                     value: Self.weightStepLabel(prefs.stepInUnit, unit: prefs.unit)
@@ -97,30 +89,33 @@ struct TrainingSettingsScreen: View {
                     activePicker = .weightStep
                 }
             } footer: {
-                Text("Smallest increment when adjusting a weight by swipe or arrows, in training and 1-rep-max entry.")
+                if let nameError {
+                    Text(nameError)
+                }
             }
             Section {
                 Toggle("Sound at the end", isOn: $restSound)
                     .capyListRow()
             } header: {
-                Text("Rest timer")
+                HStack(spacing: 0) {
+                    Text("Rest timer")
+                    CapyInfoButton(
+                        "How the rest timer works",
+                        lines: """
+                        A rest starts after every logged set: your last rest for that exercise, \
+                        otherwise 3 minutes after a main lift and 90 seconds after everything else.
+                        """,
+                        "Its end, and the end of a hold, vibrates and plays a soft tone."
+                    )
+                }
             } footer: {
-                VStack(alignment: .leading, spacing: CapyTheme.space8) {
+                if notificationsRefused {
                     Text(
                         """
-                        A rest starts after every logged set: your last rest for that exercise, \
-                        otherwise 3 minutes after a main lift and 90 seconds after everything else. \
-                        Its end, and the end of a hold, vibrates and plays a soft tone.
+                        Notifications are off for Capybara, so the end of a rest can't sound \
+                        while the phone is locked. You can turn them on in the Settings app.
                         """
                     )
-                    if notificationsRefused {
-                        Text(
-                            """
-                            Notifications are off for Capybara, so the end of a rest can't sound \
-                            while the phone is locked. You can turn them on in the Settings app.
-                            """
-                        )
-                    }
                 }
             }
             // Issue #751: the own profile's sheet color; a coached athlete's is on their page.
@@ -130,8 +125,6 @@ struct TrainingSettingsScreen: View {
                         .capyListRow()
                 } header: {
                     Text("PDF export")
-                } footer: {
-                    Text("The accent color of your printed week sheets.")
                 }
             }
         }
@@ -176,9 +169,7 @@ struct TrainingSettingsScreen: View {
                 Spacer(minLength: 0)
                 Text(verbatim: value)
                     .foregroundStyle(CapyTheme.muted)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(CapyTheme.faint)
+                CapyRowChevron()
             }
             .contentShape(Rectangle())
         }

@@ -2,133 +2,74 @@ import SwiftUI
 import Charts
 import CapybaraTraining
 
-// Issue #726: the "Power curve" card on the Progress tab — the best power from 15 s to 60 min of
-// a week, month or year against all time, as a radar — and its detail page with the classic
-// power curve. Every number comes from `PowerCurve` in the package; the views only draw and page.
+// Issue #726: the "Power curve" card on the Progress tab's bike page — the best power from 15 s to
+// 60 min of a week, month or year against all time, as a radar — and, since issue #987 on the same
+// page, the classic curve of the same period, read under the finger. Every number comes from
+// `PowerCurve` in the package; the views only draw and page.
 
+/// The radar card. The bike page holds the period and the tapped spoke, so the curve under it
+/// follows both.
 struct ProgressPowerCurveCard: View {
-    let rides: [PowerCurve.RideCurve]
-    /// Opens the detail page on the shown period.
-    let onOpen: (TrainingTime.Scale, Date?) -> Void
-
-    @State private var scale: TrainingTime.Scale = .month
-    /// A date inside the shown period; nil follows today.
-    @State private var anchor: Date?
+    let overview: PowerCurve.Overview
+    @Binding var scale: TrainingTime.Scale
     /// The tapped spoke, an index of `PowerCurve.durations`.
-    @State private var selected: Int?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let selected: Int?
+    let onSelect: (Int) -> Void
+    let page: (Int) -> Void
 
     var body: some View {
-        let overview = PowerCurve.overview(rides: rides, scale: scale, anchor: anchor ?? Date())
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                StatsCardTitle("Power curve")
-                ProgressScaleSegmented(scale: $scale)
-                PowerCurvePager(overview: overview) { page($0) }
-                PowerCurveRadar(overview: overview, selected: selected) { index in
-                    selected = selected == index ? nil : index
+                HStack(alignment: .firstTextBaseline) {
+                    StatsCardTitle("Power curve")
+                    Spacer(minLength: CapyTheme.space8)
+                    Text(verbatim: PowerCurveText.ridesCount(overview.period.rides))
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
+                ProgressScaleSegmented(scale: $scale)
+                PowerCurvePager(overview: overview, page: page)
+                PowerCurveRadar(overview: overview, selected: selected, onSelect: onSelect)
                 PowerCurveAreaLegend()
                 PowerCurveLegend(overview: overview, showsPrevious: false)
-                PowerCurveDetail(overview: overview, selected: selected)
-                Button {
-                    onOpen(scale, anchor)
-                } label: {
-                    HStack(spacing: 2) {
-                        Text("Power curve over time")
-                        Image(systemName: "chevron.right")
-                            .accessibilityHidden(true)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accentText)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(PowerCurvePaging.swipe(overview) { page($0) })
+            .simultaneousGesture(PowerCurvePaging.swipe(overview, page: page))
         }
-        .onChange(of: scale) {
-            // Issue #961: in the same motion as the scale switch.
-            withAnimation(ProgressScaleSegmented.animation(reduceMotion: reduceMotion)) {
-                anchor = nil
-                selected = nil
-            }
-        }
-    }
-
-    private func page(_ count: Int) {
-        anchor = PowerCurve.anchor(scale, from: anchor, by: count)
     }
 }
 
-/// The detail page: the classic power curve of the period, the period before dashed, and every
-/// duration in a table.
-struct ProgressPowerCurveScreen: View {
-    let rides: [PowerCurve.RideCurve]
+/// The period's curve under the radar: duration on a logarithmic axis, the period before dashed.
+/// Holding a finger on it reads a duration (issue #987, in place of the former table); it has no
+/// paging swipe of its own, so a drag across it only reads.
+struct ProgressPowerCurveLineCard: View {
+    let overview: PowerCurve.Overview
+    /// The spoke tapped on the radar, drawn as a larger point.
+    let selected: Int?
 
-    @State private var scale: TrainingTime.Scale
-    @State private var anchor: Date?
-    /// The duration picked in the chart, in seconds.
-    @State private var selectedSeconds: Double?
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 240
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init(rides: [PowerCurve.RideCurve], scale: TrainingTime.Scale, anchor: Date?) {
-        self.rides = rides
-        _scale = State(initialValue: scale)
-        _anchor = State(initialValue: anchor)
-    }
-
-    private var selected: Int? {
-        selectedSeconds.map { PowerCurve.nearestIndex(seconds: $0) }
-    }
 
     var body: some View {
-        let overview = PowerCurve.overview(rides: rides, scale: scale, anchor: anchor ?? Date())
-        ScrollView {
-            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
-                CapyCard {
-                    VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                        ProgressScaleSegmented(scale: $scale)
-                        // Swiping pages only on the pager: across the chart a drag picks a duration.
-                        PowerCurvePager(overview: overview) { page($0) }
-                            .contentShape(Rectangle())
-                            .simultaneousGesture(PowerCurvePaging.swipe(overview) { page($0) })
-                        PowerCurveChart(overview: overview, selected: selected, selectedSeconds: $selectedSeconds)
-                            .frame(height: chartHeight)
-                        PowerCurveLegend(overview: overview, showsPrevious: true)
-                        PowerCurveDetail(overview: overview, selected: selected)
-                    }
+        CapyCard {
+            VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                HStack(spacing: 0) {
+                    StatsCardTitle("Power curve as a line")
+                    CapyInfoButton(
+                        "How the curve is worked out",
+                        lines: """
+                            The best average power over each duration, from every ride with power: trained \
+                            in Capybara and imported. A second without power counts as 0 W. Touch and hold \
+                            the curve to read a duration.
+                            """
+                    )
                 }
-                PowerCurveTable(overview: overview)
-                Text("""
-                    The best average power over each duration, from every ride with power: trained \
-                    in Capybara and imported. A second without power counts as 0 W.
-                    """)
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, CapyTheme.space16)
-            .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.bottom, CapyTheme.sectionGap)
-        }
-        .background(CapyTheme.background)
-        .navigationTitle("Power curve")
-        .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: scale) {
-            // Issue #961: in the same motion as the scale switch, so the lines morph in one go.
-            withAnimation(ProgressScaleSegmented.animation(reduceMotion: reduceMotion)) {
-                anchor = nil
-                selectedSeconds = nil
+                PowerCurveChart(overview: overview, selected: selected)
+                    .frame(height: chartHeight)
+                PowerCurveLegend(overview: overview, showsPrevious: true)
             }
         }
-    }
-
-    private func page(_ count: Int) {
-        anchor = PowerCurve.anchor(scale, from: anchor, by: count)
     }
 }
 
@@ -204,44 +145,6 @@ private struct PowerCurveAreaLegend: View {
     }
 }
 
-/// The tapped duration, or the period at a glance.
-private struct PowerCurveDetail: View {
-    let overview: PowerCurve.Overview
-    let selected: Int?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space4) {
-            if let selected {
-                Text(verbatim: PowerCurveText.selectedTitle(overview, index: selected))
-                    .font(.capyLabel.weight(.semibold))
-                    .foregroundStyle(CapyTheme.ink)
-                Text(verbatim: PowerCurveText.selectedDetail(overview, index: selected))
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-            } else if overview.period.rides > 0 {
-                Text(verbatim: PowerCurveText.ridesCount(overview.period.rides))
-                    .font(.capyLabel.weight(.semibold))
-                    .foregroundStyle(CapyTheme.ink)
-                if let extremes = overview.closestAndFurthest {
-                    Text(verbatim: PowerCurveText.extremes(overview, extremes))
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-            } else {
-                Text("No ride with power in this period. The pale shape shows your bests of all time.")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(CapyTheme.space12)
-        .background(
-            RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous).fill(CapyTheme.surfaceRaised)
-        )
-    }
-}
-
 // MARK: - Radar
 
 /// Ride data in the ride color (#957): the period strong, all time pale, the period before a
@@ -279,7 +182,8 @@ private struct PowerCurveRadar: View {
     let selected: Int?
     let onSelect: (Int) -> Void
 
-    @ScaledMetric(relativeTo: .caption) private var labelRoom: CGFloat = 50
+    /// Room for the labels outside the rim: three lines on the tapped spoke (issue #987).
+    @ScaledMetric(relativeTo: .caption) private var labelRoom: CGFloat = 58
 
     private static let count = PowerCurve.durations.count
     private static let step = 2 * Double.pi / Double(count)
@@ -290,7 +194,7 @@ private struct PowerCurveRadar: View {
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             // The labels stop growing at xxxLarge (see `label`), and so does the room kept for them:
             // beyond that they would overlap and leave no room for the shape.
-            let radius = max(40, min(size.width, size.height) / 2 - min(labelRoom, 68))
+            let radius = max(40, min(size.width, size.height) / 2 - min(labelRoom, 78))
             Canvas { context, _ in
                 draw(in: &context, center: center, radius: radius)
             } symbols: {
@@ -311,7 +215,9 @@ private struct PowerCurveRadar: View {
         .aspectRatio(1.05, contentMode: .fit)
         .accessibilityElement()
         .accessibilityLabel(Text("Power curve"))
-        .accessibilityValue(Text(verbatim: PowerCurveText.accessibilityValue(overview)))
+        // With a spoke picked, its full reading, as the grey box used to show it (issue #987).
+        .accessibilityValue(Text(verbatim: selected.map { PowerCurveText.spokeAccessibilityValue(overview, index: $0) }
+            ?? PowerCurveText.accessibilityValue(overview)))
         // Review re-check (L39): swiping up and down picks the spokes, as a tap does.
         .accessibilityHint(Text("Swipe up or down to pick a duration."))
         .accessibilityAdjustableAction { direction in
@@ -409,7 +315,8 @@ private struct PowerCurveRadar: View {
         return path
     }
 
-    /// The duration over the period's watts, aligned away from the centre.
+    /// The duration over the period's watts, aligned away from the centre; the tapped spoke adds
+    /// the share of the best (issue #987, in place of the grey box under the radar).
     private func label(_ index: Int) -> some View {
         let horizontal = Self.direction(index).dx
         let alignment: HorizontalAlignment = horizontal > 0.3 ? .leading : horizontal < -0.3 ? .trailing : .center
@@ -419,9 +326,15 @@ private struct PowerCurveRadar: View {
                 .font(.capyMicro)
                 .foregroundStyle(CapyTheme.muted)
             Text(verbatim: watts.map(PowerCurveText.watts) ?? "–")
-                .font(.caption.weight(.semibold))
+                .font(.capyLegend.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(index == selected ? CapyTheme.accentText : CapyTheme.ink)
+            if index == selected, let share = overview.reading(at: index).share {
+                Text(verbatim: PowerCurveText.percent(share))
+                    .font(.capyMicro.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(CapyTheme.accentText)
+            }
         }
         .lineLimit(1)
         .fixedSize()
@@ -436,7 +349,6 @@ private struct PowerCurveRadar: View {
 private struct PowerCurveChart: View {
     let overview: PowerCurve.Overview
     let selected: Int?
-    @Binding var selectedSeconds: Double?
 
     private struct Point: Identifiable {
         var seconds: Double
@@ -468,6 +380,37 @@ private struct PowerCurveChart: View {
     /// The same for every period of the scale (issue #871), so paging never moves the axis.
     private var domain: ClosedRange<Double> {
         PowerCurve.axisDomain(overview.axisWatts)
+    }
+
+    /// The period's watts with their share of the best, the best with its day, the period before.
+    private func readout(_ index: Int) -> ChartReadoutContent<Double>? {
+        let reading = overview.reading(at: index)
+        var rows: [ChartReadoutRow] = []
+        if let watts = reading.periodWatts {
+            let value = reading.share.map { "\(PowerCurveText.watts(watts)) · \(PowerCurveText.percent($0))" }
+                ?? PowerCurveText.watts(watts)
+            rows.append(ChartReadoutRow(
+                TimeText.shortPeriodTitle(overview.scale, overview.interval), value,
+                color: PowerCurveStyle.periodLine, y: Double(watts)
+            ))
+        }
+        if let best = reading.bestWatts {
+            rows.append(ChartReadoutRow(
+                PowerCurveText.bestLabel(reading.bestDate), PowerCurveText.watts(best),
+                color: PowerCurveStyle.allTimeLine, y: Double(best)
+            ))
+        }
+        if overview.previous.rides > 0, let previous = reading.previousWatts {
+            rows.append(ChartReadoutRow(
+                TimeText.shortPeriodTitle(overview.scale, overview.previousInterval), PowerCurveText.watts(previous),
+                color: PowerCurveStyle.previousLine, y: Double(previous)
+            ))
+        }
+        guard !rows.isEmpty else { return nil }
+        return ChartReadoutContent(
+            x: Double(PowerCurve.durations[reading.index]), title: PowerCurveText.longDuration(reading.index),
+            rows: rows
+        )
     }
 
     var body: some View {
@@ -512,11 +455,6 @@ private struct PowerCurveChart: View {
                     .foregroundStyle(PowerCurveStyle.periodLine)
                     .symbolSize(point.seconds == selected.map { Double(PowerCurve.durations[$0]) } ? 60 : 20)
             }
-            if let selected {
-                RuleMark(x: .value("Duration", Double(PowerCurve.durations[selected])))
-                    .foregroundStyle(CapyTheme.ink)
-                    .lineStyle(StrokeStyle(lineWidth: 1))
-            }
         }
         .chartXScale(domain: 15...3_600, type: .log)
         .chartYScale(domain: domain, type: .log)
@@ -544,62 +482,13 @@ private struct PowerCurveChart: View {
                 .foregroundStyle(CapyTheme.muted)
             }
         }
-        .chartXSelection(value: $selectedSeconds)
-        .accessibilityLabel(Text("Power curve"))
-        .accessibilityValue(Text(verbatim: PowerCurveText.accessibilityValue(overview)))
-    }
-}
-
-/// Every duration: the period's watts, the best of all time with its day and the share.
-private struct PowerCurveTable: View {
-    let overview: PowerCurve.Overview
-
-    var body: some View {
-        CapyCard {
-            VStack(alignment: .leading, spacing: CapyTheme.space8) {
-                HStack {
-                    Text("Duration").frame(maxWidth: .infinity, alignment: .leading)
-                    Text(verbatim: TimeText.shortPeriodTitle(overview.scale, overview.interval))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    Text("Best").frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .capySubhead()
-                .foregroundStyle(CapyTheme.muted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                let shares = overview.period.shares(of: overview.allTime)
-                ForEach(PowerCurve.durations.indices, id: \.self) { index in
-                    Rectangle()
-                        .fill(CapyTheme.separator)
-                        .frame(height: CapyTheme.hairlineWidth)
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(verbatim: PowerCurveText.longDuration(index))
-                            .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            ValueUnitText(formatted: overview.period.watts[index].map(PowerCurveText.watts) ?? "–")
-                            if let share = shares[index] {
-                                Text(verbatim: PowerCurveText.percent(share))
-                                    .font(.capyCaption)
-                                    .foregroundStyle(CapyTheme.muted)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            ValueUnitText(formatted: overview.allTime.watts[index].map(PowerCurveText.watts) ?? "–")
-                            if let date = overview.allTime.dates[index] {
-                                Text(verbatim: PowerCurveText.day(date))
-                                    .font(.capyCaption)
-                                    .foregroundStyle(CapyTheme.muted)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
+        // Issue #987: the shared readout (#865) in place of the former table, snapped to the
+        // nearest duration on the logarithmic axis.
+        .chartReadout(Double.self) { seconds in
+            readout(PowerCurve.nearestIndex(seconds: seconds))
         }
+        .accessibilityLabel(Text("Power curve as a line"))
+        .accessibilityValue(Text(verbatim: PowerCurveText.curveAccessibilityValue(overview)))
     }
 }
 
@@ -637,38 +526,45 @@ enum PowerCurveText {
     }
 
     static func ridesCount(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 ride with power") : String(localized: "\(count) rides with power")
-    }
-
-    /// "Closest to your best at 45 min (86 %), furthest at 30 s (40 %). Tap a spoke for details."
-    static func extremes(_ overview: PowerCurve.Overview, _ extremes: (closest: Int, furthest: Int)) -> String {
-        let shares = overview.period.shares(of: overview.allTime)
-        let closest = percent(shares[extremes.closest] ?? 0)
-        let furthest = percent(shares[extremes.furthest] ?? 0)
-        let closestName = longDuration(extremes.closest)
-        let furthestName = longDuration(extremes.furthest)
-        return String(
-            localized: "Closest to your best at \(closestName) (\(closest)), furthest at \(furthestName) (\(furthest))."
-        )
-    }
-
-    /// "5 min · 227 W"
-    static func selectedTitle(_ overview: PowerCurve.Overview, index: Int) -> String {
-        let value = overview.period.watts[index].map(watts) ?? String(localized: "no ride")
-        return "\(longDuration(index)) · \(value)"
-    }
-
-    /// "91 % of your best. Ridden 13 Oct 2026; best 251 W on 7 Sep 2025."
-    static func selectedDetail(_ overview: PowerCurve.Overview, index: Int) -> String {
-        var parts: [String] = []
-        if let share = overview.period.shares(of: overview.allTime)[index],
-           let date = overview.period.dates[index] {
-            parts.append(String(localized: "\(percent(share)) of your best, ridden \(day(date))."))
+        switch count {
+        case 0: String(localized: "No rides with power")
+        case 1: String(localized: "1 ride with power")
+        default: String(localized: "\(count) rides with power")
         }
-        if let best = overview.allTime.watts[index], let date = overview.allTime.dates[index] {
-            parts.append(String(localized: "Best \(watts(best)) on \(day(date))."))
+    }
+
+    /// "Best · 7 Sep 2025" in the curve's readout; "Best" alone without a day.
+    static func bestLabel(_ date: Date?) -> String {
+        guard let date else { return String(localized: "Best") }
+        return String(localized: "Best · \(day(date))")
+    }
+
+    /// VoiceOver on the radar with a spoke picked: "5 min, 227 W, 91 % of your best. Best 251 W on
+    /// 7 Sep 2025."
+    static func spokeAccessibilityValue(_ overview: PowerCurve.Overview, index: Int) -> String {
+        let reading = overview.reading(at: index)
+        var parts = [longDuration(index)]
+        parts.append(reading.periodWatts.map(watts) ?? String(localized: "no ride"))
+        if let share = reading.share {
+            parts.append(String(localized: "\(percent(share)) of your best"))
         }
-        return parts.joined(separator: " ")
+        var text = parts.joined(separator: ", ") + "."
+        if let best = reading.bestWatts, let date = reading.bestDate {
+            text += " " + String(localized: "Best \(watts(best)) on \(day(date)).")
+        }
+        return text
+    }
+
+    /// VoiceOver on the curve: every duration with the period's watts, their share and the best.
+    static func curveAccessibilityValue(_ overview: PowerCurve.Overview) -> String {
+        PowerCurve.durations.indices.compactMap { index in
+            let reading = overview.reading(at: index)
+            guard let best = reading.bestWatts else { return nil }
+            let period = reading.periodWatts.map(watts) ?? String(localized: "no ride")
+            let share = reading.share.map { " (\(percent($0)))" } ?? ""
+            return String(localized: "\(longDuration(index)): \(period)\(share), best \(watts(best))")
+        }
+        .joined(separator: "; ")
     }
 
     /// VoiceOver: the period's watts per duration.

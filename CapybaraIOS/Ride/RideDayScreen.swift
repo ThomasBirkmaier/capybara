@@ -9,7 +9,8 @@ import CapybaraTraining
 /// (`RideSessionView`). Ridden: the plan plus the result.
 ///
 /// The plan is read-only — rides are planned by Claude and arrive through the plan import. The
-/// toolbar menu logs a ride done without the app, skips it, reopens it, or deletes it (#569).
+/// toolbar menu logs a ride done without the app, skips it, swaps a ride not yet begun for one
+/// from the library, reopens it, or deletes it (#569).
 ///
 /// Pushed wherever a strength day would open `PlanDayScreen` or `TrainingSessionScreen` (see
 /// `SessionDestination`/`PlanDayDestination`), so it shares the strength session's stopwatch
@@ -56,6 +57,12 @@ struct RideDayScreen: View {
     @State private var showSaveFailure = false
     /// Issue #831: "Edit RPE" in the menu unlocks the ridden page's RPE scale.
     @State private var editsRPE = false
+    /// Issue #1043: the ridden page's share image, offered in the menu.
+    @State private var rideImage = RideImageControl()
+    /// "Swap ride" in the menu: the library picker for this day.
+    @State private var ridePick: RidePickRequest?
+    /// Issue #999: the day's form sheet, opened from the button beside Start.
+    @State private var showsForm = false
 
     /// Which summary the sheet shows: the end of a live ride, or a ride logged afterwards.
     private struct SummaryRequest: Identifiable {
@@ -112,16 +119,6 @@ struct RideDayScreen: View {
                             CapyEmptyState.page("Ride not found", message: "It may have been deleted.")
                         }
                     }
-                    .safeAreaInset(edge: .bottom) {
-                        if allowsStart, let day, day.status == .planned, day.hasRidePlan {
-                            startButton(day)
-                                .padding(.horizontal, CapyTheme.screenMargin)
-                                .padding(.vertical, CapyTheme.space8)
-                                // Opaque like DayPreviewSheet's, so the plan scrolls away behind the button instead of
-                                // showing through its translucent tint wash (design language §6).
-                                .background(CapyTheme.background)
-                        }
-                    }
                     // Issue #831: "Edit RPE" brings the unlocked scale into view.
                     .onChange(of: editsRPE) { _, edits in
                         guard edits else { return }
@@ -131,7 +128,29 @@ struct RideDayScreen: View {
             }
         }
         .background(CapyTheme.background)
-        // Issue #464/#485: a ride from the Ride tab, or one opened with "Ride now", opens on the
+        // Issue #1043: the answer of "Save to Photos" from the menu, for a moment.
+        .overlay(alignment: .bottom) {
+            if let status = rideImage.status {
+                Text(status)
+                    .font(.capyLabel)
+                    .foregroundStyle(CapyTheme.ink)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, CapyTheme.space16)
+                    .padding(.vertical, CapyTheme.space12)
+                    .background(Capsule().fill(CapyTheme.surfaceRaised))
+                    .padding(.horizontal, CapyTheme.screenMargin)
+                    .padding(.bottom, CapyTheme.space16)
+                    .transition(.opacity)
+                    .task(id: status) {
+                        AccessibilityNotification.Announcement(status).post()
+                        try? await Task.sleep(for: .seconds(3))
+                        guard !Task.isCancelled else { return }
+                        withAnimation { rideImage.status = nil }
+                    }
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: rideImage.status)
+        // Issue #464/#485: a ride from the Ride tab, or one opened elsewhere with "Start ride", opens on the
         // ride screen, ready to start.
         .task(id: dayID) {
             let asked = router.readyRideDayID == dayID
@@ -163,6 +182,9 @@ struct RideDayScreen: View {
         // Issue #451: a ridden day goes to Strava as a FIT file, like a strength session.
         .trainingStravaExportToolbar(day: day)
         .sessionDeleteConfirmation($dayToDelete)
+        .sheet(item: $ridePick) { request in
+            RidePickerSheet(request: request)
+        }
         .confirmationDialog("Skip this ride?", isPresented: $confirmsSkip, titleVisibility: .visible) {
             Button(String(localized: "Skip — discard what was ridden"), role: .destructive) {
                 if let day { skipRide(day) }
@@ -279,8 +301,40 @@ struct RideDayScreen: View {
         readyFreeRide = nil
     }
 
+    /// Start, with the day's form beside it until the ride starts (issue #999), under the chart.
+    /// One row while it fits; otherwise (large text) the form above a full-width Start.
+    private func bottomActions(_ day: TrainingDay) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: CapyTheme.rowGap) {
+                formButton(day)
+                startButton(day)
+            }
+            VStack(alignment: .leading, spacing: CapyTheme.space8) {
+                formButton(day)
+                startButton(day)
+            }
+        }
+        .sheet(isPresented: $showsForm) {
+            DailyFormSheet(
+                scaling: Binding(
+                    get: { day.rideScaling?.scaling ?? DailyScaling() },
+                    set: { RideDayActions.setForm($0, on: day, context: modelContext) }
+                ),
+                profile: day.rideTemplate == nil ? nil : currentPowerProfile,
+                template: day.rideTemplate
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func formButton(_ day: TrainingDay) -> some View {
+        if offersForm(day) {
+            DailyFormButton(scaling: day.rideScaling?.scaling ?? DailyScaling()) { showsForm = true }
+        }
+    }
+
     /// "Start ride" on the hosting route opens the ride screen, ready to start (issue #485);
-    /// elsewhere "Ride now" opens (or returns to) that route, ready too.
+    /// elsewhere the same "Start ride" opens (or returns to) that route, ready too (issue #1032).
     @ViewBuilder
     private func startButton(_ day: TrainingDay) -> some View {
         if hostsSession {
@@ -289,7 +343,9 @@ struct RideDayScreen: View {
             }
         } else {
             let underWay = isUnderWay(day)
-            PrimaryTintButton(title: underWay ? "Back to ride" : "Ride now", systemImage: "bicycle", expands: true) {
+            PrimaryTintButton(
+                title: underWay ? "Back to ride" : "Start ride", systemImage: "play.fill", expands: true
+            ) {
                 if !underWay { router.readyRideDayID = dayID }
                 router.openWorkout(dayID: dayID)
             }
@@ -331,31 +387,16 @@ struct RideDayScreen: View {
         // Planned: the targets with today's form; ridden: what the ride ran against.
         let segments = day.previewRideSegments(profile: currentPowerProfile)
         VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
-            VStack(alignment: .leading, spacing: CapyTheme.space4) {
-                HStack {
-                    Text("\(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · Ride")
-                        .font(.capyLabel.weight(.medium))
-                        .foregroundStyle(CapyTheme.muted)
-                    Spacer(minLength: CapyTheme.space8)
-                    // Issue #788: a planned ride moves to any day from here, before the block's
-                    // start too (which starts the block, after a question).
-                    if day.status == .planned, !isUnderWay(day), allowsStart {
-                        PlanSessionDatePicker(day: day)
-                    }
-                }
-                Text(day.rideName.isEmpty ? String(localized: "Ride") : day.rideName)
-                    .font(.capyTabTitle)
-                    .foregroundStyle(CapyTheme.ink)
-            }
-            .padding(.top, CapyTheme.space8)
-
-            CapyFlow(spacing: CapyTheme.space8) {
-                CapyChip(label: RideFormat.minutes(segments.totalSeconds))
-                CapyChip(label: String(localized: "\(segments.count) segments"))
-                if let hold = RideHoldText.chip(segments) { CapyChip(label: hold) }
-                if day.status != .planned {
-                    CapyChip(label: day.status == .completed
-                        ? String(localized: "Done") : String(localized: "Skipped"))
+            // Issue #1032: the head every day page shares.
+            DayPageHeader(
+                date: day.date, kind: String(localized: "Ride"), week: day.cycle?.name,
+                title: day.rideName.isEmpty ? String(localized: "Ride") : day.rideName,
+                chips: chips(day, segments: segments)
+            ) {
+                // Issue #788: a planned ride moves to any day from here, before the block's
+                // start too (which starts the block, after a question).
+                if day.status == .planned, !isUnderWay(day), allowsStart {
+                    PlanSessionDatePicker(day: day)
                 }
             }
 
@@ -363,14 +404,31 @@ struct RideDayScreen: View {
                 // Issue #473: the ridden day shows its overview instead of the plan; since #628 the
                 // same activity page as an imported ride.
                 planNote(day)
-                RiddenRidePage(day: day, editsRPE: $editsRPE) { dismiss() }
+                RiddenRidePage(day: day, editsRPE: $editsRPE, image: $rideImage)
             } else {
                 formSection(day)
                 plan(segments)
+                // Issue #999: form and Start right under the chart, in the page, not pinned.
+                if allowsStart, day.status == .planned, day.hasRidePlan {
+                    bottomActions(day)
+                }
                 planNote(day)
             }
 
         }
+    }
+
+    /// Duration, segments, the heart-rate hold and, once resolved, Done or Skipped.
+    private func chips(_ day: TrainingDay, segments: [RideSegment]) -> [String] {
+        var chips = [
+            RideFormat.minutes(segments.totalSeconds),
+            String(localized: "\(segments.count) segments")
+        ]
+        if let hold = RideHoldText.chip(segments) { chips.append(hold) }
+        if day.status != .planned {
+            chips.append(day.status == .completed ? String(localized: "Done") : String(localized: "Skipped"))
+        }
+        return chips
     }
 
     /// The plan's note (Claude's, #446).
@@ -390,22 +448,20 @@ struct RideDayScreen: View {
         }
     }
 
-    /// The planned segments: the profile strip and the table.
+    /// The planned segments: the profile chart to read them from (issue #989, in place of the
+    /// segment table), or, at the accessibility sizes, the segments as a list (#698).
     @ViewBuilder
     private func plan(_ segments: [RideSegment]) -> some View {
         if !segments.isEmpty {
             CapyCard {
-                RideProfileStrip(segments: segments, height: 58, profile: currentPowerProfile)
-            }
-            CapyCard {
-                // The four columns don't fit beside each other at the accessibility sizes (#698).
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
                     if dynamicTypeSize.isAccessibilitySize {
-                        segmentList(segments)
+                        RideProfileStrip(segments: segments, height: 58, profile: currentPowerProfile)
+                        RideSegmentList(segments: segments, profile: currentPowerProfile)
                     } else {
-                        segmentTable(segments)
+                        RideDayProfileChart(segments: segments, profile: currentPowerProfile, barHeight: 140)
                     }
-                    // Issue #936: what the heart-rate hold does, under the table it marks.
+                    // Issue #936: what the heart-rate hold does, under the chart it marks.
                     if segments.contains(where: \.holdsHeartRate) { RideHoldFootnote() }
                 }
             }
@@ -414,81 +470,6 @@ struct RideDayScreen: View {
                 Text("This ride has no segments.")
                     .font(.capyRowTitle)
                     .foregroundStyle(CapyTheme.muted)
-            }
-        }
-    }
-
-    /// A target range without its unit (the header names it), "Free" when there is none.
-    private func targetCell(_ range: TargetCorridor.Range?, metric: TargetCorridor.Metric) -> some View {
-        let free = String(localized: "Free")
-        return Text(RideFormat.range(range, unit: "", none: free))
-            .font(.capyLabel.monospacedDigit())
-            .foregroundStyle(range == nil ? CapyTheme.muted : CapyTheme.ink)
-            .fixedSize()
-            .accessibilityLabel(Text(verbatim: RideFormat.range(range, unit: metric.unit, none: free)))
-    }
-
-    /// The segments one under the other, each with its targets on a line that may wrap.
-    private func segmentList(_ segments: [RideSegment]) -> some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space12) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
-                if index > 0 { RideTableSeparator() }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(segment.name)
-                        .font(.capyRowTitle.weight(.medium))
-                        .foregroundStyle(CapyTheme.ink)
-                    Text(verbatim: RideFormat.segmentLine(segment, profile: currentPowerProfile))
-                        .font(.capyLabel.monospacedDigit())
-                        .foregroundStyle(CapyTheme.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-
-    private func segmentTable(_ segments: [RideSegment]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: CapyTheme.space8, verticalSpacing: CapyTheme.space12) {
-            GridRow {
-                Text("Segment")
-                Text("Time")
-                // Units sit in the header so the number cells stay on one line (#448).
-                Text(verbatim: "\(TargetCorridor.Metric.power.title) \(TargetCorridor.Metric.power.unit)")
-                Text(verbatim: TargetCorridor.Metric.cadence.unit)
-            }
-            .font(.capySubhead.weight(.semibold))
-            .foregroundStyle(CapyTheme.muted)
-            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                RideTableSeparator().gridCellUnsizedAxes(.horizontal)
-                GridRow(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(segment.name)
-                            .font(.capyLabel.weight(.medium))
-                            .foregroundStyle(CapyTheme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if segment.holdsHeartRate {
-                            RideHoldStartLine(segment: segment)
-                        } else if let heartRate = segment.heartRate {
-                            let unit = TargetCorridor.Metric.heartRate.unit
-                            Text("♥ \(RideFormat.range(heartRate, unit: unit, none: ""))")
-                                .font(.capyCaption)
-                                .foregroundStyle(CapyTheme.muted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                    }
-                    Text(RideFormat.clock(segment.seconds))
-                        .font(.capyLabel.monospacedDigit())
-                        .foregroundStyle(CapyTheme.ink)
-                        .fixedSize()
-                    if segment.holdsHeartRate {
-                        RideHoldCell(segment: segment, profile: currentPowerProfile)
-                    } else {
-                        targetCell(segment.power, metric: .power)
-                    }
-                    targetCell(segment.cadence, metric: .cadence)
-                }
-                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -551,24 +532,17 @@ extension RideDayScreen {
 
     var currentPowerProfile: PowerProfile? { profiles.ownProfile?.powerProfile }
 
-    /// Before the ride: the form card. Claude's rides are written in watts, so only "All values"
-    /// applies to them; a library day (#463) adjusts each value. Afterwards: a chip with the
-    /// form the ride ran at, if any.
+    /// Before the ride: what the day's form can't fix (the form itself is the button beside
+    /// Start, #999; Claude's rides are written in watts, so only "All values" applies to them, a
+    /// library day (#463) adjusts each value). Afterwards: a chip with the form the ride ran at, if any.
     @ViewBuilder
     fileprivate func formSection(_ day: TrainingDay) -> some View {
         if offersForm(day) {
-            DailyFormCard(
-                scaling: Binding(
-                    get: { day.rideScaling?.scaling ?? DailyScaling() },
-                    set: { RideDayActions.setForm($0, on: day, context: modelContext) }
-                ),
-                profile: day.rideTemplate == nil ? nil : currentPowerProfile
-            )
             if let template = day.rideTemplate {
                 let resolution = template.resolve(profile: currentPowerProfile)
                 if currentPowerProfile?.isComplete != true, !resolution.unresolved.isEmpty {
                     Label(
-                        "Some segments ride without a power target. Enter your power profile in Settings.",
+                        "Some segments ride without a power target. Enter your power profile in Progress › Bike.",
                         systemImage: "info.circle"
                     )
                     .font(.capyCaption)
@@ -650,7 +624,15 @@ extension RideDayScreen {
                 } label: {
                     Label("Skip ride", systemImage: "forward.end")
                 }
+                if RideBlockPlanner.isEditable(day) {
+                    Button {
+                        ridePick = .swap(dayID: day.id)
+                    } label: {
+                        Label("Swap ride", systemImage: "arrow.left.arrow.right")
+                    }
+                }
             } else {
+                imageButtons(day)
                 // Issue #831: the RPE was given at the finish; changing it later is a deliberate step.
                 if day.status == .completed, day.rideResult != nil {
                     Button {
@@ -672,6 +654,27 @@ extension RideDayScreen {
             }
         } label: {
             Label("Ride status", systemImage: "ellipsis.circle")
+        }
+    }
+}
+
+extension RideDayScreen {
+    /// Issue #1043: the share image of a recorded ride, which used to sit as buttons under the
+    /// ridden page.
+    @ViewBuilder
+    private func imageButtons(_ day: TrainingDay) -> some View {
+        if day.status == .completed, day.rideResult != nil, rideImage.isAvailable {
+            Button {
+                rideImage.request = .share
+            } label: {
+                Label("As image", systemImage: "photo")
+            }
+            Button {
+                rideImage.request = .saveToPhotos
+            } label: {
+                Label("Save to Photos", systemImage: "square.and.arrow.down")
+            }
+            Divider()
         }
     }
 }

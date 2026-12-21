@@ -57,7 +57,7 @@ struct MissedDayHint: View {
         let shape = RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
         return Button(action: action) {
             Text(title)
-                .font(.footnote.weight(.semibold))
+                .font(.capyCaption.weight(.semibold))
                 .foregroundStyle(isAccept ? CapyTheme.cautionText : CapyTheme.ink)
                 .lineLimit(1)
                 .padding(.horizontal, CapyTheme.space12)

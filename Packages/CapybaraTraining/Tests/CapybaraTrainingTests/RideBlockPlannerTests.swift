@@ -76,16 +76,25 @@ struct RideBlockPlannerTests {
         #expect(empty.first == Self.date(3))
     }
 
-    @Test("Weeks between two cycles are whole and at least one")
-    func sr_7add4b0f_ak_q055_weeksBetween() {
-        let calendar = Self.calendar
-        #expect(RideBlockPlanner.weeksBetween([Self.date(0)], [Self.date(7)], calendar: calendar) == 1)
-        #expect(RideBlockPlanner.weeksBetween([Self.date(0)], [Self.date(15)], calendar: calendar) == 2)
-        #expect(RideBlockPlanner.weeksBetween([Self.date(0)], [Self.date(2)], calendar: calendar) == 1)
-        #expect(RideBlockPlanner.weeksBetween([], [Self.date(7)], calendar: calendar) == 1)
-    }
-
     // MARK: - Days
+
+    @Test("Ride from the library is offered only before the block runs")
+    func sr_7add4b0f_ak_q09g_addRideOnlyBeforeStart() throws {
+        let graph = try makeGraph()
+        let calendar = Self.calendar
+        let block = graph.block
+        // Scheduled, waiting for its first day.
+        #expect(RideBlockPlanner.offersAddRide(in: block, today: Self.date(-3), calendar: calendar))
+        // Running.
+        #expect(!RideBlockPlanner.offersAddRide(in: block, today: Self.date(3), calendar: calendar))
+        // A draft, whatever its dates.
+        block.isPlanningFinished = false
+        #expect(RideBlockPlanner.offersAddRide(in: block, today: Self.date(10), calendar: calendar))
+        // Closed.
+        block.isPlanningFinished = true
+        block.isClosed = true
+        #expect(!RideBlockPlanner.offersAddRide(in: block, today: Self.date(-3), calendar: calendar))
+    }
 
     @Test("Adding a library ride puts a relative ride day after a strength day on the same date")
     func sr_7add4b0f_ak_tft6_addRide() throws {
@@ -210,90 +219,7 @@ struct RideBlockPlannerTests {
         #expect(deload.reduce(0, +) < plain.reduce(0, +))
     }
 
-    // MARK: - Copy week
-
-    @Test("Copying into the week after next moves the rides by two weeks")
-    func sr_7add4b0f_ak_s1mm_copyRidesTwoWeeksOn() throws {
-        let graph = try makeGraph()
-        let template = try Self.template("threshold-3x8")
-        RideBlockPlanner.addRide(
-            template, on: Self.date(1), to: graph.weeks[0], calendar: Self.calendar, context: graph.context
-        )
-        let third = TrainingCycle()
-        third.name = "Week 3"
-        third.sortOrder = 2
-        third.block = graph.block
-        graph.context.insert(third)
-        let strength = TrainingDay()
-        strength.date = Self.date(14)
-        strength.cycle = third
-        graph.context.insert(strength)
-        graph.context.saveChanges()
-
-        let added = RideBlockPlanner.copyRides(
-            from: graph.weeks[0], to: third, calendar: Self.calendar, context: graph.context
-        )
-        #expect(added == 1)
-        #expect(third.sortedDays.filter(\.isCycling).map(\.date) == [Self.date(15)])
-    }
-
-    @Test("Copying a week adds its rides a week on, keeps the weekday and skips taken dates")
-    func sr_7add4b0f_ak_s1mm_copyRides() throws {
-        let graph = try makeGraph()
-        let template = try Self.template("threshold-3x8")
-        let other = try Self.template("subthreshold-2x20")
-        for (day, unit) in [(1, template), (3, other)] {
-            let ride = try #require(RideBlockPlanner.addRide(
-                unit, on: Self.date(day), to: graph.weeks[0], calendar: Self.calendar, context: graph.context
-            ))
-            ride.note = "Day \(day)"
-        }
-        let monday = try #require(graph.weeks[0].sortedDays.first { $0.rideTemplateId == template.id })
-        monday.ridePlanPercent = -5
-        // Week 2 already has a ride on its Thursday.
-        RideBlockPlanner.addRide(
-            other, on: Self.date(10), to: graph.weeks[1], calendar: Self.calendar, context: graph.context
-        )
-
-        let added = RideBlockPlanner.copyRides(
-            from: graph.weeks[0], to: graph.weeks[1], calendar: Self.calendar, context: graph.context
-        )
-        #expect(added == 1)
-        let rides = graph.weeks[1].sortedDays.filter(\.isCycling)
-        #expect(rides.map(\.date) == [Self.date(8), Self.date(10)])
-        let copied = try #require(rides.first)
-        #expect(copied.rideTemplateId == template.id)
-        #expect(copied.ridePlanPercent == -5)
-        #expect(copied.rideSegments.isEmpty)
-        #expect(copied.note == "Day 1")
-        #expect(graph.weeks[1].sortedDays.map(\.sortOrder) == Array(0..<graph.weeks[1].days.count))
-
-        // Again: nothing left to add.
-        let again = RideBlockPlanner.copyRides(
-            from: graph.weeks[0], to: graph.weeks[1], calendar: Self.calendar, context: graph.context
-        )
-        #expect(again == 0)
-    }
-
-    @Test("A ride the next week already plans on another date isn't copied again")
-    func sr_7add4b0f_ak_s1mm_copyRidesSkipsPlanned() throws {
-        let graph = try makeGraph()
-        let template = try Self.template("threshold-3x8")
-        for day in [0, 1] {
-            RideBlockPlanner.addRide(
-                template, on: Self.date(day), to: graph.weeks[0], calendar: Self.calendar, context: graph.context
-            )
-        }
-        // "New iteration" put one copy on Saturday already.
-        RideBlockPlanner.addRide(
-            template, on: Self.date(12), to: graph.weeks[1], calendar: Self.calendar, context: graph.context
-        )
-        let added = RideBlockPlanner.copyRides(
-            from: graph.weeks[0], to: graph.weeks[1], calendar: Self.calendar, context: graph.context
-        )
-        #expect(added == 1)
-        #expect(graph.weeks[1].sortedDays.filter(\.isCycling).count == 2)
-    }
+    // MARK: - Copy a ride plan
 
     @Test("A copied library day takes the unit, not the watts a ride of it was resolved to")
     func sr_7add4b0f_ak_s1mm_copyRidePlanOfTemplateDay() {

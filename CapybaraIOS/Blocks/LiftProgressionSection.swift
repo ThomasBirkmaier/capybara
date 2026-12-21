@@ -38,7 +38,7 @@ struct LiftProgressionPicker: View {
             }
         } else {
             Text(BlockStatsRangeLabel.text(name: String(localized: "Whole block"), days: days))
-                .font(.subheadline)
+                .font(.capyLabel)
                 .foregroundStyle(CapyTheme.muted)
         }
     }
@@ -78,7 +78,7 @@ struct LiftProgressionPicker: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2)
             }
-            .font(.subheadline)
+            .font(.capyLabel)
             .foregroundStyle(CapyTheme.muted)
         }
     }

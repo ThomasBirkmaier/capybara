@@ -65,10 +65,7 @@ struct ProgressTimeCard: View {
                         hint: String(localized: "Tap the bar again for the whole period")
                     )
                 } else {
-                    TimeBucketDetail(
-                        title: TimeText.periodTitle(summary), totals: summary.totals,
-                        hint: String(localized: "Tap a bar for its details · swipe for earlier periods")
-                    )
+                    TimeBucketDetail(title: TimeText.periodTitle(summary), totals: summary.totals, hint: nil)
                 }
             }
             // Paging by swiping anywhere on the card, the chart too: its bars react to taps only.
@@ -338,7 +335,8 @@ private struct TimeBars: View {
 private struct TimeBucketDetail: View {
     let title: String
     let totals: TrainingTime.Totals
-    let hint: String
+    /// Only once a bar is picked: how to get back to the whole period.
+    let hint: String?
 
     var body: some View {
         let largest = max(([totals.strengthSeconds] + totals.intensity).max() ?? 0, 1)
@@ -368,9 +366,11 @@ private struct TimeBucketDetail: View {
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }
-            Text(verbatim: hint)
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
+            if let hint {
+                Text(verbatim: hint)
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
+            }
         }
         .padding(CapyTheme.space12)
         .background(
@@ -483,7 +483,7 @@ struct ProgressPageButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.body.weight(.semibold))
+                .font(.capyRowTitle.weight(.semibold))
                 .foregroundStyle(enabled ? CapyTheme.muted : CapyTheme.faint.opacity(0.6))
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())

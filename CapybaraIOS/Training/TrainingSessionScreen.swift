@@ -5,8 +5,8 @@ import CapybaraTraining
 /// Full-screen training mode: header with live stopwatch + KPIs, then, while the session runs,
 /// the calm "now" view (issue #565, `TrainingNowView`): the current exercise as one card, the
 /// other open exercises one tap away, one "Set done" button that turns into the rest. A finished
-/// day opened past its summary, and every session History opens, show the read-only card stack
-/// instead (`TrainingCardStack`, a freely scrolling list, issue #806). Values are
+/// day and every session History opens show one read-only page instead (`StrengthSessionOverview`,
+/// issue #1030): the summary, then every exercise in the same card as the planned day. Values are
 /// logged through the `SetLogSheet` half sheet (issue #199) or a tap that logs them as shown
 /// (issue #508), and committed to the model only on completion (deferred writes — see
 /// TrainingSessionModel). All SwiftData mutations are delegated to `SessionLogStore`; this screen
@@ -47,9 +47,6 @@ struct TrainingSessionScreen: View {
     /// Issue #565: the exercise the athlete left while it was still open ("Back to …"), where
     /// finishing the current one returns to. Ephemeral per session.
     @State var previousExerciseID: UUID?
-    /// Issue #508: one card style — a finished exercise folds to its header line in a live
-    /// session; these are the finished ones the athlete unfolded again. Ephemeral per session.
-    @State var unfoldedDoneIDs: Set<UUID> = []
     /// Issue #508: the set a tap just logged, for the short "Set logged · Undo" banner.
     @State var quickLogged: QuickLoggedSet?
     /// Issue #509: a set whose logging would take the stopwatch from another running day,
@@ -73,9 +70,6 @@ struct TrainingSessionScreen: View {
     @State var activeHold: ActiveHold?
     /// The set whose log sheet is presented, if any (issue #199).
     @State var loggingSet: SetLogTarget?
-    /// Issue #513: a completed day opens on its summary; "Show all sets" switches to the cards.
-    /// Ephemeral, so every open of a finished session starts on the summary again.
-    @State private var showsSetsOfFinishedDay = false
     /// Live review K-3, K-5: the stored draft was merged into the model, so changes may be saved
     /// from now on (an earlier save would overwrite the stored draft before it was read).
     @State var draftRestored = false
@@ -208,33 +202,34 @@ struct TrainingSessionScreen: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let day {
-                // Performance review N2: walk the block's days once per pass, not once per bound.
-                let bounds = dateBounds
-                SessionHeaderView(
-                    date: dateBinding(day),
-                    dateRangeLower: bounds.lower,
-                    dateRangeUpper: bounds.upper,
-                    state: activeState,
-                    lastActivity: day.latestCompletedAt,
-                    isFinished: day.status == .completed,
-                    canSkip: day.status == .planned,
-                    readOnly: readOnly,
-                    onFinish: { finishTapped(day) },
-                    onSkip: { showSkipConfirmation = true },
-                    onReopen: { reopen(day) },
-                    onTick: { tick(day, now: $0) }
-                )
-                .padding(.horizontal, CapyTheme.screenMargin)
-                .padding(.top, CapyTheme.space12)
-                .padding(.bottom, CapyTheme.space12)
-
-                if day.status == .completed, !showsSetsOfFinishedDay {
+                // Issue #1030: a finished day and History show one page, summary and sets together,
+                // headed like every day page (issue #1032), with Reopen where the stopwatch was.
+                if isReadOnly {
                     StrengthSessionOverview(
                         day: day,
-                        onShowSets: { showsSetsOfFinishedDay = true },
-                        onDone: { dismiss() }
+                        suggestion: { exercise, set in suggestion(for: exercise, set: set, on: day.date) },
+                        onReopen: readOnly ? nil : { reopen(day) }
                     )
                 } else {
+                    // Performance review N2: walk the block's days once per pass, not once per bound.
+                    let bounds = dateBounds
+                    SessionHeaderView(
+                        date: dateBinding(day),
+                        dateRangeLower: bounds.lower,
+                        dateRangeUpper: bounds.upper,
+                        state: activeState,
+                        lastActivity: day.latestCompletedAt,
+                        isFinished: day.status == .completed,
+                        canSkip: day.status == .planned,
+                        readOnly: readOnly,
+                        onFinish: { finishTapped(day) },
+                        onSkip: { showSkipConfirmation = true },
+                        onReopen: { reopen(day) },
+                        onTick: { tick(day, now: $0) }
+                    )
+                    .padding(.horizontal, CapyTheme.screenMargin)
+                    .padding(.top, CapyTheme.space12)
+                    .padding(.bottom, CapyTheme.space12)
                     sessionCards(day)
                 }
             } else {
@@ -585,70 +580,27 @@ extension TrainingSessionScreen {
         }
     }
 
-    /// A live session shows the calm "now" view (issue #565); a finished day opened past its
-    /// summary, and every session History opens, keep the read-only card stack, a finished day
-    /// with the quiet finish analytics above it (issue #269).
-    @ViewBuilder
+    /// A live session shows the calm "now" view (issue #565); a read-only day shows
+    /// `StrengthSessionOverview` instead (see `body`).
     private func sessionCards(_ day: TrainingDay) -> some View {
-        if !isReadOnly {
-            TrainingNowView(
-                day: day,
-                model: store.model,
-                unit: prefs.unit,
-                currentID: scrolledExerciseID,
-                previousID: previousExerciseID,
-                suggestionForSet: { exercise, set in suggestion(for: exercise, set: set, on: day.date) },
-                actions: cardStackActions(day),
-                onSelect: { exercise in selectExercise(exercise, in: day) },
-                weightStepKg: prefs.effectiveStepKg,
-                onStart: offersStart ? { startTapped() } : nil,
-                estimateOffers: estimateOffers,
-                onAdoptEstimate: { adoptEstimate($0) },
-                onDeclineEstimate: { declineEstimate($0) }
-            )
-        } else {
-            readOnlyCards(day)
-        }
-    }
-
-    private func readOnlyCards(_ day: TrainingDay) -> some View {
-        TrainingCardStack(
+        TrainingNowView(
             day: day,
-            exercises: day.sortedExercises,
             model: store.model,
-            isReadOnly: isReadOnly,
-            isLocked: false,
             unit: prefs.unit,
-            suggestion: { exercise, date in suggestion(for: exercise, on: date) },
-            suggestionForSet: { exercise, set, date in
-                suggestion(for: exercise, set: set, on: date)
-            },
+            currentID: scrolledExerciseID,
+            previousID: previousExerciseID,
+            suggestionForSet: { exercise, set in suggestion(for: exercise, set: set, on: day.date) },
             actions: cardStackActions(day),
-            collapsedIDs: collapsedIDs(day),
-            onToggleExpand: { exercise in toggleExpand(exercise) },
+            onSelect: { exercise in selectExercise(exercise, in: day) },
             weightStepKg: prefs.effectiveStepKg,
-            header: {
-                // Scrolls with the cards (issue #806), so the whole page moves as one.
-                if day.status == .completed {
-                    Button {
-                        showsSetsOfFinishedDay = false
-                    } label: {
-                        Label("Summary", systemImage: "chevron.left")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accentText)
-                            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, CapyTheme.screenMargin)
-                    SessionStatsStrip(day: day, showsDuration: readOnly)
-                        .padding(.bottom, CapyTheme.space12)
-                }
-            }
+            onStart: offersStart ? { startTapped() } : nil,
+            estimateOffers: estimateOffers,
+            onAdoptEstimate: { adoptEstimate($0) },
+            onDeclineEstimate: { declineEstimate($0) }
         )
     }
 
-    /// The card stack's callbacks — split out of `sessionCards` to keep it short.
+    /// The live view's callbacks — split out of `sessionCards` to keep it short.
     private func cardStackActions(_ day: TrainingDay) -> TrainingCardStackActions {
         TrainingCardStackActions(
             openLog: { set, exercise in openLog(set, exercise) },
@@ -697,18 +649,17 @@ extension TrainingSessionScreen {
 
     /// Shared by manual Finish and the issue #43 auto-finish (all sets logged): the package
     /// stamps the stopwatch duration and frees the slot and the draft (`StrengthSessionFlow
-    /// .finish`). Either way the screen stays and shows the session's summary (issue #513);
-    /// "Show all sets" leads back to the now read-only cards.
+    /// .finish`). Either way the screen stays and shows the session's page (issues #513, #1030):
+    /// its summary with every set below.
     func completeDay(_ day: TrainingDay) {
         flow(day).finish(now: Date())
         // Issue #958: the finished session is felt.
         CapyHaptics.play(.sessionFinished)
-        showsSetsOfFinishedDay = false
         RestTimerController.shared.endSession(dayID: dayID)
         trainingBackup?.sessionEnded()
     }
 
-    /// Issue #513: finishing stays on the screen, which now shows the session's summary.
+    /// Issue #513: finishing stays on the screen, which now shows the session's page.
     func finish(_ day: TrainingDay) {
         completeDay(day)
     }
@@ -724,32 +675,5 @@ extension TrainingSessionScreen {
     /// stopped, unless another running day holds it (`StrengthSessionFlow.reopen`).
     private func reopen(_ day: TrainingDay) {
         flow(day).reopen(now: Date())
-    }
-}
-
-// MARK: - Folded finished exercises (issue #508)
-
-extension TrainingSessionScreen {
-    /// The finished exercises shown folded: in a live session every fully logged, not skipped
-    /// exercise the athlete hasn't unfolded again. A read-only day shows everything open.
-    private func collapsedIDs(_ day: TrainingDay) -> Set<UUID> {
-        guard !isReadOnly else { return [] }
-        return Set(
-            day.sortedExercises
-                .filter { TrainingSessionModel.isExerciseDone($0) && $0.status != .skipped }
-                .map(\.id)
-        ).subtracting(unfoldedDoneIDs)
-    }
-
-    /// Folds or unfolds a finished exercise in place, scrolling it into focus when it opens.
-    private func toggleExpand(_ exercise: PlannedExercise) {
-        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
-            if unfoldedDoneIDs.contains(exercise.id) {
-                unfoldedDoneIDs.remove(exercise.id)
-            } else {
-                unfoldedDoneIDs.insert(exercise.id)
-                scrolledExerciseID = exercise.id
-            }
-        }
     }
 }

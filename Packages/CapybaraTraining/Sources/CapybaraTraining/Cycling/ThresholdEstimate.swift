@@ -326,6 +326,9 @@ nonisolated public enum ThresholdEstimate {
     struct Standing {
         public var current: Current?
         public var proposal: Proposal?
+        /// Issue #978: the estimate `ProgressTrend.windowDays` before now, which the bike's
+        /// six-week light compares `current` with.
+        public var sixWeeksAgo: Current?
         /// The LTHR the line is read at, and whether it is a share of the maximum heart rate
         /// (`thresholdHeartRateSource` says whether it is entered, learned or assumed).
         public var thresholdHeartRate: Int?
@@ -390,6 +393,7 @@ nonisolated public enum ThresholdEstimate {
             )
         }
         var standing = Standing(current: estimate(at: now), thresholdHeartRate: heartRate)
+        standing.sixWeeksAgo = estimate(at: now.addingTimeInterval(-Double(ProgressTrend.windowDays) * 86_400))
         standing.rides = counted
         standing.assumesThresholdHeartRate = reading?.source == .assumed
         standing.thresholdHeartRateSource = reading?.source

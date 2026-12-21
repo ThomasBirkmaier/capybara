@@ -9,8 +9,9 @@ struct PlanDayRoute: Identifiable, Hashable {
 }
 
 /// One block in the planner — the running block or a draft, editable at any time (issue #515):
-/// a section per week with day rows, a week menu (delete) and "Add week" below the plan
-/// (issue #516: the weeks are created from week 1 and the block's form, not per cycle). Tapping a planned day opens the plan editor;
+/// a card per week with day rows under the week's title and menu (issue #1034: cards like Ride ›
+/// All rides, each session with the week strip's mark; issue #516: the weeks are created from
+/// week 1 and the block's form, not per cycle). Tapping a planned day opens the plan editor;
 /// finished or skipped days open their training log like everywhere else (no re-planning of done
 /// units). The toolbar menu edits, closes or deletes the block; weeks not rolled out yet (#499)
 /// show as a hint on top instead of the former "Finish planning" question.
@@ -21,6 +22,7 @@ struct PlanBlockScreen: View {
     @Environment(AppRouter.self) private var router
     @Environment(CalendarSync.self) private var calendarSync
     @Query private var blocks: [TrainingBlock]
+    @Query private var profiles: [AthleteProfile]
 
     @State private var cycleToDelete: TrainingCycle?
     // Issue #465: the ride half of the block.
@@ -32,34 +34,37 @@ struct PlanBlockScreen: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            List {
-                if let block {
-                    PlanBlockStatusSection(block: block)
-                    if hasRides(block) {
-                        Section {
-                            RideWeekScaleCard(cycles: block.sortedCycles, selectedID: $rideWeekID) { cycle, percent in
-                                RideBlockPlanner.setScale(percent, on: cycle, context: modelContext)
+            // Issue #1034: cards on the ground like Ride › All rides, not a system list.
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
+                    if let block {
+                        PlanBlockStatusSection(block: block)
+                        if hasRides(block) {
+                            CapyCard {
+                                RideWeekScaleCard(
+                                    cycles: block.sortedCycles, selectedID: $rideWeekID
+                                ) { cycle, percent in
+                                    RideBlockPlanner.setScale(percent, on: cycle, context: modelContext)
+                                }
                             }
-                            .capyListRow()
+                        }
+                        let marks = BlockDayMark.marks(block: block, hasEnded: hasEnded(block))
+                        ForEach(block.sortedCycles) { cycle in
+                            cycleSection(cycle, in: block, marks: marks)
+                                .id(cycle.id)
                         }
                     }
-                    ForEach(block.sortedCycles) { cycle in
-                        cycleSection(cycle, in: block)
-                    }
-                    Section {
-                        weekButtons(block)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
                 }
+                .padding(.horizontal, CapyTheme.screenMargin)
+                .padding(.top, CapyTheme.space16)
+                .padding(.bottom, CapyTheme.sectionGap)
             }
-            .textCase(nil)
             .onChange(of: rideWeekID) { _, id in
                 guard let id else { return }
                 withAnimation { proxy.scrollTo(id, anchor: .top) }
             }
         }
-        .capyListBackground()
+        .background(CapyTheme.background)
         .navigationTitle(block.map { $0.name.isEmpty ? String(localized: "Block") : $0.name }
             ?? String(localized: "Block"))
         .navigationBarTitleDisplayMode(.inline)
@@ -106,7 +111,7 @@ struct PlanBlockScreen: View {
                 delete(cycle)
             }
         } message: { _ in
-            Text("All days and exercises of this week are deleted, including logged sets.")
+            Text("All days and exercises of this week are deleted.")
         }
     }
 
@@ -116,30 +121,41 @@ struct PlanBlockScreen: View {
         block.allDays.contains(where: \.isCycling)
     }
 
-    private func cycleSection(_ cycle: TrainingCycle, in block: TrainingBlock) -> some View {
-        Section {
+    /// Whether the block has ended (closed, or left open when a later one started), which moves
+    /// what counts as missed from "before today" to "before its last session" (issue #1034).
+    private func hasEnded(_ block: TrainingBlock) -> Bool {
+        let profileID = block.profile?.id ?? profiles.ownProfile?.id
+        return PlanOverview.runningBlock(in: blocks, profileID: profileID)?.id != block.id
+    }
+
+    /// A week: its title with the week menu above one card of its sessions (issue #1034).
+    private func cycleSection(
+        _ cycle: TrainingCycle, in block: TrainingBlock, marks: [UUID: BlockDayMark]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+            // Issue #579: a coached athlete's block plans strength only; rides need the own
+            // power profile and sensors. Issue #995: rides are added only before the block runs;
+            // a running block's extra ride is started from the Ride tab and joins its week by itself.
             CycleHeaderRow(
                 cycle: cycle,
-                canDelete: BlockPlanner.canDeleteCycle(cycle, in: block),
+                canAddRide: !(block.profile?.isCoachedAthlete ?? false) && RideBlockPlanner.offersAddRide(in: block),
+                canDelete: BlockPlanner.offersDeleteWeek(cycle, in: block),
+                onAddRide: { ridePick = .add(cycleID: cycle.id) },
                 onDelete: { cycleToDelete = cycle }
             )
-            .capyListRow()
-            .id(cycle.id)
-            ForEach(cycle.sortedDays) { day in
-                Group {
-                    if day.isCycling {
-                        rideRow(day)
-                    } else {
-                        dayRow(day)
+            let days = cycle.sortedDays
+            if !days.isEmpty {
+                CapyRowGroup {
+                    ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                        if index > 0 { CapyRowDivider(afterMark: true) }
+                        let mark = marks[day.id] ?? .planned
+                        if day.isCycling {
+                            rideRow(day, mark: mark)
+                        } else {
+                            dayRow(day, mark: mark)
+                        }
                     }
                 }
-                .capyListRow()
-            }
-            // Issue #579: a coached athlete's block plans strength only; rides need the own
-            // power profile and sensors.
-            if !(block.profile?.isCoachedAthlete ?? false) {
-                AddRideButton { ridePick = .add(cycleID: cycle.id) }
-                    .capyListRow()
             }
         }
     }
@@ -152,44 +168,56 @@ struct PlanBlockScreen: View {
         }
     }
 
-    private func rideRow(_ day: TrainingDay) -> some View {
+    /// A ride; one still editable is taken out of the week from its long-press menu (issue #1034:
+    /// no list, so no swipe).
+    private func rideRow(_ day: TrainingDay, mark: BlockDayMark) -> some View {
         RidePlanRow(
             day: day,
             profile: day.ownerPowerProfile,
+            mark: mark,
             onOpen: { open(day) },
-            onSwap: { ridePick = .swap(dayID: day.id) }
+            onSwap: { ridePick = .swap(dayID: day.id) },
+            onRemove: { rideToRemove = day }
         )
-        .swipeActions(edge: .trailing) {
-            if RideBlockPlanner.isEditable(day) {
-                Button("Remove", systemImage: "trash", role: .destructive) { rideToRemove = day }
+        .capyGroupRow()
+        .capyRowMenu(isEnabled: RideBlockPlanner.isEditable(day)) {
+            if day.rideTemplate != nil {
+                Button {
+                    ridePick = .swap(dayID: day.id)
+                } label: {
+                    Label("Swap ride", systemImage: "arrow.left.arrow.right")
+                }
+            }
+            Button(role: .destructive) {
+                rideToRemove = day
+            } label: {
+                Label("Remove ride", systemImage: "trash")
             }
         }
     }
 
-    /// A strength day: status, weekday with its main lifts (issue #903), and date. Rides carry the
-    /// bicycle, so a strength day needs no "Strength" label of its own (issue #707).
-    private func dayRow(_ day: TrainingDay) -> some View {
+    /// A strength day: the week strip's mark (issue #1034) and the weekday with its main lifts
+    /// (issue #903); the date only for VoiceOver (issue #1005). Rides carry the bicycle, so a
+    /// strength day needs no "Strength" label of its own (issue #707).
+    private func dayRow(_ day: TrainingDay, mark: BlockDayMark) -> some View {
         Button {
             open(day)
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: day.status.symbolName)
-                    .foregroundStyle(day.status == .completed ? CapyTheme.strength : CapyTheme.muted)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: Self.strengthTitle(day))
-                        .font(.capyRowTitle)
-                        .foregroundStyle(CapyTheme.ink)
-                        .capySingleLine()
-                    Text(verbatim: Self.dateLine(day))
-                        .font(.capyRowSubtitle)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: CapyTheme.space12) {
+                CapySessionRowMark(isCycling: false, mark: mark)
+                // Issue #1005: the title alone, like the ride rows; VoiceOver reads the date.
+                Text(verbatim: day.strengthRowTitle)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                    .capySingleLine()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CapyRowChevron()
             }
-            .contentShape(Rectangle())
+            .capyGroupRow()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: day.strengthRowTitle))
+            .accessibilityValue(Text(verbatim: "\(CapySessionRowMark.spoken(mark)), \(Self.dateLine(day))"))
         }
-        // Plain, or the borderless list style tints the whole label —
-        // hierarchical .primary/.secondary then resolve INSIDE the tint.
         .buttonStyle(.plain)
     }
 
@@ -197,50 +225,6 @@ struct PlanBlockScreen: View {
     private static func dateLine(_ day: TrainingDay) -> String {
         let date = day.date.formatted(date: .abbreviated, time: .omitted)
         return day.startTimeLabel.map { "\(date) · \($0)" } ?? date
-    }
-
-    /// "Fri · Squat · Bench Press" like a ride's "Fri · Threshold 3 × 8"; the weekday alone
-    /// for a day without exercises.
-    private static func strengthTitle(_ day: TrainingDay) -> String {
-        let weekday = day.date.formatted(.dateTime.weekday(.abbreviated))
-        let summary = day.strengthSummary
-        return summary.isEmpty ? weekday : "\(weekday) · \(summary)"
-    }
-
-    /// "Copy rides" (the selected week's rides into the next one) and "Add week".
-    private func weekButtons(_ block: TrainingBlock) -> some View {
-        VStack(spacing: CapyTheme.space12) {
-            if hasRides(block), let source = copySource(block), let target = nextCycle(after: source, in: block) {
-                Button {
-                    RideBlockPlanner.copyRides(from: source, to: target, context: modelContext)
-                } label: {
-                    Label("Copy rides to \(target.name)", systemImage: "doc.on.doc")
-                        .font(.capyLabel.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accentText)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            newIterationRow(block)
-        }
-    }
-
-    private func copySource(_ block: TrainingBlock) -> TrainingCycle? {
-        block.sortedCycles.first { $0.id == rideWeekID } ?? block.sortedCycles.first
-    }
-
-    private func nextCycle(after cycle: TrainingCycle, in block: TrainingBlock) -> TrainingCycle? {
-        let cycles = block.sortedCycles
-        guard let index = cycles.firstIndex(where: { $0.id == cycle.id }), index + 1 < cycles.count else { return nil }
-        return cycles[index + 1]
-    }
-
-    /// Issue #516: one more week, one progression step on from the last ordinary week.
-    private func newIterationRow(_ block: TrainingBlock) -> some View {
-        CapyDashedButton(title: "Add week", systemImage: "plus.square.on.square") {
-            BlockPlanner.addCycle(to: block, context: modelContext)
-        }
     }
 
     // MARK: - Actions

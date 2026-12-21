@@ -11,62 +11,58 @@ struct PlanBlockStatusSection: View {
     @State private var scheduleRequest: TrainingBlock?
 
     var body: some View {
+        // Issue #1034: on the page's ground like the weeks below, no list sections.
         if BlockLifecycle.canSchedule(block.lifecycleCandidate) {
-            Section {
+            VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 Button {
                     scheduleRequest = block
                 } label: {
                     Label("Schedule block", systemImage: "calendar.badge.checkmark")
                         .font(.capyCardTitle)
                         .foregroundStyle(CapyTheme.accentText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .capyRowCard()
                 }
-                .capyListRow()
+                .buttonStyle(.plain)
                 .scheduleBlockDialog(request: $scheduleRequest)
-            } footer: {
                 Text("""
                     This block is a draft and doesn't start by itself. Once it's planned, schedule it: \
                     it runs from its first day, right away if that day has come.
                     """)
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
             }
         }
         let pending = BlockPlanner.pendingIterationCount(in: block)
         if pending > 0, !BlockPlanner.pendingWeeksHaveTemplate(in: block) {
             // Issue #516: nothing to create the weeks from yet.
-            Section {
-                Label(
-                    String(localized: "Plan week 1 first. Then the other \(pending) weeks are created from it."),
-                    systemImage: "calendar.badge.plus"
-                )
-                .font(.capyRowSubtitle)
-                .foregroundStyle(CapyTheme.muted)
-                .capyListRow()
-            }
+            Label(
+                String(localized: "Plan week 1 first. Then the other \(pending) weeks are created from it."),
+                systemImage: "calendar.badge.plus"
+            )
+            .font(.capyRowSubtitle)
+            .foregroundStyle(CapyTheme.muted)
         } else if pending > 0 {
-            Section {
-                CapyHintBand(
-                    title: String(localized: "Create the other \(pending) weeks?"),
-                    message: String(
-                        localized: """
-                        They are copied from the planned week with the block's progression and deload. \
-                        Every week stays editable afterwards.
-                        """
-                    ),
-                    acceptTitle: String(localized: "Create \(pending) weeks"),
-                    declineTitle: String(localized: "Only the planned weeks"),
-                    onAccept: { BlockPlanner.expandPendingIterations(in: block, context: modelContext) },
-                    onDecline: { BlockPlanner.dropPendingIterations(in: block, context: modelContext) }
-                )
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-            }
+            CapyHintBand(
+                title: String(localized: "Create the other \(pending) weeks?"),
+                message: String(
+                    localized: """
+                    They are copied from the planned week with the block's progression and deload. \
+                    Every week stays editable afterwards.
+                    """
+                ),
+                acceptTitle: String(localized: "Create \(pending) weeks"),
+                declineTitle: String(localized: "Only the planned weeks"),
+                onAccept: { BlockPlanner.expandPendingIterations(in: block, context: modelContext) },
+                onDecline: { BlockPlanner.dropPendingIterations(in: block, context: modelContext) }
+            )
         }
     }
 }
 
-/// `PlanBlockScreen`'s block menu (issues #515, #574): edit the block's name and schedule, schedule
-/// it or take it back to a draft, close it, or delete it. Closing or deleting pops the Plan stack
-/// back to the block list.
+/// `PlanBlockScreen`'s block menu (issues #515, #574, #1005): add a week, edit the block's name and schedule, schedule
+/// it or take it back to a draft, close it, or delete it. Deleting pops the Plan stack back to the
+/// block list; closing leads to the block's review, above its earlier-block page (issue #1019).
 private struct PlanBlockActions: ViewModifier {
     let block: TrainingBlock?
 
@@ -84,23 +80,7 @@ private struct PlanBlockActions: ViewModifier {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        if let block {
-                            Button {
-                                showEdit = true
-                            } label: {
-                                Label("Edit block…", systemImage: "pencil")
-                            }
-                            BlockScheduleMenuButtons(
-                                block: block,
-                                onSchedule: { scheduleRequest = block }, onStartEarly: { startEarlyRequest = block }
-                            )
-                            CloseBlockMenuButton(block: block) { blockToClose = block }
-                            Button(role: .destructive) {
-                                showDelete = true
-                            } label: {
-                                Label("Delete block", systemImage: "trash")
-                            }
-                        }
+                        if let block { menuItems(block) }
                     } label: {
                         Label("Block actions", systemImage: "ellipsis.circle")
                     }
@@ -113,10 +93,11 @@ private struct PlanBlockActions: ViewModifier {
                 }
             }
             .scheduleBlockDialog(request: $scheduleRequest).startEarlyDialog(request: $startEarlyRequest)
-            .closeActiveBlockDialog(block: $blockToClose) { id in
-                router.popPlanning(belowBlock: id)
-                // Issue #521: the block's review right away.
-                router.showBlockReview(id, afterDialog: true)
+            .closeActiveBlockDialog(block: $blockToClose) { closed in
+                router.popPlanning(belowBlock: closed.id)
+                // Issue #521: the block's review right away, as a page above its earlier-block
+                // page (issue #1019).
+                router.openBlockReview(of: closed)
             }
             .confirmationDialog(
                 "Delete “\(block?.name ?? "")”?",
@@ -130,6 +111,32 @@ private struct PlanBlockActions: ViewModifier {
                     This can't be undone. Your 1RM history is kept.
                     """)
             }
+    }
+
+    /// The block menu's items: add a week first (issue #1005), then edit, schedule, close, delete.
+    @ViewBuilder
+    private func menuItems(_ block: TrainingBlock) -> some View {
+        // Issue #1005: "Add week" moved here from under the plan.
+        Button {
+            BlockPlanner.addCycle(to: block, context: modelContext)
+        } label: {
+            Label("Add week", systemImage: "plus.square.on.square")
+        }
+        Button {
+            showEdit = true
+        } label: {
+            Label("Edit block…", systemImage: "pencil")
+        }
+        BlockScheduleMenuButtons(
+            block: block,
+            onSchedule: { scheduleRequest = block }, onStartEarly: { startEarlyRequest = block }
+        )
+        CloseBlockMenuButton(block: block) { blockToClose = block }
+        Button(role: .destructive) {
+            showDelete = true
+        } label: {
+            Label("Delete block", systemImage: "trash")
+        }
     }
 
     /// Deletes the block (cascade) and pops the whole Plan stack — a pushed day or statistics

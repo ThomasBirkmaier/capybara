@@ -87,7 +87,7 @@ struct PlanningScreen: View {
         }
         // Issue #389: every dynamic push on this tab — `PlanBlockScreen`, the plan-day editor
         // (`PlanDayScreen`, pushed further down via `PlanBlockScreen`), an earlier block, the
-        // training session and the statistics — funnels through ONE shared path
+        // training session — funnels through ONE shared path
         // (`router.planningPath`) so each lands on top of whatever's already pushed.
         .navigationDestination(for: PlanningRoute.self) { route in
             switch route {
@@ -103,14 +103,16 @@ struct PlanningScreen: View {
                 PlanDayDestination(dayID: planDay.dayID)
             case .workout(let workout):
                 SessionDestination(dayID: workout.dayID, readOnly: workout.readOnly)
-            case .statistics(let id):
-                BlockStatisticsScreen(blockID: id)
             case .coachedAthlete(let id):
                 CoachedAthleteScreen(athleteID: id)
-            case .coachedAthleteOneRepMaxes(let id):
-                OneRepMaxSettingsScreen(profileID: id)
+            case .coachedAthleteLift(let id):
+                ProgressLiftScreen(exerciseID: id)
             case .coachNotes(let id):
                 CoachNotesScreen(profileID: id)
+            case .blockOverview(let id, showsNextBlock: let showsNextBlock):
+                BlockOverviewScreen(blockID: id, showsNextBlock: showsNextBlock)
+            case .blockPage(let id, let page):
+                BlockPageDestination(blockID: id, page: page)
             }
         }
         #if DEBUG
@@ -174,41 +176,35 @@ struct PlanningScreen: View {
 
     /// Issue #947: everything Claude does for the plan in one group, right below the week it can
     /// plan. "Plan this week" needs the exchange and a week to plan (as the week bar's button did,
-    /// issue #518); the coach notes only show with a notebook (issue #662).
+    /// issue #518); the coach notes only show with a notebook (issue #662). No row leads to the
+    /// Claude exchange any more (#973): plans in the folder come in on their own, and the exchange
+    /// itself is in Settings.
+    @ViewBuilder
     private func claudeGroup(hasWeek: Bool) -> some View {
         let showsWeek = exchange.isEnabled && hasWeek
         let showsNotes = coachNotes.notes(for: nil) != nil
-        return CapyRowGroup {
-            if showsWeek {
-                Button {
-                    showPlanWithClaude = true
-                } label: {
-                    PlanBlockRowLabel(
-                        title: String(localized: "Plan this week with Claude"),
-                        caption: String(localized: "Moves days, sets notes and times"),
-                        systemImage: "calendar",
-                        iconTint: CapyTheme.accentText,
-                        card: false
-                    )
+        if showsWeek || showsNotes {
+            CapyRowGroup {
+                if showsWeek {
+                    Button {
+                        showPlanWithClaude = true
+                    } label: {
+                        PlanBlockRowLabel(
+                            title: String(localized: "Plan this week with Claude"),
+                            caption: String(localized: "Moves days, sets notes and times"),
+                            systemImage: "calendar",
+                            iconTint: CapyTheme.accentText,
+                            card: false
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                CapyRowDivider(afterBadge: true)
-            }
-            Button {
-                router.planningPath.append(.claudeExchange)
-            } label: {
-                PlanBlockRowLabel(
-                    title: String(localized: "Plan a block with Claude"),
-                    caption: String(localized: "Export, import, paste a plan"),
-                    systemImage: "sparkles",
-                    iconTint: CapyTheme.accentText,
-                    card: false
-                )
-            }
-            .buttonStyle(.plain)
-            if showsNotes {
-                CapyRowDivider(afterBadge: true)
-                CoachNotesRow(profileID: nil, card: false)
+                if showsWeek && showsNotes {
+                    CapyRowDivider(afterBadge: true)
+                }
+                if showsNotes {
+                    CoachNotesRow(profileID: nil, card: false)
+                }
             }
         }
     }
@@ -260,15 +256,13 @@ struct PlanningScreen: View {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack(alignment: .top, spacing: CapyTheme.space12) {
                     runningSummary(block)
-                    Image(systemName: "chevron.right")
-                        .font(.capyCaption.weight(.semibold))
-                        .foregroundStyle(CapyTheme.faint)
+                    CapyRowChevron()
                         .padding(.top, CapyTheme.space4)
                 }
                 PlanBlockProgressLine(fraction: block.trainedFraction)
             }
             .padding(.horizontal, CapyTheme.cardPadding)
-            .padding(.vertical, 14)
+            .padding(.vertical, CapyTheme.space12)
             .frame(maxWidth: .infinity)
             .background(CapyTheme.surface)
             .contentShape(Rectangle())

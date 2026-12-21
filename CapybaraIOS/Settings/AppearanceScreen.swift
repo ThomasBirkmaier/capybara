@@ -82,13 +82,13 @@ struct AppearanceScreen: View {
                 Spacer(minLength: CapyTheme.space8)
                 // In the picked scheme's own accent: the first glimpse of it.
                 Image(systemName: "checkmark")
-                    .font(.body.weight(.semibold))
+                    .font(.capyRowTitle.weight(.semibold))
                     .foregroundStyle(CapyTheme.color(of: theme) { $0.accentText })
                     .frame(width: CapyTheme.rowSymbol)
                     .opacity(isSelected ? 1 : 0)
             }
             .padding(.horizontal, CapyTheme.cardPadding)
-            .padding(.vertical, 11)
+            .padding(.vertical, CapyTheme.space12)
             .frame(minHeight: 66)
             .background(CapyTheme.surface)
             .contentShape(Rectangle())
@@ -129,7 +129,7 @@ struct AppearanceThemePreview: View {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(color { $0.accent })
                         .frame(width: 14, height: 6)
-                        .padding(.leading, 4)
+                        .padding(.leading, CapyTheme.space4)
                 }
             Spacer(minLength: 0)
             HStack(spacing: 2) {

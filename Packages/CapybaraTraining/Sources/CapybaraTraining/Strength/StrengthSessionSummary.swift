@@ -120,17 +120,27 @@ public enum StrengthSessionSummary {
         curves: LoadCurves = .standard,
         calendar: Calendar = .current
     ) -> Summary {
+        let sources = RecordSources(snapshots: snapshots, curves: curves, calendar: calendar)
+        return summary(of: day) { exercise in
+            ExerciseHistory.points(
+                for: exercise, allMetrics: allMetrics, sources: sources,
+                increment: increment, oneRMIncrement: oneRMIncrement
+            )
+        }
+    }
+
+    /// The summary of `day` with each exercise's history handed in, so a caller summing up many
+    /// days (`EarlierBlockSessions`) walks every exercise's history once, not once per day.
+    static func summary(
+        of day: TrainingDay, history: (Exercise) -> [ExerciseHistory.Point]
+    ) -> Summary {
         let adherence = PlanAdherence.summary(days: [day])
         let dayFigures = adherence.days.first
         let rpeByLift = Dictionary(
             adherence.mainLifts.map { ($0.id, $0.rpeDeviation) }, uniquingKeysWith: { first, _ in first }
         )
 
-        let parts = exerciseParts(
-            of: day, rpeByLift: rpeByLift, allMetrics: allMetrics,
-            sources: RecordSources(snapshots: snapshots, curves: curves, calendar: calendar),
-            increment: increment, oneRMIncrement: oneRMIncrement
-        )
+        let parts = exerciseParts(of: day, rpeByLift: rpeByLift, history: history)
         let leadLift = parts.mainLifts.first { $0.topSet != nil }
         let lead = leadLift?.topSet ?? parts.loadedTopSets.first
         let headline = Headline(
@@ -162,20 +172,15 @@ public enum StrengthSessionSummary {
         var loadedTopSets: [TopSet] = []
     }
 
-    // swiftlint:disable:next function_parameter_count
     private static func exerciseParts(
-        of day: TrainingDay, rpeByLift: [UUID: Double], allMetrics: [Exercise],
-        sources: RecordSources, increment: Double, oneRMIncrement: Double
+        of day: TrainingDay, rpeByLift: [UUID: Double], history historyOf: (Exercise) -> [ExerciseHistory.Point]
     ) -> ExerciseParts {
         var parts = ExerciseParts()
         for (exercise, slots) in performedExercises(of: day) {
             let axis = LiftProgression.LiftAxis(load: exercise.load, target: exercise.target)
             let performed = slots.flatMap(\.performedSets)
             let topSet = topSet(of: performed, exercise: exercise, axis: axis)
-            let history = ExerciseHistory.points(
-                for: exercise, allMetrics: allMetrics, sources: sources,
-                increment: increment, oneRMIncrement: oneRMIncrement
-            )
+            let history = historyOf(exercise)
             let index = history.firstIndex { $0.dayIDs.contains(day.id) }
             let current = index.map { history[$0] }
             let earlier = index.map { Array(history[..<$0]) } ?? []

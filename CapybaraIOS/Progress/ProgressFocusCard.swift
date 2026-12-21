@@ -2,69 +2,81 @@ import SwiftUI
 import CapybaraTraining
 
 /// "Where you stand" (issue #658): the top card of Progress once the athlete has set a focus with
-/// Claude. Per weekly goal the last 12 weeks met or not; per lift and for the bike its stance, now,
-/// best, goal and floor on one bar, with the six-week direction of the old light card as a second
-/// line. A limited entry is grey and carries no verdict. Only displays; the focus is set through
-/// Claude (a `kind: "focus"` plan file). Lifts the focus leaves out keep their light below.
+/// Claude. Issue #978 (variant F1): almost no text. Claude's note is the title (else "Where you
+/// stand"); when it was set and how the figures are read sit behind the info button. Per weekly
+/// goal the last 12 weeks met or not and "6/12"; per lift and for the bike its stance as a dot,
+/// now, and one bar (now filled, best pale, floor and goal as ticks with their numbers below);
+/// one legend at the foot. A limited entry is grey and carries no verdict; a value below its floor
+/// reads in the caution colour with a mark, one not recent with a clock. VoiceOver reads each row
+/// as one sentence with everything the bar shows. Only displays; the focus is set through Claude
+/// (a `kind: "focus"` plan file). Lifts the focus leaves out, and the bike when it has rides, follow
+/// under "Not in the focus" with their six-week light. Every row opens its page.
 struct ProgressFocusCard: View {
     let version: AthleteFocusHistory.Version
     let standing: FocusStanding
-    /// The six-week light of every main lift with history.
+    /// The six-week light of every main lift.
     let lifts: [ProgressTrend.LiftTrend]
+    /// The bike's light, nil without rides (and for a coached athlete).
     let ride: ProgressTrend.RideProgress?
     /// Names of the profile's main lifts, for focus entries without a trend yet.
     let liftNames: [UUID: String]
     let unit: UnitSystem
     let openLift: (UUID) -> Void
+    /// Opens the bike's page; nil for a coached athlete, whose rides the bike's pages don't show
+    /// (issue #724), so the bike's rows don't open anything there.
+    var openBike: (() -> Void)?
+
+    @State private var showsInfo = false
+
+    private var title: String {
+        let note = version.focus.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return note.isEmpty ? String(localized: "Where you stand") : note
+    }
 
     var body: some View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                HStack(alignment: .firstTextBaseline) {
-                    StatsCardTitle("Where you stand")
-                    Spacer(minLength: CapyTheme.space8)
-                    Text(FocusText.applied(version))
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-                if let note = version.focus.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-                    Text(verbatim: note)
-                        .font(.capyLabel)
+                HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                    Text(verbatim: title)
+                        .font(.capyCardTitle)
                         .foregroundStyle(CapyTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        showsInfo = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.capyRowTitle)
+                            .foregroundStyle(CapyTheme.muted)
+                            .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget, alignment: .trailing)
+                            .contentShape(Rectangle())
+                            .padding(.vertical, -CapyTheme.space12)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("About this focus"))
                 }
                 ForEach(standing.weekly) { row in
                     FocusWeeklyRow(row: row)
                 }
                 ForEach(standing.items) { item in
+                    FocusHairline()
                     itemRow(item)
                 }
-                let others = lifts.filter { lift in !version.focus.lifts.contains { $0.exerciseId == lift.id } }
-                if !others.isEmpty {
-                    Text("Not in the focus")
-                        .capySubhead()
-                        .foregroundStyle(CapyTheme.muted)
-                        .padding(.top, CapyTheme.space4)
-                    ForEach(others) { lift in
-                        Button {
-                            openLift(lift.id)
-                        } label: {
-                            otherLiftRow(lift)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Text("""
-                    Now is the running 1RM estimate from your rated sets with its spread, best its \
-                    highest so far. Bike: now is the FTP estimate from your heart rate as 20 minutes \
-                    with its spread (without one, best 20 minutes of the last 6 weeks). Claude sets \
-                    the focus; ask it to change it.
-                    """)
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                others
+                FocusLegend(goalDate: goalDate)
             }
         }
+        .sheet(isPresented: $showsInfo) {
+            FocusInfoSheet(applied: FocusText.applied(version))
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    /// The deadline shown in the legend: the one all goals share, else none.
+    private var goalDate: Date? {
+        let dates = Set(standing.items.compactMap { $0.entry.goal?.by })
+        return dates.count == 1 ? dates.first : nil
     }
 
     @ViewBuilder
@@ -75,43 +87,71 @@ struct ProgressFocusCard: View {
                 openLift(id)
             } label: {
                 FocusItemRow(
-                    item: item, name: liftNames[id] ?? lifts.first { $0.id == id }?.name ?? "",
-                    unit: unit, trend: lifts.first { $0.id == id }.map { ProgressText.direction($0.trend) },
-                    showsChevron: true
+                    item: item, name: liftNames[id] ?? lifts.first { $0.id == id }?.name ?? "", unit: unit
                 )
             }
             .buttonStyle(.plain)
         case .ride:
-            FocusItemRow(
-                item: item, name: String(localized: "Bike"), unit: unit,
-                trend: ride.map { ride in
-                    String(localized: "\(ride.unitName): \(ProgressText.direction(ride.efficiency, isLift: false))")
-                },
-                showsChevron: false
-            )
+            if let openBike {
+                Button(action: openBike) {
+                    FocusItemRow(item: item, name: String(localized: "Bike"), unit: unit)
+                }
+                .buttonStyle(.plain)
+            } else {
+                FocusItemRow(item: item, name: String(localized: "Bike"), unit: unit, opensPage: false)
+            }
         }
     }
 
-    private func otherLiftRow(_ lift: ProgressTrend.LiftTrend) -> some View {
+    /// The main lifts the focus leaves out, and the bike when it does and there are rides, with
+    /// their six-week light.
+    @ViewBuilder private var others: some View {
+        let otherLifts = lifts.filter { lift in !version.focus.lifts.contains { $0.exerciseId == lift.id } }
+        let otherRide = version.focus.ride == nil ? ride : nil
+        if !otherLifts.isEmpty || otherRide != nil {
+            FocusHairline()
+            Text("Not in the focus")
+                .capySubhead()
+                .foregroundStyle(CapyTheme.muted)
+            ForEach(otherLifts) { lift in
+                Button {
+                    openLift(lift.id)
+                } label: {
+                    otherRow(
+                        name: lift.name,
+                        value: lift.trend.latest.map { FocusText.value($0.value, isRide: false, unit: unit) },
+                        trend: lift.trend, isLift: true
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            if let otherRide, let openBike {
+                Button(action: openBike) {
+                    otherRow(
+                        name: String(localized: "Bike"), value: ProgressText.ftp(otherRide.ftp),
+                        trend: otherRide.ftp, isLift: false
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func otherRow(name: String, value: String?, trend: ProgressTrend.Trend, isLift: Bool) -> some View {
         HStack(spacing: CapyTheme.space8) {
             CapyAdaptiveStack(spacing: CapyTheme.space8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lift.name)
+                HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                    Text(name)
                         .font(.capyRowTitle)
                         .foregroundStyle(CapyTheme.ink)
-                    if let latest = lift.trend.latest {
-                        Text(verbatim: ProgressText.weight(latest.value, unit: unit))
-                            .font(.capyRowSubtitle)
-                            .monospacedDigit()
-                            .foregroundStyle(CapyTheme.muted)
+                    if let value {
+                        ValueUnitText(formatted: value, emphasis: .planned)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                CapyTag(label: ProgressText.direction(lift.trend), tint: ProgressText.tint(lift.trend.direction))
+                CapyTag(label: ProgressText.direction(trend, isLift: isLift), tint: ProgressText.tint(trend.direction))
             }
-            Image(systemName: "chevron.right")
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(CapyTheme.faint)
+            CapyRowChevron()
         }
         .frame(minHeight: CapyTheme.minTarget)
         .contentShape(Rectangle())
@@ -119,18 +159,29 @@ struct ProgressFocusCard: View {
     }
 }
 
+/// The hairline between the card's parts.
+private struct FocusHairline: View {
+    var body: some View {
+        Rectangle()
+            .fill(CapyTheme.separator)
+            .frame(height: CapyTheme.hairlineWidth)
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - One lift or the bike
 
-/// Name, stance tag and now on top; the bar (now filled, best, floor and goal marked); below,
-/// best, goal and floor in words and the six-week direction.
+/// Stance dot, name, now and chevron on top; below, the bar with the floor's and the goal's
+/// numbers under their ticks. No other text (#978): VoiceOver reads it all as one sentence.
 private struct FocusItemRow: View {
     let item: FocusStanding.Item
     let name: String
     let unit: UnitSystem
-    let trend: String?
-    let showsChevron: Bool
+    /// Whether the row opens a page: then a chevron and the button trait.
+    var opensPage = true
 
     private var isRide: Bool { item.subject == .ride }
+
     /// The bar in the item's data color (#957): strength for a lift, ride for the bike; a
     /// limited one grey.
     private var tint: Color {
@@ -141,42 +192,62 @@ private struct FocusItemRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                FocusStanceDot(item: item)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 Text(name)
                     .font(.capyRowTitle)
                     .foregroundStyle(item.isLimited ? CapyTheme.muted : CapyTheme.ink)
-                CapyTag(label: FocusText.stance(item), tint: FocusText.tint(item))
                 Spacer(minLength: CapyTheme.space8)
                 if let current = item.current {
-                    // The value strong, its unit small (§3); a limited one reads quiet.
+                    if item.isBelowFloor {
+                        Image(systemName: "arrow.down")
+                            .font(.capyCaption.weight(.semibold))
+                            .foregroundStyle(CapyTheme.cautionText)
+                    } else if !item.currentIsRecent {
+                        Image(systemName: "clock")
+                            .font(.capyCaption)
+                            .foregroundStyle(CapyTheme.faint)
+                    }
+                    // The value strong, its unit small (§3); a limited or old one reads quiet.
                     ValueUnitText(
                         formatted: FocusText.value(current.value, isRide: isRide, unit: unit),
-                        emphasis: item.isLimited ? .planned : .done
+                        emphasis: item.isLimited || !item.currentIsRecent ? .planned : .done,
+                        tint: item.isBelowFloor ? CapyTheme.cautionText : nil
                     )
                 }
-                if showsChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.capyCaption.weight(.semibold))
-                        .foregroundStyle(CapyTheme.faint)
+                if opensPage {
+                    CapyRowChevron()
                 }
             }
             if item.scale != nil {
                 FocusBar(item: item, tint: tint)
                     .frame(height: 10)
-                    .accessibilityHidden(true)
-            }
-            Text(verbatim: FocusText.details(item, isRide: isRide, unit: unit))
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            if let trend, !item.isLimited {
-                Text(verbatim: trend)
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
+                FocusTickLabels(item: item, isRide: isRide, unit: unit)
             }
         }
         .frame(minHeight: CapyTheme.minTarget)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityValue(Text(verbatim: FocusText.spoken(item, isRide: isRide, unit: unit)))
+        .accessibilityAddTraits(opensPage ? .isButton : [])
+    }
+}
+
+/// The stance as a dot (#978): build in `success`, maintain neutral, limited faint.
+private struct FocusStanceDot: View {
+    let item: FocusStanding.Item
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+
+    private var color: Color {
+        if item.isLimited { return CapyTheme.faint }
+        return item.entry.stance == .build ? CapyTheme.success : CapyTheme.muted
     }
 }
 
@@ -216,6 +287,7 @@ private struct FocusBar: View {
                 }
             }
         }
+        .accessibilityHidden(true)
     }
 
     private func tick(at x: CGFloat, color: Color) -> some View {
@@ -226,25 +298,155 @@ private struct FocusBar: View {
     }
 }
 
+/// The floor's and the goal's numbers under their ticks (#978). Too close to stand apart, the
+/// goal's moves right of the floor's; at the accessibility text sizes both stand in one line.
+private struct FocusTickLabels: View {
+    let item: FocusStanding.Item
+    let isRide: Bool
+    let unit: UnitSystem
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var floorText: String? {
+        item.entry.floor.map { FocusText.number($0, isRide: isRide, unit: unit) }
+    }
+
+    private var goalText: String? {
+        item.entry.goal.map { FocusText.number($0.value, isRide: isRide, unit: unit) }
+    }
+
+    var body: some View {
+        if floorText != nil || goalText != nil {
+            if dynamicTypeSize.isAccessibilitySize {
+                HStack(spacing: CapyTheme.space12) {
+                    if let floorText { label(floorText, color: CapyTheme.muted) }
+                    if let goalText { label(goalText, color: CapyTheme.success) }
+                }
+                .accessibilityHidden(true)
+            } else {
+                GeometryReader { proxy in
+                    let width = proxy.size.width
+                    let floorX = item.entry.floor.map { width * item.position(of: $0) }
+                    let goalX = item.entry.goal.map { width * item.position(of: $0.value) }
+                    ZStack(alignment: .topLeading) {
+                        if let floorText, let floorX {
+                            label(floorText, color: CapyTheme.muted)
+                                .fixedSize()
+                                .position(x: clamped(floorX, width: width), y: 8)
+                        }
+                        if let goalText, let goalX {
+                            let apart = floorX.map { goalX - $0 } ?? .infinity
+                            label(goalText, color: CapyTheme.success)
+                                .fixedSize()
+                                .position(x: clamped(apart < 40 ? goalX + (40 - apart) : goalX, width: width), y: 8)
+                        }
+                    }
+                }
+                .frame(height: 16)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func label(_ text: String, color: Color) -> some View {
+        Text(verbatim: text)
+            .font(.capyCaption)
+            .monospacedDigit()
+            .foregroundStyle(item.isLimited ? CapyTheme.muted : color)
+    }
+
+    /// Keeps a label's centre 16 pt inside the bar's ends, so it isn't cut off.
+    private func clamped(_ x: CGFloat, width: CGFloat) -> CGFloat {
+        min(max(x, 16), max(16, width - 16))
+    }
+}
+
+/// One legend for every bar at the card's foot (#978): the goal with its deadline when they
+/// share one, the floor, the best.
+private struct FocusLegend: View {
+    let goalDate: Date?
+
+    var body: some View {
+        CapyFlow(spacing: CapyTheme.space12) {
+            key(tick: CapyTheme.success, label: goalDate.map {
+                String(localized: "Goal \($0.formatted(.dateTime.day().month(.abbreviated)))")
+            } ?? String(localized: "Goal"))
+            key(tick: CapyTheme.caution, label: String(localized: "Floor"))
+            HStack(spacing: CapyTheme.space4) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(CapyTheme.strength.opacity(0.25))
+                    .frame(width: 12, height: 8)
+                Text("Best")
+            }
+        }
+        .font(.capyCaption)
+        .foregroundStyle(CapyTheme.muted)
+        .accessibilityHidden(true)
+    }
+
+    private func key(tick: Color, label: String) -> some View {
+        HStack(spacing: CapyTheme.space4) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(tick)
+                .frame(width: 3, height: 12)
+            Text(verbatim: label)
+        }
+    }
+}
+
+/// When the focus was set and how its figures are read, behind the card's info button (#978).
+private struct FocusInfoSheet: View {
+    let applied: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                    Text(verbatim: applied)
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
+                    Text("""
+                        The bar shows now filled, your best so far pale, your floor and your goal \
+                        as ticks. Now is the running 1RM estimate from your rated sets. For the \
+                        bike, now is the FTP estimate from your heart rate as 20 minutes (without \
+                        one, the best 20 minutes of the last 6 weeks). A clock marks a value whose \
+                        last session is a while ago. Claude sets the focus; ask it to change it.
+                        """)
+                        .font(.capyLabel)
+                        .foregroundStyle(CapyTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(CapyTheme.screenMargin)
+            }
+            .background(CapyTheme.background)
+            .navigationTitle("About this focus")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Weekly goal
 
-/// "Bike every week ≥ 3 h": this week's value and the last 12 weeks as small squares.
+/// "Strength ≥ 3 / week · 6/12": the weeks met of the last 12 and the weeks as small squares,
+/// this week outlined.
 private struct FocusWeeklyRow: View {
     let row: FocusStanding.WeeklyRow
 
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
-                Text(FocusText.weeklyTitle(row.goal))
+                Text(FocusText.weeklyShortTitle(row.goal))
                     .font(.capyRowTitle)
                     .foregroundStyle(CapyTheme.ink)
                 Spacer(minLength: CapyTheme.space8)
-                if let current = row.weeks.last {
-                    ValueUnitText(formatted: FocusText.weeklyValue(current.value, row.goal.measure))
-                    Text("this week")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
+                ValueUnitText(formatted: "\(row.metCount)/\(row.weeks.count)")
             }
             HStack(spacing: 4) {
                 ForEach(row.weeks, id: \.start) { week in
@@ -261,11 +463,16 @@ private struct FocusWeeklyRow: View {
                 }
             }
             .accessibilityHidden(true)
-            Text("Reached in \(row.metCount) of the last \(row.weeks.count) weeks")
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(FocusText.weeklyTitle(row.goal)))
+        .accessibilityValue(Text(spokenValue))
+    }
+
+    private var spokenValue: String {
+        let reached = String(localized: "Reached in \(row.metCount) of the last \(row.weeks.count) weeks")
+        guard let current = row.weeks.last else { return reached }
+        return reached + ", " + String(localized: "\(FocusText.weeklyValue(current.value, row.goal.measure)) this week")
     }
 
     private func color(_ state: FocusStanding.WeekState) -> Color {
@@ -274,135 +481,5 @@ private struct FocusWeeklyRow: View {
         case .missed: return CapyTheme.surfaceRaised
         case .open: return .clear
         }
-    }
-}
-
-// MARK: - Text
-
-/// The focus card's and the import preview's wording.
-enum FocusText {
-    /// "Set 25 Nov with Claude"
-    static func applied(_ version: AthleteFocusHistory.Version) -> String {
-        let day = version.appliedAt.formatted(.dateTime.day().month(.abbreviated))
-        if let author = version.createdBy?.trimmingCharacters(in: .whitespacesAndNewlines), !author.isEmpty {
-            return String(localized: "Set \(day) with \(author)")
-        }
-        return String(localized: "Set \(day)")
-    }
-
-    static func stance(_ stance: AthleteFocus.Stance) -> String {
-        switch stance {
-        case .build: return String(localized: "build")
-        case .maintain: return String(localized: "maintain")
-        case .limited: return String(localized: "limited")
-        }
-    }
-
-    /// The tag of an item: its stance, "below floor" when it is, the note for a limited one.
-    static func stance(_ item: FocusStanding.Item) -> String {
-        var label = stance(item.entry.stance)
-        if item.isLimited, let note = item.entry.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            label += " · " + note
-        } else if item.isBelowFloor {
-            label += " · " + String(localized: "below floor")
-        }
-        return label
-    }
-
-    /// The stance tag's color (#957): build in `success`, below the floor in `cautionText`, the
-    /// rest the neutral tag (nil).
-    static func tint(_ item: FocusStanding.Item) -> Color? {
-        if item.isLimited { return nil }
-        if item.isBelowFloor { return CapyTheme.cautionText }
-        return item.entry.stance == .build ? CapyTheme.success : nil
-    }
-
-    /// "142.5 kg", "180 W"
-    static func value(_ value: Double, isRide: Bool, unit: UnitSystem) -> String {
-        if isRide { return String(localized: "\(Int(value.rounded())) W") }
-        let rounded = unit.toKg((unit.fromKg(value) * 10).rounded() / 10)
-        return "\(IOSFormat.weight(rounded, unit: unit)) \(unit.unitLabel)"
-    }
-
-    /// "estimate ± 3 kg · best 173 kg · Feb 2026 · goal 175 kg by 31 Mar · floor 160 kg", for a limited one
-    /// "since 25 Nov · best 173 kg · Feb 2026", and "last value 12 Sep" when now is older.
-    static func details(_ item: FocusStanding.Item, isRide: Bool, unit: UnitSystem) -> String {
-        var parts: [String] = []
-        if item.isLimited {
-            parts.append(String(localized: "since \(item.since.formatted(.dateTime.day().month(.abbreviated)))"))
-        }
-        if let current = item.current, !item.currentIsRecent {
-            let when = current.date.formatted(.dateTime.day().month(.abbreviated).year())
-            parts.append(String(localized: "last value \(when)"))
-        }
-        if item.current == nil {
-            parts.append(String(localized: "No value yet"))
-        }
-        if let band = item.currentBand {
-            parts.append(String(localized: "estimate ± \(value(band, isRide: isRide, unit: unit))"))
-        }
-        if let best = item.best {
-            let when = best.date.formatted(.dateTime.month(.abbreviated).year())
-            parts.append(String(localized: "best \(value(best.value, isRide: isRide, unit: unit)) · \(when)"))
-        }
-        if let goal = item.entry.goal {
-            let amount = value(goal.value, isRide: isRide, unit: unit)
-            if let deadline = goal.by {
-                let day = deadline.formatted(.dateTime.day().month(.abbreviated))
-                parts.append(String(localized: "goal \(amount) by \(day)"))
-            } else {
-                parts.append(String(localized: "goal \(amount)"))
-            }
-        }
-        if let floor = item.entry.floor {
-            parts.append(String(localized: "floor \(value(floor, isRide: isRide, unit: unit))"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    /// "Bike every week ≥ 3 h"
-    static func weeklyTitle(_ goal: AthleteFocus.WeeklyGoal) -> String {
-        let amount = weeklyValue(goal.minimum, goal.measure)
-        switch goal.measure {
-        case .rideHours: return String(localized: "Bike every week ≥ \(amount)")
-        case .rideSessions: return String(localized: "Rides every week ≥ \(amount)")
-        case .strengthSessions: return String(localized: "Strength sessions every week ≥ \(amount)")
-        }
-    }
-
-    /// "3 h", "1:02 h", "2"
-    static func weeklyValue(_ value: Double, _ measure: AthleteFocus.WeeklyMeasure) -> String {
-        switch measure {
-        case .rideHours:
-            let minutes = Int((value * 60).rounded())
-            if minutes % 60 == 0 { return "\(minutes / 60) h" }
-            return String(format: "%d:%02d h", minutes / 60, minutes % 60)
-        case .rideSessions, .strengthSessions:
-            return "\(Int(value.rounded()))"
-        }
-    }
-
-    /// One entry for the import preview: "build · goal 115 kg by 31 Mar · floor 100 kg".
-    static func entry(_ entry: AthleteFocus.Entry, isRide: Bool, unit: UnitSystem) -> String {
-        var parts = [stance(entry.stance)]
-        if let note = entry.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            parts.append(note)
-        }
-        if let since = entry.since {
-            parts.append(String(localized: "since \(since.formatted(.dateTime.day().month(.abbreviated)))"))
-        }
-        if let goal = entry.goal {
-            let amount = value(goal.value, isRide: isRide, unit: unit)
-            if let deadline = goal.by {
-                let day = deadline.formatted(.dateTime.day().month(.abbreviated).year())
-                parts.append(String(localized: "goal \(amount) by \(day)"))
-            } else {
-                parts.append(String(localized: "goal \(amount)"))
-            }
-        }
-        if let floor = entry.floor {
-            parts.append(String(localized: "floor \(value(floor, isRide: isRide, unit: unit))"))
-        }
-        return parts.joined(separator: " · ")
     }
 }

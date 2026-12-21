@@ -1333,6 +1333,9 @@
     "Skip ride" : {
 
     },
+    "Skip session" : {
+
+    },
     "Skip this session?" : {
 
     },
@@ -1410,6 +1413,9 @@
 
     },
     "Suggestion" : {
+
+    },
+    "Swap ride" : {
 
     },
     "Tap an entry to edit it. Each one applies from its date onward until the next." : {

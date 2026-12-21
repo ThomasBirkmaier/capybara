@@ -82,7 +82,8 @@ extension ExerciseHistoryView {
     /// change with the data; the legend lists only what is drawn, and a footnote explains markers.
     @ViewBuilder func estimatedCard(
         _ points: [ExerciseHistory.Point], changes: [OneRepMax.OneRepMaxChange],
-        running: [OneRepMaxEstimate.State] = []
+        running: [OneRepMaxEstimate.State] = [],
+        info: [LocalizedStringResource] = []
     ) -> some View {
         let fromKg = prefs.unit.fromKg
         let dates = points.map(\.date)
@@ -101,7 +102,9 @@ extension ExerciseHistoryView {
         let allValues = points.compactMap { $0.estimatedOneRM.map(fromKg) }
             + steps.map { fromKg($0.kilograms) }
             + trend.joined().flatMap { sample in [sample.low, sample.high] }
-        StatsChartCard("Estimated 1RM", unit: prefs.unit.unitLabel) {
+        StatsChartCard(
+            "Estimated 1RM", unit: prefs.unit.unitLabel, infoLabel: "Which load curve", info: info
+        ) {
             if allValues.isEmpty {
                 StatsEmptyNote("Log a set at RPE 7 or higher with up to 8 reps to see its estimated 1RM.")
             } else {
@@ -339,6 +342,8 @@ enum ExerciseHistoryMarks {
                         .foregroundStyle(CapyTheme.strength)
                         .annotation(position: .top, spacing: 1) {
                             Image(systemName: "star.fill")
+                                // A symbol or label sized to its fixed frame, not to the text around it.
+                                // swiftlint:disable:next fixed_font_size
                                 .font(.system(size: 8))
                                 .foregroundStyle(CapyTheme.strength)
                         }

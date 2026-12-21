@@ -89,7 +89,7 @@ struct SchemaSmokeTests {
         context.insert(planned)
         try context.save()
 
-        // Mirror the real delete flow (ExerciseLibraryScreen): stamp the snapshot before
+        // Mirror the real delete flow (ProgressExercisesScreen): stamp the snapshot before
         // deleting the referenced exercise.
         planned.exerciseNameSnapshot = planned.effectiveExercise?.name ?? ""
         context.delete(squat)

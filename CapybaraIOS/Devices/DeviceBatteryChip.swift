@@ -298,8 +298,12 @@ struct DeviceSymbol: View {
                 .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                 .frame(width: 18, height: 18)
         case .role(.powerMeter):
+            // A symbol or label sized to its fixed frame, not to the text around it.
+            // swiftlint:disable:next fixed_font_size
             Image(systemName: "bolt.fill").font(.system(size: 13, weight: .semibold))
         case .role(.heartRate):
+            // A symbol or label sized to its fixed frame, not to the text around it.
+            // swiftlint:disable:next fixed_font_size
             Image(systemName: "heart.fill").font(.system(size: 13, weight: .semibold))
         case .shifting:
             CassetteShape()

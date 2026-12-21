@@ -3,8 +3,8 @@ import CapybaraTraining
 
 /// "This week" on the Today tab (issue #512): Monday to Sunday as one row, each day showing its
 /// sessions as fine circles in their data color (issue #956, `CapyWeekMark`): done lightly
-/// filled, planned as a ring, missed ringed in the caution yellow, skipped with an ✕; today's
-/// weekday letter sits in a small dark circle. Each session is a button; what a tap does is the
+/// filled, planned as a ring, missed ringed in the caution yellow, skipped with an ✕; over them
+/// the weekday and the date, today's in a small dark circle, as in Plan (issue #1034). Each session is a button; what a tap does is the
 /// caller's (`onSelect` gets that session).
 struct TodayWeekRow: View {
     let week: [TodayOverview.WeekDay]
@@ -28,10 +28,8 @@ struct TodayWeekRow: View {
     /// with a strength and a ride session reaches both.
     private func dayCell(_ day: TodayOverview.WeekDay) -> some View {
         VStack(spacing: CapyTheme.space4) {
-            Text(verbatim: weekdaySymbol(day.weekday))
-                .font(.caption.weight(.semibold))
-                .capyWeekDayLabel(isToday: day.isToday)
-                .accessibilityHidden(true)
+            // Issue #1034: the weekday over the date, the same head as the strip in Plan.
+            CapyWeekDayHeader(weekdaySymbol: weekdaySymbol(day.weekday), date: day.date, isToday: day.isToday)
             VStack(spacing: 3) {
                 if day.sessions.isEmpty {
                     CapyWeekStrip.emptyDay

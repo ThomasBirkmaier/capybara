@@ -153,7 +153,7 @@ struct BlockFormSheet: View {
             } icon: {
                 Image(systemName: "arrow.clockwise")
             }
-            .font(.subheadline)
+            .font(.capyLabel)
         } footer: {
             Text(
                 """
@@ -266,16 +266,16 @@ struct WeekdayPickerRow: View {
                     }
                 } label: {
                     Text(label(for: weekday))
-                        .font(.footnote.weight(.semibold))
+                        .font(.capyCaption.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, CapyTheme.space8)
                         .capyChipBackground(isSelected: isOn)
                         .foregroundStyle(isOn ? CapyTheme.accentText : CapyTheme.ink)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, CapyTheme.space4)
     }
 
     private func label(for weekday: Int) -> String {

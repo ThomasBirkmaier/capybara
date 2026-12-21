@@ -161,6 +161,145 @@ struct TrainingLoadTests {
         #expect(TrainingLoad.comparison([figures[0]]) == nil)
     }
 
+    // MARK: - Bars (issue #1003)
+
+    @Test("each range covers its days in bars of a day, a week from Monday or a month")
+    func sr_c00c98206867_ak_zvxn_rangesAndGrains() throws {
+        let days = TrainingLoad.days([session(0, .strength, load: 70)], now: date(399), calendar: calendar)
+        #expect(days.count == 400)
+        func bars(_ range: TrainingLoad.ChartRange) -> [TrainingLoad.Bar] {
+            TrainingLoad.bars(days: days, range: range, calendar: calendar)
+        }
+
+        let sixWeeks = bars(.sixWeeks)
+        #expect(sixWeeks.count == 42)
+        #expect(sixWeeks.first?.start == date(358, hour: 0))
+        #expect(sixWeeks.allSatisfy { $0.days == 1 && $0.end.timeIntervalSince($0.start) == 86_400 })
+
+        for (range, count) in [(TrainingLoad.ChartRange.sixMonths, 183), (.year, 365)] {
+            let weeks = bars(range)
+            #expect(weeks.first?.start == date(400 - count, hour: 0))
+            #expect(weeks.reduce(0) { $0 + $1.days } == count)
+            for bar in weeks.dropFirst() {
+                #expect(calendar.component(.weekday, from: bar.start) == 2)
+                #expect(bar.end.timeIntervalSince(bar.start) == 7 * 86_400)
+            }
+        }
+
+        let months = bars(.all)
+        #expect(months.first?.start == date(0, hour: 0))
+        #expect(months.reduce(0) { $0 + $1.days } == 400)
+        for bar in months.dropFirst() {
+            #expect(calendar.component(.day, from: bar.start) == 1)
+            #expect(calendar.dateInterval(of: .month, for: bar.start)?.end == bar.end)
+        }
+        // Six days of January 2025 are missing before the first session; February is whole.
+        #expect(months.first?.days == 26)
+        #expect(months.dropFirst().first?.days == 28)
+    }
+
+    @Test("a full week's bar is its mean daily load with the fitness and fatigue of its Sunday")
+    func sr_c00c98206867_ak_fq7y_weekMean() throws {
+        let sessions = [
+            session(0, .strength, load: 80), session(3, .strength, load: 60),
+            session(2, .ride, load: 70), session(9, .ride, load: 14)
+        ]
+        let days = TrainingLoad.days(sessions, now: date(10), calendar: calendar)
+        let bars = TrainingLoad.bars(days: days, range: .sixMonths, calendar: calendar)
+        #expect(bars.count == 2)
+        let week = try #require(bars.first)
+        #expect(week.days == 7)
+        #expect(abs(week.strength - 20) < 0.0001)
+        #expect(abs(week.ride - 10) < 0.0001)
+        #expect(week.lastDay == date(6, hour: 0))
+        #expect(week.fitness == days[6].fitness)
+        #expect(week.fatigue == days[6].fatigue)
+        #expect(week.form == days[6].form)
+    }
+
+    @Test("a cut first bar and the running bar divide only by their own days")
+    func sr_c00c98206867_ak_pff8_partialBars() throws {
+        // Six months back from day 199 (a Thursday) start on day 17, also a Thursday: the first week
+        // holds Thursday to Sunday, and Monday's 1000 lie outside the range.
+        let sessions = [
+            session(0, .strength, load: 10), session(14, .strength, load: 1_000),
+            session(17, .strength, load: 40), session(196, .ride, load: 30)
+        ]
+        let days = TrainingLoad.days(sessions, now: date(199), calendar: calendar)
+        let bars = TrainingLoad.bars(days: days, range: .sixMonths, calendar: calendar)
+        let first = try #require(bars.first)
+        #expect(first.start == date(17, hour: 0))
+        #expect(first.days == 4)
+        #expect(abs(first.strength - 10) < 0.0001)
+        #expect(first.end == date(21, hour: 0))
+        let running = try #require(bars.last)
+        #expect(running.start == date(196, hour: 0))
+        #expect(running.days == 4)
+        #expect(running.end == date(203, hour: 0))
+        #expect(abs(running.ride - 7.5) < 0.0001)
+        #expect(running.lastDay == date(199, hour: 0))
+        #expect(running.fitness == days.last?.fitness)
+        #expect(running.fatigue == days.last?.fatigue)
+    }
+
+    @Test("each block's change against the block before it, load per week included")
+    func sr_c49cf01dfdf2_ak_gy1s_blockChanges() throws {
+        let previous = TrainingLoad.BlockWindow(id: UUID(), name: "Ride", start: date(0, hour: 0), end: date(14, hour: 0))
+        let current = TrainingLoad.BlockWindow(
+            id: UUID(), name: "Strength", start: date(14, hour: 0), end: date(28, hour: 0)
+        )
+        let sessions = [
+            session(1, .ride, load: 100, seconds: 7_200), session(8, .ride, load: 100, seconds: 7_200),
+            session(15, .ride, load: 60, seconds: 3_600), session(16, .strength, load: 90),
+            session(22, .strength, load: 90)
+        ]
+        let bests = [
+            TrainingLoad.RideBest(date: date(1), fiveMinutes: 320, twentyMinutes: 280),
+            TrainingLoad.RideBest(date: date(15), fiveMinutes: 330, twentyMinutes: 266)
+        ]
+        // Given out of order: the changes follow the start.
+        let figures = TrainingLoad.blockFigures([current, previous], sessions: sessions, bests: bests)
+        let changes = TrainingLoad.blockChanges(figures)
+        let change = try #require(changes[current.id])
+        // 100 ride a week before, 30 ride + 90 strength now.
+        #expect(abs((change.load ?? 0) - 0.2) < 0.0001)
+        #expect(abs((change.rideTime ?? 0) - -0.75) < 0.0001)
+        #expect(abs((change.twentyMinutes ?? 0) - -0.05) < 0.0001)
+        #expect(abs((change.fiveMinutes ?? 0) - 10.0 / 320) < 0.0001)
+    }
+
+    @Test("the first block, a block shorter than a week and values missing or 0 before have no change")
+    func sr_c49cf01dfdf2_ak_ss32_missingChanges() throws {
+        func figures(_ day: Int, rideHours: Double, strength: Double, twenty: Int?) -> TrainingLoad.BlockFigures {
+            TrainingLoad.BlockFigures(
+                window: TrainingLoad.BlockWindow(
+                    id: UUID(), name: "Block", start: date(day, hour: 0), end: date(day + 14, hour: 0)
+                ),
+                weeks: 2, rideHoursPerWeek: rideHours, rideLoadPerWeek: rideHours * 50,
+                strengthLoadPerWeek: strength, bestFiveMinutes: nil, bestTwentyMinutes: twenty
+            )
+        }
+        let first = figures(0, rideHours: 0, strength: 0, twenty: nil)
+        let second = figures(14, rideHours: 2, strength: 100, twenty: 250)
+        let third = figures(28, rideHours: 1, strength: 100, twenty: nil)
+        let changes = TrainingLoad.blockChanges([first, second, third])
+        #expect(changes[first.id] == nil)
+        let afterEmpty = try #require(changes[second.id])
+        #expect(afterEmpty.load == nil)
+        #expect(afterEmpty.rideTime == nil)
+        #expect(afterEmpty.twentyMinutes == nil)
+        #expect(afterEmpty.fiveMinutes == nil)
+        let withoutPower = try #require(changes[third.id])
+        #expect(withoutPower.twentyMinutes == nil)
+        #expect(abs((withoutPower.rideTime ?? 0) - -0.5) < 0.0001)
+        #expect(abs((withoutPower.load ?? 0) - (150.0 / 200 - 1)) < 0.0001)
+        #expect(TrainingLoad.blockChanges([first]).isEmpty)
+        // A block that started three days ago has no change yet.
+        var young = figures(42, rideHours: 1, strength: 100, twenty: 250)
+        young.window.end = date(45, hour: 0)
+        #expect(TrainingLoad.blockChanges([second, young])[young.id] == nil)
+    }
+
     @Test("normalized power and bests from a series with gaps")
     func sr_39b87bbb_ak_mm5g_seriesFigures() {
         let power: [Int?] = Array(repeating: 200, count: 600) + Array(repeating: nil, count: 60)

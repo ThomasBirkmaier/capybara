@@ -3,7 +3,7 @@ import CapybaraTraining
 
 /// The RPO 1-12 test after a ride (issue #946): the two efforts, the FTP they give against the FTP
 /// the ride started with, "RPO 12" minute by minute, the hints or the reason the test isn't valid,
-/// and "Apply". Applying changes the power profile in Settings; nothing changes without a tap.
+/// and "Apply". Applying changes the power profile (Progress › Bike); nothing changes without a tap.
 /// Shown by `RiddenRidePage` above the activity cards for a ride `RecordPowerTest` recognises.
 struct RideTestCard: View {
     let evaluation: RecordPowerTest.Evaluation
@@ -154,10 +154,10 @@ struct RideTestCard: View {
         } else if canApply, let ftp = evaluation.ftp {
             Button(action: onApply) {
                 Text("Apply \(ftp) W")
-                    .font(.headline)
+                    .font(.capyCardTitle)
             }
             .buttonStyle(PrimaryTintButtonStyle(expands: true))
-            Text("Applying updates your power profile in Settings. Zones and templates follow.")
+            Text("Applying updates your power profile in Progress › Bike. Zones and templates follow.")
                 .font(.capyCaption)
                 .foregroundStyle(CapyTheme.muted)
         }

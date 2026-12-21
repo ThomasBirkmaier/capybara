@@ -91,7 +91,7 @@ public enum PlanAdherence {
 
     /// The two groups the weekly RPE line splits into (issue #949): main lifts with their
     /// variations, and accessories. Warm-ups, mobility, stretches and rehab belong to neither.
-    public enum RPEGroup: Equatable, Sendable {
+    nonisolated public enum RPEGroup: Equatable, Sendable {
         case main
         case accessory
 
@@ -127,6 +127,29 @@ public enum PlanAdherence {
         var deviation: Double
         var mainLiftID: UUID?
         var group: RPEGroup?
+        /// The effective exercise of the slot (issue #980), for the per-exercise breakdown.
+        var exerciseID: UUID?
+    }
+
+    /// One exercise's RPE deviation over the block (issue #980): main lifts, variations and
+    /// accessories alike, each in its `RPEGroup`.
+    public struct ExerciseRPE: Equatable, Identifiable, Sendable {
+        /// The effective `Exercise.id`.
+        public var id: UUID
+        public var name: String
+        public var group: RPEGroup
+        /// Signed mean of `actual − planned` RPE in points over `ratedSets`.
+        public var rpeDeviation: Double
+        /// How many set pairs the mean is taken over.
+        public var ratedSets: Int
+
+        public init(id: UUID, name: String, group: RPEGroup, rpeDeviation: Double, ratedSets: Int) {
+            self.id = id
+            self.name = name
+            self.group = group
+            self.rpeDeviation = rpeDeviation
+            self.ratedSets = ratedSets
+        }
     }
 
     /// Raw counts/pairs before the final ratio/mean reduction — shared shape for a
@@ -141,6 +164,8 @@ public enum PlanAdherence {
         var rpePairs: [RPEPair] = []
         /// Display names of the main lifts seen in `rpePairs`, by effective exercise id.
         var mainLiftNames: [UUID: String] = [:]
+        /// Display name and group of every exercise seen in `rpePairs` (issue #980).
+        var exercises: [UUID: (name: String, group: RPEGroup)] = [:]
 
         static func += (lhs: inout Basis, rhs: Basis) {
             lhs.plannedSetTotal += rhs.plannedSetTotal
@@ -151,6 +176,7 @@ public enum PlanAdherence {
             lhs.repsComparedSets += rhs.repsComparedSets
             lhs.rpePairs += rhs.rpePairs
             lhs.mainLiftNames.merge(rhs.mainLiftNames) { current, _ in current }
+            lhs.exercises.merge(rhs.exercises) { current, _ in current }
         }
     }
 
@@ -211,6 +237,34 @@ public enum PlanAdherence {
                 main: mean(main), mainSets: main.count,
                 accessory: mean(accessory), accessorySets: accessory.count
             )
+        }
+    }
+
+    /// The RPE deviation per exercise over `days` (issue #980): the same pairs as `summary` (strength
+    /// days that aren't planned any more, sets with both a planned and a logged RPE), grouped by
+    /// the exercise done. Warm-ups, mobility, stretches and rehab belong to no group and are left
+    /// out. Largest deviation first, then by name.
+    public static func rpeByExercise(days: [TrainingDay]) -> [ExerciseRPE] {
+        var basis = Basis()
+        for day in days where !day.isCycling && day.status != .planned {
+            basis += dayBasis(day)
+        }
+        var byExercise: [UUID: [Double]] = [:]
+        for pair in basis.rpePairs where pair.group != nil {
+            guard let id = pair.exerciseID else { continue }
+            byExercise[id, default: []].append(pair.deviation)
+        }
+        return byExercise.compactMap { id, deviations -> ExerciseRPE? in
+            guard let info = basis.exercises[id], let deviation = mean(deviations) else { return nil }
+            return ExerciseRPE(
+                id: id, name: info.name, group: info.group, rpeDeviation: deviation, ratedSets: deviations.count
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.rpeDeviation != rhs.rpeDeviation { return lhs.rpeDeviation > rhs.rpeDeviation }
+            let order = lhs.name.localizedStandardCompare(rhs.name)
+            if order != .orderedSame { return order == .orderedAscending }
+            return lhs.id.uuidString < rhs.id.uuidString
         }
     }
 
@@ -297,8 +351,7 @@ public enum PlanAdherence {
 
         let target = slot.effectiveExercise?.target ?? .reps
         let mainLift = slot.effectiveExercise.flatMap { $0.kind == .mainLift ? $0 : nil }
-        let group = slot.effectiveExercise.flatMap { RPEGroup($0.kind) }
-        if let mainLift { basis.mainLiftNames[mainLift.id] = mainLift.name }
+        let group = noteExercise(of: slot, into: &basis)
         for (index, plan) in slot.resolvedSetPlans.enumerated() {
             guard let actual = performed.first(where: { $0.setIndex == index }) else { continue }
             if plan.reps > 0, !plan.isAMRAP(for: target) {
@@ -307,10 +360,20 @@ public enum PlanAdherence {
             }
             if plan.rpe > 0, let actualRPE = actual.rpe, actualRPE > 0 {
                 basis.rpePairs.append(RPEPair(
-                    deviation: actualRPE - plan.rpe, mainLiftID: mainLift?.id, group: group
+                    deviation: actualRPE - plan.rpe, mainLiftID: mainLift?.id, group: group,
+                    exerciseID: slot.effectiveExercise?.id
                 ))
             }
         }
+    }
+
+    /// Records the slot's main lift and its exercise's group (issue #980) by id; returns that group.
+    private static func noteExercise(of slot: PlannedExercise, into basis: inout Basis) -> RPEGroup? {
+        guard let effective = slot.effectiveExercise else { return nil }
+        if effective.kind == .mainLift { basis.mainLiftNames[effective.id] = effective.name }
+        guard let group = RPEGroup(effective.kind) else { return nil }
+        basis.exercises[effective.id] = (name: effective.name, group: group)
+        return group
     }
 
     // MARK: - Reductions

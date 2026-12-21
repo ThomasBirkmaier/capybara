@@ -2,7 +2,7 @@ import SwiftUI
 import CapybaraTraining
 
 /// Half-sheet listing exercises eligible to be promoted to a main lift (issue #353), presented
-/// from `OneRepMaxSettingsScreen`'s **Track another exercise** action. Mirrors `OptionPickerSheet`'s
+/// from Progress › Exercises' **Track another exercise** action. Mirrors `OptionPickerSheet`'s
 /// presentation/styling: a themed sheet whose rows hand the tapped exercise back and dismiss — the
 /// caller performs the promotion in `onSelect`, so no second presentation races this one. Opens at
 /// `.medium` but allows `.large` (issue #367): the ~250-row candidate list plus a search field and
@@ -19,7 +19,7 @@ struct OneRepMaxCandidateSheet: View {
     }
 
     /// While the search field holds text the candidate list flattens to the cross-category hits,
-    /// mirroring `ExerciseLibraryScreen`/`ExercisePickerSheet`. `ExerciseLibraryGrouping.search`
+    /// mirroring `ProgressExercisesScreen`/`ExercisePickerSheet`. `ExerciseLibraryGrouping.search`
     /// returns catalog-seed order, but this sheet's own unfiltered list is name-ordered per
     /// `OneRepMaxCandidates.promotable` — as ONE flat list (unlike the category screens it mirrors),
     /// it must not visibly reshuffle when the query changes, so the hits are re-sorted to match.
@@ -107,13 +107,11 @@ struct OneRepMaxCandidateSheet: View {
                     .font(.capyCardTitle)
                     .foregroundStyle(CapyTheme.ink)
                 Text(exercise.kind.displayName)
-                    .font(.caption)
+                    .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(CapyTheme.faint)
+            CapyRowChevron()
         }
         .contentShape(Rectangle())
     }

@@ -1,17 +1,13 @@
 import SwiftUI
-import SwiftData
 import CapybaraTraining
 
 /// Settings root, shown as a sheet from the gear (issue #515): one category row per topic (grey
 /// row symbol, title, current value), each pushing its own sub-screen. Since issue #523 it holds
-/// only preferences and devices: library, training (unit, weight step, rest sound),
-/// power profile, devices, the color scheme (issue #954), Claude exchange, then Backup
-/// (issue #558) on its own, the activity import (issue #592), and About.
+/// only preferences and devices, in two cards: training (unit, weight step, rest sound), devices
+/// and the color scheme (issue #954); then Claude exchange, Backup (issue #558) and About.
+/// The power profile lives on Progress › Bike only (issue #1021), the activity import in
+/// Ride › All rides (issue #1022), the exercise library in Progress › Exercises (issue #1026).
 struct SettingsScreen: View {
-    @Query private var profiles: [AthleteProfile]
-    @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
-    @Query private var allClusters: [ExerciseCategory]
-    @Query private var activities: [ExternalActivity]
     var prefs = WeightUnitPreference()
 
     @Environment(ClaudeExchangeController.self) private var exchange
@@ -20,44 +16,16 @@ struct SettingsScreen: View {
     @Environment(ThemeStore.self) private var themeStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    #if DEBUG
-    // Simulator smokes: `-openLibrary` lands directly on the exercise library.
-    @State private var showLibrary = CommandLine.arguments.contains("-openLibrary")
-    #else
-    @State private var showLibrary = false
-    #endif
-
-    private var localProfile: AthleteProfile? {
-        profiles.ownProfile
-    }
-
-    /// The library's exercise count. The 1-rep maxes moved to the Progress tab (issue #520).
-    private var exerciseCount: Int {
-        ExerciseLibrary.exercises(for: localProfile, allMetrics: allMetrics, allClusters: allClusters).count
-    }
-
     var body: some View {
-        let exerciseCount = self.exerciseCount
-        // Issue #957: the mockup's settings list, as one row card per topic with the footnotes
-        // below them, on the screen's one left edge.
+        // Issue #957: the mockup's settings list on the screen's one left edge; two cards, no
+        // standing sentences (design language §6).
         ScrollView {
             VStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
                 CapyRowGroup {
                     categoryLink(
-                        icon: "books.vertical", title: "Exercise library",
-                        value: String(localized: "\(exerciseCount) exercises")
-                    ) { ExerciseLibraryScreen() }
-                    CapyRowDivider(afterBadge: true)
-                    categoryLink(
                         icon: "dumbbell", title: "Training",
                         value: TrainingSettingsScreen.weightStepLabel(prefs.stepInUnit, unit: prefs.unit)
                     ) { TrainingSettingsScreen() }
-                    CapyRowDivider(afterBadge: true)
-                    categoryLink(
-                        icon: "bolt", title: "Power profile",
-                        value: localProfile?.powerProfile?.watts(for: .threshold)
-                            .map { String(localized: "FTP \($0) W") } ?? String(localized: "Not set")
-                    ) { PowerProfileSettingsScreen() }
                     CapyRowDivider(afterBadge: true)
                     categoryLink(
                         icon: "dot.radiowaves.left.and.right", title: "Devices",
@@ -65,37 +33,26 @@ struct SettingsScreen: View {
                             ? String(localized: "None")
                             : String(localized: "\(sensors.paired.pairedCount) paired")
                     ) { DevicesSettingsScreen() }
-                }
-                // Issue #954: the color scheme, under Devices.
-                CapyRowGroup {
+                    CapyRowDivider(afterBadge: true)
+                    // Issue #954: the color scheme, under Devices.
                     categoryLink(
                         icon: "paintpalette", title: "Appearance",
                         value: themeStore.selected.displayName
                     ) { AppearanceScreen() }
                 }
-                // Issue #558: the Claude exchange and the backup each get a group of their own with
-                // a line on what they are for, so the two folders aren't mixed up.
-                footnoted("Files for planning with Claude.") {
+                // The two folders, Claude exchange and Backup (issue #558; each sub-screen says what
+                // its folder is for), and About.
+                CapyRowGroup {
                     categoryLink(
                         icon: "arrow.up.doc", title: "Claude exchange",
                         value: ClaudeExchangeScreen.rowValue(for: exchange.folderState)
                     ) { ClaudeExchangeScreen() }
-                }
-                footnoted("A private copy of all your data, to restore after deleting the app or on a new iPhone.") {
+                    CapyRowDivider(afterBadge: true)
                     categoryLink(
                         icon: "externaldrive", title: "Backup",
                         value: BackupScreen.rowValue(for: backup)
                     ) { BackupScreen() }
-                }
-                footnoted("Rides and other activities from Strava or a bike computer.") {
-                    categoryLink(
-                        icon: "square.and.arrow.down", title: "Import activities",
-                        value: activities.isEmpty
-                            ? String(localized: "None")
-                            : String(localized: "\(activities.count) imported")
-                    ) { ActivityImportScreen() }
-                }
-                CapyRowGroup {
+                    CapyRowDivider(afterBadge: true)
                     categoryLink(icon: "info.circle", title: "About", value: BuildInfo.version) {
                         VersionInfoScreen()
                     }
@@ -107,24 +64,6 @@ struct SettingsScreen: View {
         }
         .background(CapyTheme.background)
         .navigationTitle("Settings")
-        .navigationDestination(isPresented: $showLibrary) {
-            ExerciseLibraryScreen()
-        }
-    }
-
-    /// One row card with its footnote below (design language §6: the footnote starts where the
-    /// row's text does).
-    private func footnoted<Row: View>(
-        _ footnote: LocalizedStringKey, @ViewBuilder row: () -> Row
-    ) -> some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
-            CapyRowGroup { row() }
-            Text(footnote)
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, CapyTheme.textInset)
-        }
     }
 
     /// A settings row that pushes its sub-screen.
@@ -170,10 +109,7 @@ struct SettingsScreen: View {
                     .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
             }
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(CapyTheme.faint)
-                .accessibilityHidden(true)
+            CapyRowChevron()
         }
         .frame(minHeight: CapyTheme.rowHeightWithSubtitle - 2 * CapyTheme.space12)
         .capyGroupRow()

@@ -9,8 +9,10 @@ import CapybaraTraining
 /// the running 1RM estimate (strength, issue #745) and on watts per heartbeat (bike), never on
 /// tonnage. Below the training load of strength and bike together (issue #594: fitness, fatigue,
 /// form and the weeks), the training time per year, month or week split by intensity (issue #632),
-/// the running block as its weeks with the RPE difference per week (issue #949), and the history (every exercise,
-/// the 1-rep maxes, and for the own profile the bike: `ProgressBikeScreen`). All figures come from
+/// the running block as its weeks with the RPE difference per week (issue #949), and the history ("Exercises": every
+/// exercise, the whole library since #1026).
+/// Issue #978: the top card is the one way to each main lift's page (its history, its 1RM entries)
+/// and, for the own profile, to the bike's (`ProgressBikeScreen`). All figures come from
 /// the package (`ProgressTrend`, `TrainingLoad`, `PlanAdherence`, `BlockWeekStrip`); every
 /// push goes through the tab's one path
 /// (`router.progressPath`). Issue #714: with coached athletes, a menu in the header picks whose
@@ -98,14 +100,14 @@ struct ProgressScreen: View {
                     if let focus = overview.focus {
                         ProgressFocusCard(
                             version: focus.version, standing: focus.standing, lifts: overview.lifts,
-                            ride: overview.ride, liftNames: focus.liftNames, unit: prefs.unit
-                        ) { id in
-                            router.progressPath.append(.lift(id))
-                        }
+                            ride: overview.ride, liftNames: focus.liftNames, unit: prefs.unit,
+                            openLift: { id in router.progressPath.append(.lift(id)) },
+                            openBike: isCoached ? nil : { router.progressPath.append(.bike) }
+                        )
                     } else {
                         trendCard(overview)
                     }
-                    ProgressLoadCard(overview: overview.load, runningBlockID: overview.running?.id) {
+                    ProgressLoadCard(overview: overview.load) {
                         router.progressPath.append(.load)
                     }
                     ProgressTimeCard(entries: overview.time)
@@ -138,33 +140,42 @@ struct ProgressScreen: View {
         .navigationDestination(for: ProgressRoute.self) { route in
             switch route {
             case .lift(let id):
-                ProgressLiftScreen(exerciseID: id)
+                ProgressLiftScreen(exerciseID: id, onEdit: editExercise(id))
             case .exercises:
-                ProgressExerciseListScreen()
+                ProgressExercisesScreen()
             case .exercise(let id):
+                // Issue #978: a main lift has one page, wherever it is opened from.
                 if let exercise = allMetrics.first(where: { $0.id == id }) {
-                    ExerciseHistoryScreen(exercise: exercise)
+                    if exercise.kind == .mainLift {
+                        ProgressLiftScreen(exerciseID: id, onEdit: editExercise(id))
+                    } else {
+                        ExerciseHistoryScreen(exercise: exercise, onEdit: editExercise(id))
+                    }
                 }
-            case .oneRepMaxes:
-                OneRepMaxSettingsScreen(profileID: router.progressAthleteID)
+            case .editExercise(let id):
+                // Issue #1011: the editor on the tab's own path; Save pops back to the page.
+                if let exercise = allMetrics.first(where: { $0.id == id }) {
+                    ExerciseEditScreen(exercise: exercise)
+                }
             case .statistics(let id):
-                BlockStatisticsScreen(blockID: id)
+                BlockOverviewScreen(blockID: id)
+            case .blockPage(let id, let page):
+                BlockPageDestination(blockID: id, page: page)
             case .bike:
                 ProgressBikeScreen(rides: overview?.rideCurves ?? [])
-            case .powerProfile:
-                ProgressPowerProfileScreen()
             case .load:
                 if let overview {
                     ProgressLoadScreen(overview: overview.load, runningBlockID: overview.running?.id)
-                }
-            case .powerCurve(let scale, let anchor):
-                if let overview {
-                    ProgressPowerCurveScreen(rides: overview.rideCurves, scale: scale, anchor: anchor)
                 }
             case .workout(let workout):
                 SessionDestination(dayID: workout.dayID, readOnly: workout.readOnly)
             }
         }
+    }
+
+    /// Issue #1011: the pencil on an exercise's page opens its editor.
+    private func editExercise(_ id: UUID) -> () -> Void {
+        { router.progressPath.append(.editExercise(id)) }
     }
 
     // MARK: - Athlete
@@ -184,7 +195,7 @@ struct ProgressScreen: View {
             } label: {
                 HStack(spacing: CapyTheme.space4) {
                     Text(verbatim: shownName)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.capyLabel.weight(.semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -228,7 +239,6 @@ struct ProgressScreen: View {
         let lifts = ExerciseLibrary.exercises(for: profile, allMetrics: allMetrics, allClusters: allClusters)
             .filter { $0.kind == .mainLift }
         let ownBlocks = profileBlocks
-        let rideDays = ownBlocks.flatMap(\.allDays).filter(\.isCycling)
         let version = profile?.currentFocus
         // Issue #658: the focus may name a main lift outside the library category; it counts too.
         let focusIDs = Set(version?.focus.lifts.map(\.exerciseId) ?? [])
@@ -249,11 +259,17 @@ struct ProgressScreen: View {
             profile: profile, blocks: ownBlocks, activities: profileActivities,
             exercises: allMetrics.filter { $0.profile?.id == profile?.id }, snapshots: snapshots
         )
-        // Issue #748: the bike's "now" in the focus reads the running FTP estimate.
-        let bikeEstimate = version?.focus.ride == nil ? nil : rideEstimate(days: ownBlocks.flatMap(\.allDays))
+        // Issue #748: the bike's "now" in the focus reads the running FTP estimate; issue #978: the
+        // bike's light compares it with six weeks ago. Worked out once, only for the own profile
+        // (a coached athlete rides none in Capybara, and the bike's pages read the own profile).
+        let standing = isCoached ? nil : rideStanding(days: ownBlocks.flatMap(\.allDays))
+        let bikeEstimate = version?.focus.ride == nil ? nil : standing.flatMap { FocusStanding.RideEstimate($0) }
         overview = Overview(
-            lifts: ProgressTrend.liftTrends(lifts: lifts, samples: samples, states: states),
-            ride: ProgressTrend.rideProgress(days: rideDays, profile: profile?.powerProfile),
+            // Issue #978: every main lift, a never trained one too, so its page can be reached.
+            lifts: ProgressTrend.liftTrends(
+                lifts: lifts, samples: samples, states: states, includingUntracked: true
+            ),
+            ride: standing.map { ProgressTrend.rideProgress($0) },
             running: runningBlock(),
             load: load,
             time: TrainingTime.entries(
@@ -272,17 +288,19 @@ struct ProgressScreen: View {
                     )
                 )
             },
-            rideCurves: profile?.isCoachedAthlete == true
+            rideCurves: isCoached
                 ? [] : PowerCurve.rideCurves(blocks: ownBlocks, activities: profileActivities)
         )
     }
 
-    /// Issue #748: the bike's "now" in the focus card, from the running FTP estimate (worked out
-    /// only when the focus names the bike); nil while the heart rate doesn't place it.
-    private func rideEstimate(days: [TrainingDay]) -> FocusStanding.RideEstimate? {
-        FocusStanding.RideEstimate(
-            ThresholdEstimate.standing(profile: profile, days: days, activities: profileActivities, withSeries: false)
-        )
+    /// Whether the tab shows a coached athlete: then no bike (issue #724), whose pages read the
+    /// own profile only. The own profile's bike row stays even before the first ride (issue
+    /// #978), so its page and the power profile can always be reached.
+    private var isCoached: Bool { profile?.isCoachedAthlete == true }
+
+    /// The running FTP estimate now and six weeks ago (issues #748, #978).
+    private func rideStanding(days: [TrainingDay]) -> ThresholdEstimate.Standing {
+        ThresholdEstimate.standing(profile: profile, days: days, activities: profileActivities, withSeries: false)
     }
 
     private func runningBlock() -> RunningBlock? {
@@ -334,37 +352,18 @@ struct ProgressScreen: View {
             }
             if let ride = overview.ride {
                 if !overview.lifts.isEmpty { CapyRowDivider() }
-                ProgressTrendRow(
-                    title: String(localized: "Bike · \(ride.unitName)"),
-                    value: ProgressText.threshold(
-                        first: ride.firstThresholdWatts, last: ride.lastThresholdWatts
-                    ),
-                    trend: ride.efficiency,
-                    isLift: false
-                )
+                Button {
+                    router.progressPath.append(.bike)
+                } label: {
+                    ProgressTrendRow(
+                        title: String(localized: "Bike"),
+                        value: ProgressText.ftp(ride.ftp),
+                        trend: ride.ftp,
+                        isLift: false
+                    )
+                }
+                .buttonStyle(.plain)
             }
-            trendFootnote
-        }
-    }
-
-    /// How the six-week light is measured, below a hairline at the foot of its card.
-    private var trendFootnote: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(CapyTheme.separator)
-                .frame(height: CapyTheme.hairlineWidth)
-                .accessibilityHidden(true)
-            Text("""
-                Strength from the running 1RM estimate of your rated sets, now against six weeks \
-                ago. Bike from the power per heartbeat on the ride you did most often.
-                """)
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, CapyTheme.cardPadding)
-                .padding(.top, CapyTheme.space12)
-                .padding(.bottom, CapyTheme.space16)
         }
     }
 
@@ -386,20 +385,11 @@ struct ProgressScreen: View {
         VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
             CapySectionHeader(title: String(localized: "History"))
             CapyRowGroup {
-                ProgressLinkRow("Exercise history", systemImage: "chart.xyaxis.line") {
+                // Issue #978: the main lifts and the bike open from the top card; this is every
+                // exercise's page (a main lift's the same as there), and since #1026 the whole
+                // library with creating and deleting.
+                ProgressLinkRow("Exercises", systemImage: "chart.xyaxis.line") {
                     router.progressPath.append(.exercises)
-                }
-                CapyRowDivider(afterBadge: true)
-                ProgressLinkRow("1-rep maxes", systemImage: "scalemass") {
-                    router.progressPath.append(.oneRepMaxes)
-                }
-                // The bike is the own profile's only, a coached athlete has no rides (issue #724);
-                // its power curve and power profile sit behind this one row.
-                if profile?.isCoachedAthlete != true {
-                    CapyRowDivider(afterBadge: true)
-                    ProgressLinkRow("Bike", systemImage: "bicycle") {
-                        router.progressPath.append(.bike)
-                    }
                 }
             }
         }
@@ -434,12 +424,8 @@ struct ProgressTrendRow: View {
                     label: ProgressText.direction(trend, isLift: isLift), tint: ProgressText.tint(trend.direction)
                 )
             }
-            // Only a lift opens its own page.
-            if isLift {
-                Image(systemName: "chevron.right")
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.faint)
-            }
+            // Every row opens its page: a lift's, the bike's (issue #978).
+            CapyRowChevron()
         }
         .capyGroupRow()
         .frame(minHeight: CapyTheme.rowHeightWithSubtitle)
@@ -451,7 +437,8 @@ struct ProgressTrendRow: View {
 
 /// The Progress tab's wording.
 enum ProgressText {
-    /// `isLift`: a lift without any value never had a set that qualifies for an estimate.
+    /// `isLift`: a lift without any value never had a set that qualifies for an estimate; the
+    /// bike without a verdict has no estimate from the heart rate now and six weeks ago (#978).
     static func direction(_ trend: ProgressTrend.Trend, isLift: Bool = true) -> String {
         let change = trend.relativeChange.map { " " + IOSFormat.signedPercent($0) } ?? ""
         switch trend.direction {
@@ -460,6 +447,7 @@ enum ProgressText {
         case .falling: return String(localized: "↓ falling") + change
         // No set ever qualified for an estimate (e.g. only sets of 10): not a matter of sessions.
         case .tooFew where isLift && trend.latest == nil: return String(localized: "No estimate")
+        case .tooFew where !isLift: return String(localized: "No HR trend yet")
         case .tooFew: return String(localized: "Too few sessions")
         }
     }
@@ -486,10 +474,15 @@ enum ProgressText {
         return IOSFormat.weight(rounded, unit: unit)
     }
 
-    /// "FTP 250 → 260 W", "FTP 255 W", nil without one.
+    /// "FTP 250 → 260 W", "FTP 255 W", nil without one (the block review's rides).
     static func threshold(first: Int?, last: Int?) -> String? {
         guard let last else { return nil }
         guard let first, first != last else { return String(localized: "FTP \(last) W") }
         return String(localized: "FTP \(first) → \(last) W")
+    }
+
+    /// "FTP 255 W": the bike's running FTP estimate now (#978), nil without one.
+    static func ftp(_ trend: ProgressTrend.Trend) -> String? {
+        trend.latest.map { String(localized: "FTP \(Int($0.value.rounded())) W") }
     }
 }

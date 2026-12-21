@@ -5,8 +5,10 @@ import CapybaraTraining
 /// The week bar on top of the Plan tab (issue #517): this week and the next ones, Monday to
 /// Sunday, with every strength and ride session of the running block and the drafts side by side.
 /// Swipe for further weeks; page dots below say so (issue #968). Drag a session onto another day
-/// of its week to move it, or use its menu ("Move to Wednesday", or "Delete", issue #569); the rule is `WeekPlan`'s. A tap edits a strength session and
-/// swaps a ride. A day with strength and a hard ride gets a caution mark and a line below.
+/// of its week to move it, or use its menu ("Move to Wednesday", "Swap ride" or "Delete", issue
+/// #569); the rule is `WeekPlan`'s. A tap opens the session, a ride as much as a strength day
+/// (its page skips or swaps it). A day with strength and a hard ride gets a caution mark and a
+/// line below.
 /// Every week's card is as tall as the fullest day of all weeks needs (issue #940).
 /// The calendar button of a week adds its sessions to the calendar (issue #519). "Plan this week
 /// with Claude" sits in the Plan tab's Claude group below (issue #947).
@@ -16,7 +18,6 @@ struct PlanWeekBar: View {
     let now: Date
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppRouter.self) private var router
     @State private var ridePick: RidePickRequest?
     @State private var dropTarget: Date?
@@ -91,7 +92,7 @@ struct PlanWeekBar: View {
                     calendarWeek = WeekRequest(start: week.start)
                 } label: {
                     Image(systemName: "calendar.badge.plus")
-                        .font(.body.weight(.semibold))
+                        .font(.capyRowTitle.weight(.semibold))
                         .foregroundStyle(CapyTheme.accentText)
                         .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
@@ -149,17 +150,9 @@ struct PlanWeekBar: View {
 
     private func dayColumn(_ day: WeekPlan.Day, rows: Rows) -> some View {
         VStack(spacing: CapyTheme.space4) {
-            // Issue #956: today's date sits in a small dark circle, its weekday letter in `ink`.
-            VStack(spacing: 2) {
-                Text(verbatim: weekdaySymbol(day.weekday))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(day.isToday ? CapyTheme.ink : CapyTheme.muted)
-                Text(verbatim: day.date.formatted(.dateTime.day()))
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .capyWeekDayLabel(isToday: day.isToday, diameter: 24)
-            }
-            .accessibilityHidden(true)
+            // Issue #956: today's date sits in a small dark circle, its weekday letter in `ink`;
+            // the same head as Today's strip (issue #1034).
+            CapyWeekDayHeader(weekdaySymbol: weekdaySymbol(day.weekday), date: day.date, isToday: day.isToday)
             if day.hasStrengthAndHardRide {
                 cautionMark
             } else if rows.caution {
@@ -213,14 +206,10 @@ struct PlanWeekBar: View {
 
     /// Takes the room of one session chip and shows nothing.
     private var chipPlaceholder: some View {
-        VStack(spacing: 2) {
-            Color.clear.frame(width: CapyWeekStrip.markSize, height: CapyWeekStrip.markSize)
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(verbatim: "Strength").font(.caption2).lineLimit(1).hidden()
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
-        .accessibilityHidden(true)
+        Color.clear
+            .frame(width: CapyWeekStrip.markSize, height: CapyWeekStrip.markSize)
+            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+            .accessibilityHidden(true)
     }
 
     private func sessionChip(_ session: WeekPlan.Candidate, day: TrainingDay) -> some View {
@@ -245,7 +234,14 @@ struct PlanWeekBar: View {
                     )
                 }
             }
-            if !targets.isEmpty { Divider() }
+            if Self.canSwap(day) {
+                Button {
+                    ridePick = .swap(dayID: day.id)
+                } label: {
+                    Label("Swap ride", systemImage: "arrow.left.arrow.right")
+                }
+            }
+            if !targets.isEmpty || Self.canSwap(day) { Divider() }
             // Issue #569: planned, started or done — any session can go, after a confirmation.
             Button(String(localized: "Delete"), systemImage: "trash", role: .destructive) {
                 dayToDelete = day
@@ -258,8 +254,16 @@ struct PlanWeekBar: View {
                     _ = move(session.id, to: target)
                 }
             }
+            if Self.canSwap(day) {
+                Button(String(localized: "Swap ride")) { ridePick = .swap(dayID: day.id) }
+            }
             Button(String(localized: "Delete")) { dayToDelete = day }
         }
+    }
+
+    /// A ride not yet begun can be swapped for one from the library.
+    private static func canSwap(_ day: TrainingDay) -> Bool {
+        RideBlockPlanner.isEditable(day)
     }
 
     /// Issue #958: the lift is felt.
@@ -268,23 +272,14 @@ struct PlanWeekBar: View {
         CapyHaptics.play(.dragLift)
     }
 
+    /// Issue #1034: the mark alone, as on Today. A name under it was cut to a few letters in the
+    /// seven columns ("Thresh…"); the tap opens the session, and VoiceOver reads its name.
     private func chipLabel(_ session: WeekPlan.Candidate, day: TrainingDay) -> some View {
-        VStack(spacing: 2) {
-            CapyWeekMark(
-                systemImage: session.isCycling ? "bicycle" : "dumbbell.fill",
-                color: session.isCycling ? CapyTheme.ride : CapyTheme.strength,
-                state: markState(session)
-            )
-            // Seven columns leave a letter or two of the name at the accessibility sizes;
-            // the symbol alone says more there (#698).
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(shortName(day))
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundStyle(CapyTheme.muted)
-            }
-        }
+        CapyWeekMark(
+            systemImage: session.isCycling ? "bicycle" : "dumbbell.fill",
+            color: session.isCycling ? CapyTheme.ride : CapyTheme.strength,
+            state: markState(session)
+        )
         .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
         .contentShape(Rectangle())
     }
@@ -311,16 +306,10 @@ struct PlanWeekBar: View {
         days.first { $0.id == id }
     }
 
-    /// Strength: the plan editor while planned, else its log. Ride: swap while editable, else
-    /// its log.
+    /// Planned: the plan editor, or a ride's page (its menu skips or swaps it). Else its log.
+    /// A ride under way goes back to its live screen.
     private func open(_ day: TrainingDay) {
-        if day.isCycling {
-            if RideBlockPlanner.isEditable(day) {
-                ridePick = .swap(dayID: day.id)
-            } else {
-                router.openWorkout(dayID: day.id)
-            }
-        } else if day.status == .planned {
+        if day.status == .planned, !(day.isCycling && day.startedAt != nil) {
             router.planningPath.append(.planDay(PlanDayRoute(dayID: day.id)))
         } else {
             router.openWorkout(dayID: day.id)

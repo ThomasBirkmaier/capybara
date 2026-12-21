@@ -262,23 +262,3 @@ struct RideZoneBar: View {
         }
     }
 }
-
-/// A small number with its label ("52 min" over "Duration").
-struct RideStatTile: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ValueUnitText(formatted: value, size: .prominent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(title)
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .capySingleLine(wrapsTo: 2)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}

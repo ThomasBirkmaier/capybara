@@ -9,7 +9,7 @@ import CapybaraTraining
 struct TodaySessionCard: View {
     let day: TrainingDay
     let lines: [TodaySessionPreview.ExerciseLine]
-    /// "Go", "Train now anyway" … `nil` (with `onStart`) shows the card without a start button.
+    /// "Start", "Train now anyway" … `nil` (with `onStart`) shows the card without a start button.
     var actionTitle: LocalizedStringKey?
     var isPrimary = true
     /// Shown above the title when the session isn't today ("Next · Thu, 26 Nov").
@@ -27,7 +27,7 @@ struct TodaySessionCard: View {
                         .foregroundStyle(CapyTheme.muted)
                 }
                 TodaySessionHeader(day: day)
-                TodayPlanContent(day: day, lines: lines, segmentLimit: 5)
+                TodayPlanContent(day: day, lines: lines)
                 if let onEnterOneRepMax {
                     oneRepMaxHint(action: onEnterOneRepMax)
                 }
@@ -53,15 +53,16 @@ struct TodaySessionCard: View {
                     .foregroundStyle(CapyTheme.accentText)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                // Issue #1020: it switches to the Progress tab.
+                CapyLinkMark(switchesTab: true)
+                    .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.faint)
-                    .accessibilityHidden(true)
             }
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint(Text("Shows the main lifts in Progress"))
     }
 
     @ViewBuilder

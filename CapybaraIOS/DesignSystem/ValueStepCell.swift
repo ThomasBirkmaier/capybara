@@ -148,8 +148,8 @@ struct ValueStepCell: View {
                 }
             }
         } else {
-            // The unit suffix is kept visible even for an unset "—" value (unlike SetRowView's
-            // display rows), so opt out of the empty-value hide.
+            // The unit suffix is kept visible even for an unset "—" value (unlike the plan rows,
+            // which hide it), so opt out of the empty-value hide.
             let label = ReadOnlyValueLabel(
                 text: text,
                 unit: unit,

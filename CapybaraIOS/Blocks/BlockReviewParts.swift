@@ -1,161 +1,6 @@
 import SwiftUI
 import CapybaraTraining
 
-// MARK: - Plan the next block with Claude
-
-/// "Plan next block with Claude" (issue #521): writes the Claude export (#507) and says what to
-/// do next. With a folder the files land there, and on the Mac Claude Desktop reads them; without
-/// one, or on request, the context file goes to the share sheet, e.g. into the Claude app.
-/// Nothing leaves the device except through the folder the athlete chose or the share sheet.
-struct BlockReviewClaudeCard: View {
-    @Environment(ClaudeExchangeController.self) private var exchange
-
-    @State private var step: Step?
-    @State private var sharedFile: ExportedPDF?
-
-    private enum Step {
-        /// Written into the folder.
-        case folder
-        /// Handed to the share sheet.
-        case shared
-    }
-
-    var body: some View {
-        CapyCard {
-            VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                StatsCardTitle("Next block")
-                if exchange.isEnabled {
-                    PrimaryTintButton(
-                        title: "Plan next block with Claude", systemImage: "sparkles", expands: true
-                    ) {
-                        planNextBlock()
-                    }
-                    .disabled(exchange.isBusy)
-                    nextStep
-                    if exchange.hasFolder {
-                        Button("Share context file…") { shareContext() }
-                            .disabled(exchange.isBusy)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(CapyTheme.accentText)
-                            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                            .buttonStyle(.plain)
-                    }
-                    NavigationLink {
-                        ClaudeExchangeScreen()
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text("Claude exchange")
-                            Image(systemName: "chevron.right")
-                                .accessibilityHidden(true)
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accentText)
-                        .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Text("The Claude exchange is turned off in demo mode.")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-            }
-        }
-        .sheet(item: $sharedFile) { file in
-            ShareSheet(activityItems: [file.url])
-        }
-    }
-
-    private func planNextBlock() {
-        if exchange.hasFolder {
-            exchange.exportOnRequest()
-            step = .folder
-        } else {
-            shareContext()
-        }
-    }
-
-    private func shareContext() {
-        Task {
-            guard let url = await exchange.shareFileOnRequest() else { return }
-            sharedFile = ExportedPDF(url: url)
-            step = .shared
-        }
-    }
-
-    @ViewBuilder private var nextStep: some View {
-        switch step {
-        case .folder:
-            folderStatus
-        case .shared:
-            hintKey("""
-                In the Claude app, attach the file in your Capybara project and ask for the next \
-                block. Claude's plan comes back as a .capyplan file: open it in Capybara.
-                """)
-        case nil:
-            if exchange.preparing == .share {
-                exportingRow
-            } else if let error = exchange.lastError {
-                hint(error)
-            } else {
-                if exchange.hasFolder {
-                    hintKey("Writes your training data into the Claude exchange folder.")
-                } else {
-                    hintKey("Shares your training data as a file, e.g. into the Claude app.")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var folderStatus: some View {
-        // A previous run's outcome doesn't stand in for the one just tapped.
-        let status: InterchangeExportRun.Status =
-            exchange.preparing == .export ? .exporting : exchange.exportRun.status
-        switch status {
-        case .idle, .exporting:
-            exportingRow
-        case .succeeded:
-            Label {
-                Text("""
-                    Exported. On the Mac, open your Capybara project in Claude Desktop and ask \
-                    Claude to plan the next block; it reads the new files from the folder.
-                    """)
-            } icon: {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(CapyTheme.success)
-            }
-            .font(.capyCaption)
-            .fixedSize(horizontal: false, vertical: true)
-        case .failed(let message):
-            hint(String(localized: "Export failed: \(message)"))
-        case .timedOut:
-            hint(String(localized: "The folder didn't answer within 30 seconds. iCloud may be busy — try again."))
-        }
-    }
-
-    private var exportingRow: some View {
-        HStack(spacing: CapyTheme.space8) {
-            ProgressView()
-            Text("Exporting…")
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-        }
-    }
-
-    private func hintKey(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(.capyCaption)
-            .foregroundStyle(CapyTheme.muted)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(.capyCaption)
-            .foregroundStyle(CapyTheme.muted)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
 // MARK: - Share image
 
 /// The review as a 4:5 image (issue #521), drawn like the ride's share card (`RideShareCard`):
@@ -336,7 +181,7 @@ struct BlockReviewText {
 // MARK: - End of a block
 
 /// On the overview of a block's last session (issue #521): the block is done, and its review is
-/// one tap away. Shows nothing on any other day.
+/// one tap away, as a page in the Plan tab (issue #1019). Shows nothing on any other day.
 struct BlockEndCard: View {
     let day: TrainingDay
 
@@ -350,42 +195,50 @@ struct BlockEndCard: View {
                     Text(verbatim: block.name.isEmpty ? String(localized: "Block") : block.name)
                         .font(.capyRowTitle)
                         .foregroundStyle(CapyTheme.ink)
-                    Text("See how the block went and plan the next one with Claude.")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
                     PrimaryTintButton(title: "Block review", systemImage: "rosette", expands: true) {
-                        router.showBlockReview(block.id)
+                        router.openBlockReview(of: block)
                     }
+                    .accessibilityHint(reviewHint)
                 }
             }
         }
     }
+
+    /// Issue #1020: from a session on another tab the review switches to Plan. The button has a
+    /// symbol of its own, so only its hint names the tab; on Plan's own session it stays there.
+    private var reviewHint: Text {
+        router.selectedTab == .planning ? Text(verbatim: "") : Text("Shows the review in Plan")
+    }
 }
 
-/// Issue #412: "Repeat block" at the end of the review — a new block from this one in the Plan
-/// tab, this one left as it is.
+/// Issue #412: "Repeat block" at the end of the review after "Close block" or "Block complete" — a
+/// new block from this one in the Plan tab, this one left as it is. The card's only action (#973):
+/// planning with Claude needs no button here, since the exchange folder already holds the current
+/// data, and exporting or sharing by hand lives in Settings › Claude exchange.
 struct BlockReviewRepeatCard: View {
     let block: TrainingBlock
 
     @Environment(AppRouter.self) private var router
     @State private var showForm = false
-    /// The new block, opened once the form and then the review sheet have gone — a presentation
-    /// change during a dismissal gets dropped (as for `AppRouter.showBlockReview(afterDialog:)`).
+    /// The new block, opened once the form has gone (a push during the dismissal can land at the
+    /// wrong depth), as in `EarlierBlockScreen`.
     @State private var repeatedID: UUID?
 
     var body: some View {
         CapyCard {
-            Button {
-                showForm = true
-            } label: {
-                Label("Repeat block", systemImage: "arrow.clockwise")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accentText)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                    .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                StatsCardTitle("Next block")
+                Button {
+                    showForm = true
+                } label: {
+                    Label("Repeat block", systemImage: "arrow.clockwise")
+                        .font(.capyLabel.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accentText)
+                        .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .sheet(isPresented: $showForm, onDismiss: openRepeated) {
             BlockFormSheet(block: nil, repeating: block) { created in
@@ -397,10 +250,6 @@ struct BlockReviewRepeatCard: View {
     private func openRepeated() {
         guard let id = repeatedID else { return }
         repeatedID = nil
-        router.blockReview = nil
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            router.openPlanningBlock(id)
-        }
+        router.openPlanningBlock(id)
     }
 }

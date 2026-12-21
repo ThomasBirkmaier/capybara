@@ -206,7 +206,7 @@ final class TrainingYearSimulation {
         }
     }
 
-    /// First launch: the built-in library, the three 1RMs and a power profile from Settings.
+    /// First launch: the built-in library, the three 1RMs and a power profile entered by hand.
     func prepareAthlete() throws {
         let athlete = try #require(profile)
         ExerciseCatalog.seedDefaults(profile: athlete, context: context)

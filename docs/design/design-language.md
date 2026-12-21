@@ -18,8 +18,9 @@ texts, numbers and stored data stay exactly as they are.
    its tint): the one action that matters there. Everything else is ink on surface.
 3. **Color on data means strength or ride.** In week strips, charts and block cards, color says
    only "strength" (`strength`) or "ride" (`ride`). Heart-rate and power zones are the one
-   exception, and they look the same in every scheme. Anything else that needs color for data
-   uses grey (`muted`, `faint`).
+   exception, and they look the same in every scheme. A missed session is the other: it is
+   marked in `caution` (zone 4), on Today's week strip and in an earlier block's ring. Anything
+   else that needs color for data uses grey (`muted`, `faint`).
 4. **Symbols are grey, without a plaque.** List and row icons are plain SF Symbols in `muted`,
    never on a colored circle or square.
 5. **No uppercase labels.** Section titles and column heads are sentence case ("Running block",
@@ -171,7 +172,8 @@ WCAG 2.x contrast, at least **4.5:1**, in all ten variants (`ThemePaletteTests`,
 - `accentText` on `tint` laid over `surface` (the primary button);
 - `success` and `cautionText` on `surface`;
 - `successText` on `surface`, and on `successTint` laid over `surface` and over `background`
-  (a success tag).
+  (a success tag);
+- `cautionText` on `caution` at 14 % laid over `surface` (a caution tag).
 
 A new role or value is added to that test before it ships.
 
@@ -218,14 +220,17 @@ those (units, subheads, tags).
 |---|---|---|---|---|
 | Tab title | `Font.capyTabTitle` | 34 pt (`.largeTitle`) | bold | `ink` |
 | Date above a tab title | `Font.capyTabDate` | 15 pt (`.subheadline`) | regular | `muted` |
+| Title drawn in a page's content (a sheet's or a page's own heading) | `Font.capyScreenTitle` | 20 pt (`.title3`) | semibold | `ink` |
 | Section title | `capySectionTitle()` | 18 pt, scaled like `.title3` | semibold | `ink` |
 | Card title | `Font.capyCardTitle` | 17 pt (`.headline`) | semibold | `ink` |
 | Row title | `Font.capyRowTitle` | 17 pt (`.body`) | regular (semibold only where it is the row's value) | `ink` |
 | Row subtitle | `Font.capyRowSubtitle` | 15 pt (`.subheadline`) | regular | `muted` |
+| Label, chip, small button | `Font.capyLabel` | 15 pt (`.subheadline`) | regular | `ink` or `muted` |
 | Row value (trailing) | `Font.capyRowValue` | 16 pt (`.callout`) | regular | `muted` |
 | Footnote, caption | `Font.capyCaption` | 13 pt (`.footnote`) | regular | `muted` |
 | Subhead over a group or column | `capySubhead()` | 13 pt (`.footnote`), sentence case | medium | `muted` |
-| Labels inside graphics (axes, legends) | `Font.capyMicro` | 11 pt (`.caption2`) | medium | `muted` |
+| Labels inside graphics (axes, scales, value marks) | `Font.capyMicro` | 11 pt (`.caption2`) | medium | `muted` |
+| Legend below a chart, a radar's values | `Font.capyLegend` | 12 pt (`.caption`) | regular | `muted` |
 | Value | `ValueUnitText`, `Font.capyNum` / `capyNumL` | as its context (17 / 22 / 26 / 34 pt) | semibold | `ink` |
 | Unit after a value | `ValueUnitText` | 0.85 em of the value in rows and lists, 0.68 em after a KPI or hero number | medium | `muted` |
 | Hero number | `Font.capyHero(size:)`, `ValueUnitText` `.hero()` | 52–56 pt, SF Pro **Expanded** | semibold | `ink` |
@@ -241,6 +246,11 @@ those (units, subheads, tags).
 - No all-caps labels: no `.textCase(.uppercase)`, no upper-cased strings for labels.
 - Every text style follows Dynamic Type; fixed sizes only inside fixed-size graphics. Sizes
   between text styles scale with `@ScaledMetric` relative to a text style.
+- Views name a role, never a raw text style: SwiftLint's `type_role` rejects `.font(.caption`,
+  `.footnote`, `.subheadline`, `.body` and `.headline` outside `DesignSystem/`, and
+  `fixed_font_size` rejects `.font(.system(size:` outside the design system, the PDF and the two
+  share images; a symbol sized to a fixed circle or frame says so with
+  `swiftlint:disable:next fixed_font_size`.
 
 The font roles live in `CapybaraIOS/DesignSystem/CapyType.swift`.
 
@@ -277,13 +287,18 @@ radius by itself. The pieces that draw them:
 | `PrimaryTintButton`, `PrimaryTintButtonStyle` | The primary button; `role: .destructive`, disabled greys out. The style takes `expands` (full width) and an optional `radius`; `CapyEmptyState`'s button is drawn by it. |
 | `TintedPillButton` | A secondary button in the primary's shape and size (46 pt, 16 pt semibold), on `surfaceRaised`. |
 | `CapyDashedButton` | An "add" row inside a screen, 48 pt, 16 pt semibold. |
-| `CapySectionHeader` | A section title with an optional "All ›" link or adding plus on the right. |
+| `CapySectionHeader` | A section title with an optional "All ›" link or adding plus on the right; `tabHint` for a link to another tab. |
+| `CapyLinkMark` | A link's trailing mark: the chevron, or the arrow of a link that switches the tab. |
+| `CapyRowChevron` | A row's chevron: `CapyLinkMark` at 13 pt semibold in `faint`. SwiftLint's `hand_built_chevron` rejects a chevron drawn by hand outside `DesignSystem/`. |
 | `CapyChip`, `CapyFilterChip`, `capyChipBackground(isSelected:)` | Chips. |
-| `CapyTag`, `capyTagBackground(_:)` | Tags; `CapyTag` without a tint is neutral, with `success` it is `successText` on `successTint`. |
+| `CapyFigure` | A figure with its caption, free on a card; several in a `CapyTileRow`. |
+| `CapyTag`, `capyTagBackground(_:)` | Tags; `CapyTag` without a tint is neutral, with `success` it is `successText` on `successTint`, with `caution` `cautionText` on `caution` at 14 %. |
 | `CapyDatePicker` | A date field: `.chip` (forms, a plan or ride day), `.capsule` (the session header's neutral date tag). |
 | `CapySegmented` | The shapes of a segmented control on the ground: the track at radius 14, its segments concentric inside a 2 pt inset. The screens' pickers still use the system's segmented style. |
 | `CapyIconBadge` | A grey row symbol in a 22 pt box (`rowSymbol`), no plaque. |
-| `CapyWeekMark`, `CapyWeekStrip`, `capyWeekDayLabel(isToday:)` | The week strips on Today and in Plan. |
+| `CapyWeekMark`, `CapyWeekStrip`, `CapyWeekDayHeader`, `capyWeekDayLabel(isToday:)` | The week strips on Today and in Plan. |
+| `CapySessionRowMark`, `CapyRowDivider(afterMark:)` | A session's week-strip mark at the head of a row on a block's page. |
+| `BlockOutcomeRing` | The ring in a row of the earlier blocks. |
 
 ## 5. Grid and spacing
 
@@ -301,6 +316,51 @@ radius by itself. The pieces that draw them:
 **Lists.** Related rows share one card (`CapyRowGroup`), separated by `separator` hairlines that
 start at the text, as in the Plan tab (variant B). A row is: grey symbol (22 pt, `muted`), title
 and optional subtitle, trailing value in `muted`, chevron in `faint`. No stack of one-row cards.
+A list that is only there to find an item (the Ride tab's library and recent rides, all rides)
+has no subtitle: one line with the title and a small graphic (the structure strip) or a short
+trailing value (the day, "15 Dec"); the figures are on the item's page and in what VoiceOver
+reads.
+
+**Section titles.** A list gets its title above the card (`CapySectionHeader` on a tab root,
+`BlockPageSection` on a block's pages), with "All ›" or the adding plus beside it: "Blocks",
+"Library", "Recent rides", "Main lifts & variations", "Skipped", "Other versions". A card that is
+one thing (a chart, a row of figures, a session, a prompt such as "Block complete") carries its
+title inside, in the card title role (`StatsCardTitle`), with "Details ›" inside too: "Load",
+"Training time", "Plan vs. actual", "Bike". A list's rows never repeat its title inside the card.
+
+**Figures.** A number with its caption stands free on its card (`CapyFigure`): the figure 22 pt
+semibold with its unit small (`ValueUnitText`, `.prominent`), the caption 13 pt in `muted` under
+it, no box and no symbol. Several figures share one row (`CapyTileRow`, two a row at the
+accessibility sizes): a ride's or a trained day's figures, the "Plan vs. actual" of a block's
+"Done" page. Only a figure that deviates takes a color (`cautionText`). The tile grid and the
+compare tiles below are patterns of their own and keep their tiles.
+
+**Set table.** A strength exercise's sets read the same on a planned and a trained day
+(`SetTableCard`, issue #1030): the exercise's strength mark (filled dot for a main lift, ring for a
+variation, as in the live training view), the name as card title and the sets' short form
+("4 × 6 @ 72.5 kg") in `muted` on the right; column subheads, then one row per set separated by
+`separator` hairlines that start at the values. A planned set shows its number in `muted` and its
+targets quiet (`.planned`); a done set a checkmark in `accentText` and its values strong (`.done`),
+never green, which is for bests. Where a done set departed from its plan, the plan stands under
+it in one `muted` caption. A main lift's e1RM and RPE go in one caption line at the card's foot.
+No set bars and no raised row capsules: the bars belong to the live training view.
+
+**Day head.** Every page of a day opens the same way (`DayPageHeader`, issue #1032): "Mon 21 Dec ·
+Ride" (or Strength, or an imported activity's sport, with the block's week between) in `muted`, the
+day's name in the tab title's size (a ride's name; a strength day's main lifts, else "Strength"; an
+activity's name), then chips with its key figures. A control that acts on the day itself (the date
+picker, Reopen) sits at the end of the date line. The step that begins a day is called "Start
+training" or "Start ride" everywhere, one wide primary button under the plan; only Today's cards
+say "Start". Edit mode on a planned day opens from a visible "Edit" in the toolbar, not from the ⋯
+menu.
+
+**Explanations.** No standing sentence that says what the screen already shows, where to tap or
+where something else lives. A rule worth reading once (how a figure is made, what a band means)
+sits behind a small ⓘ (`CapyInfoButton`, `muted`, 44 pt target) beside the title it explains,
+or in the toolbar for a whole page, and opens as a popover; VoiceOver reads it as the button's
+hint. A comparison row that has its own page shows one line (name, bar, change); its start and
+end figures are on that page and in what VoiceOver reads. Confirmations and import previews keep
+their sentences.
 
 **Primary button.** The filigree button (`PrimaryTintButton`): 46 pt tall, radius 12 (10
 inside a card), `tint` fill, label 16 pt semibold in `accentText`, optional leading symbol. One
@@ -313,9 +373,16 @@ full `accent` fill with `onAccent` is kept for the rare spot that needs more wei
 secondary button (`TintedPillButton`) has the primary's shape and size, 46 pt tall with its
 label 16 pt semibold in `accentText`, on `surfaceRaised`. A dashed outline (1.5 pt, `ink` at
 18 %, 48 pt tall, label 16 pt semibold in `accentText`) marks "add" rows inside a screen
-(`CapyDashedButton`, "Add exercise", "Add week"). A section on a tab root adds with a plus at the
+(`CapyDashedButton`, "Add exercise"). A section on a tab root adds with a plus at the
 right of its title instead, where "All ›" sits elsewhere (`CapySectionHeader`'s `addLabel`, in the link's
 caption semibold `accentText`, a 44 pt target): "New block" and "Add athlete" in Plan.
+
+**Links to another tab.** A link that switches to another tab, where Back doesn't lead back,
+ends in `arrow.up.right` instead of the chevron (`CapyLinkMark`), in the chevron's size, weight
+and color at that spot: "Block" on Today, "Progress" on an athlete's page. Its VoiceOver hint
+names the tab ("Shows the sessions in Plan"). A card or button without a chevron, such as
+Today's block card or "Block review", only gets the hint. A link that switches the tab only from
+some tabs, like the weeks on a block's "Done" page, keeps the chevron where it stays.
 
 **Pagers.** A card that pages sideways (the Plan tab's weeks) shows one 7 pt dot per page below
 it, the shown page `ink`, the others `faint`, instead of a line of instructions.
@@ -324,13 +391,47 @@ it, the shown page `ink`, the others `faint`, instead of a line of instructions.
 label, semibold, no hairline. A date that can be changed (`CapyDatePicker`, `.chip`) is
 `accentText` on `tint` at radius 10; a fixed one `ink` on `surfaceRaised`. The session header's
 date (`.capsule`) is a neutral tag: `muted` on `surface` with a hairline, radius 10.
+Chips filter (muscles, categories, the measures in a chart); a range or a view (6 weeks · 6
+months · 1 year · All, Trained · All) is picked with the segmented control.
 
-**Tags.** 13 pt, padding 4 × 8, radius 7: success = `successText` on `successTint`; neutral =
-`muted` on `surfaceRaised`; a zone = `ink` on the zone color at 22 %.
+**Tags.** 13 pt, padding 4 × 8, radius 7: success = `successText` on `successTint`; caution =
+`cautionText` on `caution` at 14 %, only on a card; neutral = `muted` on `surfaceRaised`; a zone
+= `ink` on the zone color at 22 %. A list row carries a tag only where something stands out
+(an earlier block's session: a best, or a departure from the plan), so a row without one reads
+as "as planned".
 
 **Week strip.** Fine circles of 30 pt per session, in the session's data color: done = 15 %
 fill with the symbol in the full color; planned = only a 1.25 pt ring at 55 %; an empty day = a
-3 pt `faint` dot. Today = its date in a small `ink` circle with the ground's color as text.
+3 pt `faint` dot. Today = its date in a small `ink` circle with the ground's color as text. Both
+strips, Today's and Plan's, head each day with the weekday letter over the date
+(`CapyWeekDayHeader`) and show the marks without a name under them, so nothing is cut off in
+seven columns. A block's page uses the same mark at the head of each session's row
+(`CapySessionRowMark`, issue #1034), with missed in the caution yellow: one sign for done and
+planned everywhere.
+
+**Block ring.** A row of the earlier blocks is only the block's name, a ring and the chevron
+(`BlockOutcomeRing`, issue #997): 24 pt across with a 3.5 pt line (both scale with the text) on
+a `surfaceRaised` track, from twelve o'clock clockwise strength trained (`strength`), rides
+trained (`ride`), missed (`caution`, dashed with "Differentiate Without Color") and skipped
+(`faint`), each share as long as its count with a fine gap between neighbours; sessions still to
+come leave the track empty. The row reads the figures to VoiceOver.
+
+**Tile grid.** A screen that sums something up, like a block's page (`BlockOverviewScreen`),
+shows tiles two a row (one at the accessibility type sizes), rows of equal height, each a
+`surface` card with a hairline at radius 18 and one button. A tile answers one question: the
+question 13 pt medium in `muted` with a `faint` chevron, a small graphic (36 pt tall, hidden from
+VoiceOver), and at the bottom one figure (or two rows of figure and caption where two groups
+never mix, such as main lifts with variations against accessories). The figure must be defined
+for any amount of data (counts out of all, means), never a sentence that reads something into it;
+the breakdown sits in a list a tap away. Direction is always in the sign, not in color alone;
+`cautionText` only marks a figure that deviates.
+
+**Compare tiles.** Where a card compares a few things side by side, like the last blocks on the
+Load page (`LoadBlocksCard`), it holds small tiles two a row on `surfaceRaised` at radius 10,
+without a chevron: each shows one measure, the chosen item's figure with its change in sign, a
+small chart of all items (bars from zero for amounts, points on a line for values whose axis
+can't start at zero) with a short label under each, and the chosen item's name. A tap on an item's
+column, or swiping up and down with VoiceOver, picks it in every tile; the newest is chosen first.
 
 **Widget and Live Activities.** Flat on the scheme's `surface`, no gradient. "This week" is the
 app's week strip in small and draws its marks the same way (`CapyWeekMark`): done a 15 % fill
@@ -355,7 +456,10 @@ ride, renewed at least every minute while the app runs); past it, it shows only 
 - Ride light / medium / hard are `ride` at 38 / 68 / 100 %; zones use the zone colors.
 - Reading values: a finger shows a 1 pt `ink` line, a 4.5 pt dot with a `surface` ring, and a
   readout box (`surfaceRaised`, radius 8) with the value semibold and its date `muted`.
-- A small legend below in 12 pt `muted`.
+- A ride's planned segments are a profile chart, not a table (issue #989): a band above the bars
+  holds the readout box, centred over the bar it names with the line down through it; the other
+  bars step back to 30 %. Hold and move reads like every chart, a tap keeps a segment shown.
+- A small legend below in 12 pt `muted` (`capyLegend`).
 
 **Empty states.** Every empty area says in one sentence what appears there and offers exactly
 one way to get it. Inside a card: a calm row with a grey symbol. A card with nothing yet: title,
@@ -377,7 +481,9 @@ one sentence, one primary button. A whole empty page: the fine Capybara line fro
   pattern under a search field, names the query and offers no action that would compete with
   the field. `ContentUnavailableView` is used nowhere else.
 
-**Settings rows** use the list pattern with grey symbols; "Appearance" sits below "Devices".
+**Settings rows** use the list pattern with grey symbols in two cards: Training, Devices and
+Appearance; then Claude exchange, Backup and About. No sentence stands under them; a sub-screen
+keeps at most one sentence under a group and puts the rest behind an ⓘ in its header.
 
 ## 7. Haptics
 
@@ -445,12 +551,14 @@ Revisit once that is solved.
 These deviate from the rules above on purpose; each is the only one of its kind.
 
 - **Claude rows keep a colored symbol.** The Plan tab's rows that work with Claude ("Plan this
-  week with Claude", "Plan a block with Claude" and "Coach notes") show their symbol in
-  `accentText`, as in the approved mockup, against principle 4's grey symbols: the color marks
-  them as the way to Claude among the plain rows.
+  week with Claude" and "Coach notes") show their symbol in `accentText`, as in the approved
+  mockup, against principle 4's grey symbols: the color marks them as the way to Claude among
+  the plain rows.
 - **System List and Form sub-screens.** Settings, editors and pickers built on the system
-  `List`/`Form` (about 27 screens, e.g. Training settings, the exercise editor, the block form)
-  keep the system's inset-grouped sections with its larger section radius instead of
-  `CapyRowGroup` cards for now. They use `CapyTheme.background` as their ground (no system
-  grouped grey) and `.textCase(nil)`, so no section header comes out in capitals. Moving them to
-  row cards is a later step.
+  `List`/`Form` (e.g. Training settings, the exercise editor, the block form) keep the system's
+  inset-grouped sections with its larger section radius instead of `CapyRowGroup` cards for now.
+  They use `CapyTheme.background` as their ground (no system grouped grey) and `.textCase(nil)`,
+  so no section header comes out in capitals. Moving them to row cards is a later step. A page
+  that shows content (a block, an exercise list, a history) is never one of them: it is
+  `ScrollView` + `CapyRowGroup` like Ride › All rides (issue #1034). Without a system list there
+  is no swipe on a row; a row's delete or remove sits in its long-press menu.

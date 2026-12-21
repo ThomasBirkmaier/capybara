@@ -300,9 +300,18 @@ without a logged RPE counts with its planned one (an extra set with the slot's l
 the app's statistics too since #919), done sets count
 only on completed days, and a swapped slot counts plan and sets for the exercise performed. These
 weekly sums are not in the export, so `tools/recalc` has nothing to recompute. The app counts hard
-sets per muscle by the same set credit wherever it shows them (Statistics, Progress, the block
-review): the per-muscle figures add up to more than the hard sets themselves, and a muscle's
+sets per muscle by the same set credit wherever it shows them (the block page's Load list and a
+muscle's sheet behind it, #980): the per-muscle figures add up to more than the hard sets themselves, and a muscle's
 percentage is its part of their sum.
+
+The block page's Load tile (#977, on the block page since #980) sums the same weekly systemic load per block, done and planned, and per
+exercise. Its **load per training week** is the mean of the done load over the weeks with a completed
+strength day that are not deload weeks (the deload rule of the weekly series: a week marked as deload,
+else named like one or planning under 60 % of the block's median hard sets); a block trained only in
+deload weeks takes those. Each exercise's load, share and hard sets per week run over the same weeks.
+The tile compares this mean with the athlete's previous block (the one whose first completed
+strength day came last before this block's), but only when at least half of that block's done lifting
+sets carry an RPE, logged or planned, since imported history often has none.
 
 ## Rides
 
@@ -519,6 +528,20 @@ without a line; after that the estimate fell overnight to the floor.
 If there is no carried-forward one, `watts`, `low` and `high` are the floor. Without either, the
 section is missing.
 
+**Bike traffic light** (only in the app, not in the export; #978): the estimate from heart rate on
+the reference day (`P₁`, `band₁`) against the one 42 days earlier (`P₀`, `band₀`), each computed as
+above, before the floor limits them. There is no verdict if either has none, or if either is
+carried forward (`carriedFrom` set: today's would rest on the same old rides, an earlier one has
+faded with its gap). The row shows the reference day's `watts`, after the floor. Otherwise the change is `r = P₁ ÷ P₀ − 1` with
+the relative deviations `d₁ = band₁ ÷ 1.28 ÷ P₁` and `d₀ = band₀ ÷ 1.28 ÷ P₀`; it is rising (falling)
+if `r ≥ 0.02` (`r ≤ −0.02`) and `|r| ≥ max(d₁, √max(0, d₀² − d₁²))`, otherwise stagnating, like the
+main lift's traffic light. It used to compare watts per heartbeat of the session ridden most often
+and needed four rides of it in six weeks, which hardly ever happened.
+Assumes: the 84-day line follows a real change of fitness within a few weeks.
+If not: a gain shows late. In a simulation with day form of 3 beats, no light moved at equal fitness
+in 720 weekly readings, and a real +8 % over six weeks read rising three weeks after it was complete
+in 39 of 40 riders, but only in 19 of 40 right at its end.
+
 **Aerobic power:** `aerobicWatts = P(aerobic HR)` from the same line, even if the band at threshold
 is too wide; without a line it is missing.
 
@@ -581,11 +604,10 @@ same rule over the rides it lists: only rides trained in Capybara of one version
 never imported rides, always over the work seconds. Watts per heartbeat of the same
 session scatter by about 2.4 % per ride at the same power (the change from ride to ride by 3.4 %,
 standard deviation). The app therefore calls a session "fitter" or "less fit" (the session's history,
-the block review) only if, among the rides with an efficiency, from four rides the mean of the last
+the block page's Stronger list) only if, among the rides with an efficiency, from four rides the mean of the last
 two deviates by at least 4 % from the mean of the first two, with two or three rides the last one by
-at least 6 % from the first. The bike traffic light needs at least 4 rides in the 42 days across at
-least 14 days; it is rising or falling if the fitted change reaches at least 2 % and at least 1.65
-times its standard error `0.025 × 42 ÷ √Σ(day − mean day)²`.
+at least 6 % from the first. The bike traffic light reads the running FTP estimate since #978
+(see "Running FTP estimate").
 Which rides are the same session (#856): rides of templates of one lineage with the same segment
 count, order and seconds, rides in watts with the same name and segment seconds (`plan-v1.md` ›
 "Comparing rides"); another version of a template is a session of its own.

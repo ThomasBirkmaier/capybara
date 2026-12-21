@@ -22,12 +22,6 @@ enum RideHoldText {
         return String(localized: "♥ Heart-rate hold \(RideFormat.minutes(seconds))")
     }
 
-    /// "♥ hold · start 125 W" — under the segment's name.
-    static func startLine(_ segment: RideSegment) -> String {
-        guard let start = segment.ergTarget else { return String(localized: "♥ hold") }
-        return String(localized: "♥ hold · start \(start) W")
-    }
-
     /// "♥ 76–81 %" — the band in % of the LTHR; nil without one.
     static func percentBand(_ segment: RideSegment, profile: PowerProfile?) -> String? {
         guard let band = segment.heartRate,
@@ -56,8 +50,8 @@ enum RideHoldText {
 
     /// A library template with a hold, for an athlete without an LTHR.
     static let needsThreshold = String(localized: """
-        The heart-rate hold needs your FTP and LTHR. Until both are in Settings, these segments \
-        ride without it.
+        The heart-rate hold needs your FTP and LTHR. Until both are in your power profile in \
+        Progress › Bike, these segments ride without it.
         """)
 
     /// The live status line.
@@ -166,41 +160,7 @@ struct RideHoldBar: View {
     }
 }
 
-/// "♥ hold · start 125 W" under a hold segment's name in the plan table.
-struct RideHoldStartLine: View {
-    let segment: RideSegment
-
-    var body: some View {
-        Text(RideHoldText.heartTinted(RideHoldText.startLine(segment), color: CapyTheme.muted))
-            .font(.capyCaption)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-    }
-}
-
-/// A hold segment's power cell in the plan table: its heart-rate band instead of watts.
-struct RideHoldCell: View {
-    let segment: RideSegment
-    let profile: PowerProfile?
-
-    private var band: String {
-        RideHoldText.percentBand(segment, profile: profile) ?? "♥ \(RideHoldText.bpmBand(segment))"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(RideHoldText.heartTinted(band, color: CapyTheme.ink))
-                .font(.capyLabel.monospacedDigit())
-                .fixedSize()
-            Text(verbatim: RideHoldText.bpmBand(segment))
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .fixedSize()
-        }
-    }
-}
-
-/// What the hold does, under the plan table that marks it.
+/// What the hold does, under the plan chart that marks it.
 struct RideHoldFootnote: View {
     var body: some View {
         Text(RideHoldText.footnote)

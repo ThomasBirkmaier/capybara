@@ -4,7 +4,7 @@ import Foundation
 /// each holding the values that applied from its day on. A ride is evaluated with the values of
 /// its day (`PowerProfileTimeline`), so a ride from years ago isn't measured against today's FTP.
 ///
-/// - **Saving the profile** in Settings records the whole profile from its test day on (an entry
+/// - **Saving the profile** (Progress › Bike) records the whole profile from its test day on (an entry
 ///   of the same day is replaced).
 /// - **Applying a best** (issue #469) records that one value from the ride's start.
 /// - **Earlier values** the athlete enters later only hold what they know (say, an old FTP);
@@ -58,7 +58,7 @@ nonisolated public struct PowerProfileHistory: Codable, Equatable, Sendable {
         return PowerProfileHistory(entries: [Entry(id: id, validFrom: start, values: profile)])
     }
 
-    /// The history after saving `profile` in Settings: the whole profile from its test day on
+    /// The history after saving `profile` in its form: the whole profile from its test day on
     /// (today without one), replacing an entry of that day. Unchanged when the profile, test day
     /// included, is the one already saved (`previous`).
     public func recording(

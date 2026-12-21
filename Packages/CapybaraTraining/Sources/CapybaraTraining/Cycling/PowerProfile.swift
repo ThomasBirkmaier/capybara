@@ -165,10 +165,10 @@ nonisolated public struct PowerProfile: Codable, Equatable, Sendable {
         }
     }
 
-    /// All four values entered — what the settings screen requires before it saves.
+    /// All four values entered — what the power profile form requires before it saves.
     public var isComplete: Bool { Reference.allCases.allSatisfy { watts(for: $0) != nil } }
 
-    /// Plausible input bounds for the settings fields.
+    /// Plausible input bounds for the power profile fields.
     public static let wattsRange = 30...3000
     public static let maxHeartRateRange = 100...230
     public static let thresholdHeartRateRange = 90...220

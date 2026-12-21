@@ -120,7 +120,6 @@ extension TrainingSessionScreen {
         // exercise left open, else the next open one), never to a finished neighbour.
         let open = openExerciseIDs(in: day)
         withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
-            unfoldedDoneIDs.remove(removedID)
             if scrolledExerciseID == removedID {
                 scrolledExerciseID = TrainingFocus.nextAfterResolving(
                     removedID, previous: previousExerciseID, order: order, isOpen: { open.contains($0) }
@@ -188,9 +187,9 @@ extension TrainingSessionScreen {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(CapyTheme.success)
             }
-            .font(.subheadline.weight(.semibold))
+            .font(.capyLabel.weight(.semibold))
             Button("Undo", action: undoQuickLog)
-                .font(.subheadline.weight(.semibold))
+                .font(.capyLabel.weight(.semibold))
                 .foregroundStyle(CapyTheme.accentText)
         }
         .padding(.horizontal, CapyTheme.space20)

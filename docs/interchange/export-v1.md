@@ -197,7 +197,7 @@ throughout at target power, `free` without, `mixed` partly, e.g. after the ERG |
 another app held the trainer; it is missing for a manual entry and for rides from before #450.
 `result` only appears on a done day (`status = "completed"`).
 
-**Profile (since #462):** `profile.power` is the power profile from the settings with `sprintWatts`
+**Profile (since #462):** `profile.power` is the athlete's power profile with `sprintWatts`
 (about 5 s), `anaerobicWatts` (anaerobic capacity, about 1 min), `mapWatts` (maximal aerobic power,
 about 5 min), `thresholdWatts` (threshold power/FTP, about 60 min) and `testedAt` (date of the test).
 `profile.maxHeartRate` (Int?) is the maximum heart rate. Both are missing until the athlete enters

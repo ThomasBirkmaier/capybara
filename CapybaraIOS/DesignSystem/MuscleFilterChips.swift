@@ -1,9 +1,9 @@
 import SwiftUI
 import CapybaraTraining
 
-/// A horizontal row of muscle-group filter chips (issue #522) for the exercise picker and the
-/// library: one tap selects a group, a second tap on it clears the filter again. Each chip is
-/// the shared `CapyFilterChip` (design spec §2.5a).
+/// A horizontal row of muscle-group filter chips (issue #522) for the exercise picker and
+/// Progress › Exercises under "All" (issue #1026): one tap selects a group, a second tap on it
+/// clears the filter again. Each chip is the shared `CapyFilterChip` (design spec §2.5a).
 struct MuscleFilterChips: View {
     let groups: [MuscleGroup]
     @Binding var selection: MuscleGroup?

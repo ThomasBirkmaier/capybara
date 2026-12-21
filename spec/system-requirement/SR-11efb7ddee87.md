@@ -8,7 +8,7 @@ acceptance-criteria:
   - key: hfyt
     text: Given a lift's estimates, when its trend is judged, then it compares now with six weeks ago, and the change must reach 2 % and the estimate's spread.
   - key: b3ny
-    text: Given fewer than three measured days over two weeks, a pause of more than six weeks, or no logged day, when the trend is judged, then there is no verdict, the estimate still shows in the paused case, and a lift never trained is left out.
+    text: Given fewer than three measured days over two weeks, a pause of more than six weeks, or no logged day, when the trend is judged, then there is no verdict, the estimate still shows in the paused case, and a lift never trained is still listed without a value, so its page and its first 1RM can be reached.
   - key: s3wd
     text: Given a lighter deload week, named or not, when the trend is judged, then it counts but does not by itself make the lift falling.
   - key: v0kk

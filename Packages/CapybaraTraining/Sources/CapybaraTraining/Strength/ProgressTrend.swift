@@ -18,15 +18,11 @@ import Foundation
 /// weeks the name "Deload" or planned hard sets under 60 % of the block's median week), so the app
 /// and Claude agree.
 ///
-/// The bike trend runs on efficiency (watts per heartbeat, `RideAnalysis`) of one unit's rides,
-/// the same figure the ride history reads as "fitter" or "less fit" (`RideTrend`): more power at
-/// the same pulse. Its direction is the least-squares slope through the window's values, as a
-/// share of their mean, projected over the whole window (six weeks). One good or bad day therefore
-/// can't flip it on its own. Issue #748: the same workout's watts per beat scatter by about 2.4 %
-/// per ride, so the bike needs `rideMinimumSamples` rides in the window, and rising or falling
-/// needs the fitted change to reach `changeThreshold` and `rideStandardErrors` (1.65) times its
-/// standard error from a per-ride noise of `rideEfficiencyNoise` (`rideTrend`): about one false
-/// verdict in ten at constant form.
+/// The bike's light (issue #978) reads the running FTP estimate from the heart rate
+/// (`ThresholdEstimate`) the same way: now against six weeks ago, with the same thresholds
+/// (`ftpTrend`). It used to compare watts per heartbeat of the one workout ridden most often, which
+/// needed four rides of it in six weeks and so almost never had a verdict; the estimate reads every
+/// ride with steady segments, imported ones too.
 public enum ProgressTrend {
 
     /// The window looked at: six weeks.
@@ -39,13 +35,6 @@ public enum ProgressTrend {
     /// falling); anything smaller as stagnating. 2 % in six weeks is about one plate step on a
     /// 120 kg squat. For a lift the change must also reach the estimate's own deviation.
     nonisolated public static let changeThreshold = 0.02
-    /// Issue #748: the bike's light needs this many efficiency values in the window …
-    nonisolated public static let rideMinimumSamples = 4
-    /// … and a fitted change of at least `rideStandardErrors` standard errors from this relative
-    /// noise per ride …
-    nonisolated public static let rideEfficiencyNoise = 0.025
-    /// … with this many standard errors: about one false verdict in ten at constant form.
-    nonisolated public static let rideStandardErrors = 1.65
 
     nonisolated public enum Direction: Equatable, Sendable {
         case rising, stagnating, falling
@@ -183,14 +172,16 @@ public enum ProgressTrend {
 
     /// The light of each of `lifts` with an entry in `samples` (`liftSamples`: the lift has
     /// history), in name order, from its running estimate in `states` (`liftStates`). A lift with
-    /// history but no estimate (no rated set) gets `.tooFew` without a latest value.
+    /// history but no estimate (no rated set) gets `.tooFew` without a latest value. Issue #978:
+    /// with `includingUntracked`, a lift never trained is listed the same way, so the Progress tab
+    /// still leads to its page, where its first 1RM is entered.
     public static func liftTrends(
         lifts: [Exercise], samples: [UUID: [Sample]], states: [UUID: [OneRepMaxEstimate.State]],
-        now: Date = Date(), calendar: Calendar = .current
+        includingUntracked: Bool = false, now: Date = Date(), calendar: Calendar = .current
     ) -> [LiftTrend] {
         lifts
             .compactMap { lift -> LiftTrend? in
-                guard samples[lift.id] != nil else { return nil }
+                guard includingUntracked || samples[lift.id] != nil else { return nil }
                 let trend = liftTrend(states[lift.id] ?? [], now: now, calendar: calendar)
                 return LiftTrend(id: lift.id, name: lift.name, trend: trend)
             }
@@ -316,66 +307,61 @@ public enum ProgressTrend {
 
     // MARK: - Bike
 
-    /// The bike's light: one unit's efficiency trend plus the threshold power then and now.
+    /// The bike's light (issue #978): the running FTP estimate from the heart rate now against six
+    /// weeks ago, like a lift's running 1RM estimate.
     public struct RideProgress: Equatable {
-        /// The unit the light rests on (`TrainingDay.rideName`).
-        public var unitName: String
-        /// Efficiency (W per beat) of that unit's rides in the window.
-        public var efficiency: Trend
-        /// FTP the oldest and the newest ride of the unit in the window started with, when known.
-        public var firstThresholdWatts: Int?
-        public var lastThresholdWatts: Int?
-    }
+        /// The light, its values in watts: `latest` is the FTP shown now (the estimate from the
+        /// heart rate, raised to the floor of what was ridden), nil without either.
+        public var ftp: Trend
 
-    /// One ride unit's rides with how often it was ridden in the window and when last.
-    private struct UnitCandidate {
-        var rides: [TrainingDay]
-        var recent: Int
-        var last: Date
-    }
-
-    /// The bike's light over the ridden days in `days` (any order). Watts per beat depend on the
-    /// ride's intensity, so — like the ride history (`RideHistory.rides(sameAs:)`) — only rides of
-    /// one unit are compared: the unit ridden most often in the window (ties: the one ridden
-    /// last). Free rides belong to no unit. nil without any unit ridden.
-    public static func rideProgress(
-        days: [TrainingDay], profile: PowerProfile?, now: Date = Date()
-    ) -> RideProgress? {
-        let rides = days
-            .filter { $0.status == .completed && $0.rideResult != nil && RideHistory.riddenAt($0) <= now }
-            .sorted { RideHistory.riddenAt($0) < RideHistory.riddenAt($1) }
-        let byUnit = Dictionary(grouping: rides) { RideHistory.key(of: $0) ?? "" }.filter { !$0.key.isEmpty }
-        let windowStart = now.addingTimeInterval(-Double(windowDays) * 86_400)
-        let candidates = byUnit.values.map { unitRides in
-            UnitCandidate(
-                rides: unitRides,
-                recent: unitRides.filter { RideHistory.riddenAt($0) >= windowStart }.count,
-                last: unitRides.last.map { RideHistory.riddenAt($0) } ?? .distantPast
-            )
+        public init(ftp: Trend) {
+            self.ftp = ftp
         }
-        guard let unit = candidates.max(by: { ($0.recent, $0.last) < ($1.recent, $1.last) }),
-              let name = unit.rides.last?.rideName
-        else { return nil }
-        let points = RideTrend.points(unit.rides, profile: profile)
-        let samples = points.compactMap { point in
-            point.summary.efficiency.map { Sample(date: point.date, value: $0) }
-        }
-        let thresholds = points.filter { $0.date >= windowStart }.compactMap(\.thresholdWatts)
-        return RideProgress(
-            unitName: name,
-            efficiency: rideTrend(samples, now: now),
-            firstThresholdWatts: thresholds.first,
-            lastThresholdWatts: thresholds.last
-        )
     }
 
-    /// The bike's light on one unit's efficiency values (issue #748): `trend` with at least
-    /// `rideMinimumSamples` values and `rideStandardErrors` standard errors from
-    /// `rideEfficiencyNoise`.
-    nonisolated public static func rideTrend(_ samples: [Sample], now: Date) -> Trend {
-        trend(
-            samples, now: now, minimumSamples: rideMinimumSamples, noise: rideEfficiencyNoise,
-            standardErrors: rideStandardErrors
-        )
+    /// The bike's light from the athlete's FTP standing (`ThresholdEstimate.standing`), as of `now`.
+    @MainActor
+    public static func rideProgress(_ standing: ThresholdEstimate.Standing, now: Date = Date()) -> RideProgress {
+        RideProgress(ftp: ftpTrend(now: standing.current, sixWeeksAgo: standing.sixWeeksAgo, at: now))
+    }
+
+    /// The bike's light from the FTP estimate `now` and the one `sixWeeksAgo` (issue #978). Only the
+    /// estimates from the heart rate are compared, before the floor of what was ridden narrows
+    /// them: the floor is what was ridden, not how fit the athlete is. No verdict when either has
+    /// none, or when either is only carried over a gap without rides (`carriedFrom`): today's then
+    /// rests on the same old rides as six weeks ago, and a carried one fades with the gap.
+    /// Otherwise the change is `now ÷ then − 1`, rising (falling) when it is at least
+    /// `changeThreshold`, at least today's own relative
+    /// deviation (the band is `ThresholdEstimate.bandFactor` standard errors) and at least what
+    /// the earlier estimate is less certain than today's, exactly as for a lift (#750); else
+    /// stagnating. `latest` is today's shown FTP (after the floor) dated `at`, also without a
+    /// verdict.
+    nonisolated public static func ftpTrend(
+        now: ThresholdEstimate.Current?, sixWeeksAgo: ThresholdEstimate.Current?, at date: Date
+    ) -> Trend {
+        // The shown FTP, after the floor, as on the bike's own pages and in the focus.
+        let latest = now.map { Sample(date: date, value: Double($0.watts)) }
+        let rides = now?.fromHeartRate?.rides ?? 0
+        guard let current = now?.fromHeartRate, now?.carriedFrom == nil, current.watts > 0,
+              let reference = sixWeeksAgo?.fromHeartRate, sixWeeksAgo?.carriedFrom == nil, reference.watts > 0
+        else {
+            return Trend(direction: .tooFew, relativeChange: nil, latest: latest, sampleCount: rides)
+        }
+        let relative = current.watts / reference.watts - 1
+        let currentDeviation = current.band / ThresholdEstimate.bandFactor / current.watts
+        let referenceDeviation = reference.band / ThresholdEstimate.bandFactor / reference.watts
+        let referenceSpread = max(
+            0, referenceDeviation * referenceDeviation - currentDeviation * currentDeviation
+        ).squareRoot()
+        let needed = max(currentDeviation, referenceSpread)
+        let direction: Direction
+        if relative >= changeThreshold && relative >= needed {
+            direction = .rising
+        } else if relative <= -changeThreshold && -relative >= needed {
+            direction = .falling
+        } else {
+            direction = .stagnating
+        }
+        return Trend(direction: direction, relativeChange: relative, latest: latest, sampleCount: rides)
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import CapybaraTraining
 
 /// One session in a week strip (design language §6 "Week strip", issue #956): a fine 30 pt
 /// circle in the session's data color (`strength` or `ride`). Done is a 15 % fill with the
@@ -99,5 +100,72 @@ private struct CapyWeekDayLabel: ViewModifier {
                 .foregroundStyle(CapyTheme.muted)
                 .frame(minHeight: diameter)
         }
+    }
+}
+
+extension CapyWeekMark.Status {
+    /// A session's mark on a block's page (issue #1034), as `BlockDayMark` works it out.
+    init(_ mark: BlockDayMark) {
+        switch mark {
+        case .done: self = .done
+        case .planned: self = .planned
+        case .today: self = .today
+        case .missed: self = .missed
+        case .skipped: self = .skipped
+        }
+    }
+}
+
+/// The week strip's mark at the head of a session's row on a block's page (issue #1034): the
+/// strength or ride circle in the state `BlockDayMark` gives it, so the block's weeks read like
+/// the strips on Today and in Plan. With "Differentiate Without Color" a done session shows a
+/// check, as on Today.
+struct CapySessionRowMark: View {
+    let isCycling: Bool
+    let mark: BlockDayMark
+
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
+    var body: some View {
+        let kind = isCycling ? "bicycle" : "dumbbell.fill"
+        CapyWeekMark(
+            systemImage: differentiateWithoutColor && mark == .done ? "checkmark" : kind,
+            color: isCycling ? CapyTheme.ride : CapyTheme.strength,
+            state: CapyWeekMark.Status(mark)
+        )
+        .accessibilityHidden(true)
+    }
+
+    /// "done", "planned", "today", "missed", "skipped": what VoiceOver reads after the row's title.
+    static func spoken(_ mark: BlockDayMark) -> String {
+        switch mark {
+        case .done: String(localized: "done")
+        case .planned: String(localized: "planned")
+        case .today: String(localized: "today")
+        case .missed: String(localized: "missed")
+        case .skipped: String(localized: "skipped")
+        }
+    }
+}
+
+/// A day's head in the week strips on Today and in Plan (issue #1034, the same in both): the
+/// weekday letter, `ink` on today and `muted` otherwise, over the date, today's in the small `ink`
+/// circle (`capyWeekDayLabel`). VoiceOver reads the day with its sessions instead.
+struct CapyWeekDayHeader: View {
+    let weekdaySymbol: String
+    let date: Date
+    let isToday: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(verbatim: weekdaySymbol)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(isToday ? CapyTheme.ink : CapyTheme.muted)
+            Text(verbatim: date.formatted(.dateTime.day()))
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .capyWeekDayLabel(isToday: isToday, diameter: 24)
+        }
+        .accessibilityHidden(true)
     }
 }

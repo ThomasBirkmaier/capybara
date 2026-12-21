@@ -3,9 +3,10 @@ import SwiftData
 import CapybaraTraining
 
 /// One library ride (issue #463, mockup "3 · Library session + daily form"): title
-/// with category and duration, the large structure strip, the day's form (#462) and a table of
-/// the segments with their reference ("92–98 % FTP") and today's watts, resolved with the
-/// current profile and form. "Plan into block" (#465) and "Start" (#464) appear when the caller
+/// with category and duration, the profile chart that reads out each segment with its reference
+/// ("92–98 % FTP") and today's watts, resolved with the current profile and form (issue #989, in
+/// place of the segment table), and the day's form (#462) as a button beside Start (#999).
+/// "Plan into block" (#465) and "Start ride" (#464) appear when the caller
 /// hands in their actions.
 struct RideTemplateDetailScreen: View {
     let template: RideTemplate
@@ -17,6 +18,8 @@ struct RideTemplateDetailScreen: View {
 
     @Query private var profiles: [AthleteProfile]
     @State private var scaling = DailyScaling()
+    @State private var showsForm = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var profile: PowerProfile? { profiles.ownProfile?.powerProfile }
 
@@ -35,16 +38,32 @@ struct RideTemplateDetailScreen: View {
                 .padding(.top, CapyTheme.space8)
 
                 CapyCard {
-                    RideTemplateStrip(template: template, height: 56)
+                    VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                        if dynamicTypeSize.isAccessibilitySize {
+                            // The readout box can't hold the targets at these sizes (#698).
+                            RideTemplateStrip(template: template, height: 56)
+                            RideSegmentList(segments: resolution.segments, profile: profile) { index in
+                                template.segments.indices.contains(index)
+                                    ? template.segments[index].power?.text : nil
+                            }
+                        } else {
+                            RideTemplateProfileChart(
+                                template: template, resolved: resolution.segments, profile: profile
+                            )
+                        }
+                        if resolution.segments.contains(where: \.holdsHeartRate) { RideHoldFootnote() }
+                    }
                 }
 
-                if template.segments.contains(where: { $0.power != nil }) {
-                    DailyFormCard(scaling: $scaling, profile: profile)
+                // Issue #999: form and Start right under the chart, in the page (as in the mockup),
+                // not pinned to the screen's bottom edge.
+                if onPlan != nil || onStart != nil || offersForm {
+                    actions
                 }
 
                 if !resolution.unresolved.isEmpty {
                     Label(
-                        "Some segments ride without a power target. Enter your power profile in Settings.",
+                        "Some segments ride without a power target. Enter your power profile in Progress › Bike.",
                         systemImage: "info.circle"
                     )
                     .font(.capyCaption)
@@ -58,13 +77,6 @@ struct RideTemplateDetailScreen: View {
                     .foregroundStyle(CapyTheme.muted)
                 }
 
-                CapyCard {
-                    VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                        table(resolution.segments)
-                        if resolution.segments.contains(where: \.holdsHeartRate) { RideHoldFootnote() }
-                    }
-                }
-
                 if let historyKey {
                     NavigationLink(value: RideRoute.history(historyKey)) {
                         // Issue #957: a list row, grey symbol, `ink` title, `faint` chevron.
@@ -74,21 +86,13 @@ struct RideTemplateDetailScreen: View {
                                 .font(.capyRowTitle)
                                 .foregroundStyle(CapyTheme.ink)
                             Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.capyCaption.weight(.semibold))
-                                .foregroundStyle(CapyTheme.faint)
+                            CapyRowChevron()
                         }
                         .capyRowCard()
                     }
                     .buttonStyle(.plain)
                     // Issue #856: the template ridden with other segment lengths before.
                     RideOtherVersionsCard(key: historyKey)
-                }
-
-                if let note = template.note, !note.isEmpty {
-                    Text(note)
-                        .font(.capyRowTitle)
-                        .foregroundStyle(CapyTheme.muted)
                 }
             }
             .padding(.horizontal, CapyTheme.screenMargin)
@@ -97,71 +101,53 @@ struct RideTemplateDetailScreen: View {
         .background(CapyTheme.background)
         .navigationTitle(template.name)
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            if onPlan != nil || onStart != nil {
-                actions
-                    .padding(.horizontal, CapyTheme.screenMargin)
-                    .padding(.vertical, CapyTheme.space8)
-                    // Opaque like DayPreviewSheet's, so the plan scrolls away behind the button instead of
-                    // showing through its translucent tint wash (design language §6).
-                    .background(CapyTheme.background)
-            }
-        }
     }
 
+    /// The day's form applies only to a ride with watts to scale.
+    private var offersForm: Bool { template.segments.contains { $0.power != nil } }
+
+    /// One row while it fits; otherwise (narrow screens, large text) the form and "Plan into
+    /// block" above a full-width Start.
     private var actions: some View {
-        HStack(spacing: CapyTheme.rowGap) {
-            if let onPlan {
-                TintedPillButton(title: "Plan into block", systemImage: "calendar.badge.plus", action: onPlan)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: CapyTheme.rowGap) {
+                planButton
+                formButton
+                startButton
             }
-            if let onStart {
-                PrimaryTintButton(title: "Start", systemImage: "play.fill", expands: true) {
-                    onStart(scaling)
+            VStack(spacing: CapyTheme.space8) {
+                HStack(spacing: CapyTheme.rowGap) {
+                    formButton
+                    planButton
+                    Spacer(minLength: 0)
                 }
+                startButton
             }
+        }
+        .sheet(isPresented: $showsForm) {
+            DailyFormSheet(scaling: $scaling, profile: profile, template: template)
         }
     }
 
-    private func table(_ resolved: [RideSegment]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: CapyTheme.space8, verticalSpacing: CapyTheme.space12) {
-            GridRow {
-                Text("Segment")
-                Text("Time")
-                Text("Reference")
-                Text("Today")
-            }
-            .font(.capySubhead.weight(.semibold))
-            .foregroundStyle(CapyTheme.muted)
-            ForEach(Array(zip(template.segments, resolved).enumerated()), id: \.offset) { _, pair in
-                let segment = pair.0
-                let ride = pair.1
-                RideTableSeparator().gridCellUnsizedAxes(.horizontal)
-                GridRow(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(segment.name)
-                            .font(.capyLabel.weight(.medium))
-                            .foregroundStyle(CapyTheme.ink)
-                        if ride.holdsHeartRate { RideHoldStartLine(segment: ride) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(RideFormat.clock(segment.seconds))
-                        .font(.capyLabel.monospacedDigit())
-                        .foregroundStyle(CapyTheme.ink)
-                        .fixedSize()
-                    if ride.holdsHeartRate {
-                        RideHoldCell(segment: ride, profile: profile)
-                    } else {
-                        Text(verbatim: segment.power?.text ?? String(localized: "Free"))
-                            .font(.capyCaption)
-                            .foregroundStyle(CapyTheme.muted)
-                            .fixedSize()
-                    }
-                    Text(verbatim: RideFormat.range(ride.power, unit: "W", none: "—"))
-                        .font(.capyLabel.monospacedDigit())
-                        .foregroundStyle(CapyTheme.ink)
-                        .fixedSize()
-                }
-                .accessibilityElement(children: .combine)
+    @ViewBuilder
+    private var planButton: some View {
+        if let onPlan {
+            TintedPillButton(title: "Plan into block", systemImage: "calendar.badge.plus", action: onPlan)
+        }
+    }
+
+    @ViewBuilder
+    private var formButton: some View {
+        if offersForm {
+            DailyFormButton(scaling: scaling) { showsForm = true }
+        }
+    }
+
+    @ViewBuilder
+    private var startButton: some View {
+        if let onStart {
+            PrimaryTintButton(title: "Start ride", systemImage: "play.fill", expands: true) {
+                onStart(scaling)
             }
         }
     }

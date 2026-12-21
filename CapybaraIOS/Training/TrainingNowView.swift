@@ -204,10 +204,7 @@ struct TrainingNowView: View {
                     )
                     .capySingleLine(wrapsTo: 2)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(CapyTheme.faint)
-                    .accessibilityHidden(true)
+                CapyRowChevron()
             }
             .capyGroupRow()
         }
@@ -230,7 +227,7 @@ struct TrainingNowView: View {
                         .foregroundStyle(CapyTheme.muted)
                     Spacer(minLength: CapyTheme.space8)
                     Image(systemName: showsDone ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold))
+                        .font(.capyCaption.weight(.semibold))
                         .foregroundStyle(CapyTheme.faint)
                 }
                 .frame(minHeight: CapyTheme.minTarget)
@@ -413,7 +410,7 @@ struct TrainingNowView: View {
                 restController.skip()
             } label: {
                 Text("End rest")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.capyLabel.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
                     .padding(.leading, CapyTheme.space12)
                     .frame(minHeight: CapyTheme.minTarget)

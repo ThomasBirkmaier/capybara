@@ -80,3 +80,38 @@ custom_rules:
     regex: '\b(UI)?Color\(\s*(\.sRGB\s*,\s*|\.displayP3\s*,\s*)?(red|white|hue|displayP3Red)\s*:|\b(UI)?Color\(\s*hex\s*:'
     message: "Use a color role (CapyTheme) instead of a fixed color; see docs/design/design-language.md."
     severity: error
+
+  # Design language §3: text uses the type roles (`Font.capy…`), which keep the scale to the sizes
+  # it names; `.caption` (12 pt) is in no role but the chart legend's `capyLegend`. The design
+  # system defines the roles; the PDF and the ride's share image have fixed print sizes.
+  type_role:
+    name: "Type role"
+    included: 'CapybaraIOS/.*\.swift$'
+    excluded: 'CapybaraIOS/(DesignSystem/|Export/|Ride/RideShareCard\.swift$)'
+    regex: '\.font\(\s*\.(caption|footnote|subheadline|body|headline)(?![0-9A-Za-z])'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use a type role (capyCaption, capyLabel, capyRowTitle, capyCardTitle, capyLegend …); see docs/design/design-language.md §3."
+    severity: error
+
+  # Design language §3: every text style follows Dynamic Type. A fixed size only for a symbol or
+  # label drawn to a fixed frame (mark the line with `swiftlint:disable:next fixed_font_size`), the
+  # design system's own pieces, the PDF and the two share images.
+  fixed_font_size:
+    name: "Fixed font size"
+    included: 'CapybaraIOS/.*\.swift$'
+    excluded: 'CapybaraIOS/(DesignSystem/|Export/|Ride/RideShareCard\.swift$|Blocks/BlockReviewParts\.swift$)'
+    regex: '\.font\(\s*\.system\(\s*size:'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use a type role or @ScaledMetric so the text follows Dynamic Type; see docs/design/design-language.md §3."
+    severity: error
+
+  # Design language §6 "Lists": a row's chevron is `CapyRowChevron`, a link's mark `CapyLinkMark`,
+  # so every chevron has the same size, weight and colour at its spot.
+  hand_built_chevron:
+    name: "Hand-built chevron"
+    included: 'CapybaraIOS/.*\.swift$'
+    excluded: 'CapybaraIOS/(DesignSystem/|Export/)'
+    regex: 'Image\(\s*systemName:\s*"chevron\.right"\s*\)'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use CapyRowChevron() for a row or CapyLinkMark() for a link; see docs/design/design-language.md §6."
+    severity: error

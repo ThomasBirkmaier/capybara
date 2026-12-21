@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Charts
 import CapybaraTraining
 
@@ -11,7 +12,8 @@ import CapybaraTraining
 ///
 /// Swift Charts use `.chartReadout(X.self) { x in … }` (selection through `chartXSelection`, which
 /// inside a scroll view waits for a short hold, so a swipe still scrolls). Canvas charts use
-/// `.canvasReadout { fraction in … }` with the same marker behind the same hold-then-move gesture.
+/// `.canvasReadout { fraction in … }` with the same marker behind a UIKit hold-then-move
+/// gesture, which also lets a sideways swipe turn the pages around the chart (issue #1045).
 
 /// One value in the readout box, with the dot on its line.
 struct ChartReadoutRow: Identifiable {
@@ -95,18 +97,26 @@ private struct ChartReadoutModifier<X: Plottable>: ViewModifier {
 private struct CanvasReadoutModifier: ViewModifier {
     let content: (Double, CGSize) -> ChartReadoutContent<Double>?
 
-    /// Resets by itself when the finger lifts or the scroll view takes the touch over.
-    @GestureState private var fraction: Double?
+    /// The finger's place as a fraction of the width while it reads; nil once it lifts or a
+    /// scroll took the touch over.
+    @State private var fraction: Double?
 
     func body(content canvas: Content) -> some View {
         canvas
             .overlay {
                 GeometryReader { geometry in
                     let plot = CGRect(origin: .zero, size: geometry.size)
+                    let width = geometry.size.width
                     ZStack(alignment: .topLeading) {
                         Color.clear
                             .contentShape(Rectangle())
-                            .gesture(holdAndMove(width: geometry.size.width))
+                            .gesture(HoldToReadGesture { location in
+                                guard let location, width > 0 else {
+                                    fraction = nil
+                                    return
+                                }
+                                fraction = min(max(Double(location.x / width), 0), 1)
+                            })
                         if let fraction, let readout = content(fraction, geometry.size) {
                             ChartReadoutMarker(
                                 title: readout.title, rows: readout.rows, plot: plot,
@@ -119,17 +129,31 @@ private struct CanvasReadoutModifier: ViewModifier {
                 }
             }
     }
+}
 
-    /// Like `chartXSelection` in a scroll view: a short hold first, so a swipe scrolls the list,
-    /// then the finger moves the readout until it lifts.
-    private func holdAndMove(width: CGFloat) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.25)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($fraction) { value, state, _ in
-                if case .second(true, let drag?) = value, width > 0 {
-                    state = min(max(Double(drag.location.x / width), 0), 1)
-                }
-            }
+/// Hold, then move (issue #1045): a UIKit long press, so the chart takes the finger only after a
+/// short, still hold. A swipe that starts on the chart moves before the hold is over, fails the
+/// press and goes to whatever scrolls around the chart: a list vertically, the pages of a ride's
+/// history sideways. Once the hold has begun, the press keeps the finger until it lifts and
+/// reports every move, and the scroll views around it stay put. The SwiftUI long press sequenced
+/// before a drag it replaces held on to sideways swipes, so a paged `TabView` wouldn't turn.
+private struct HoldToReadGesture: UIGestureRecognizerRepresentable {
+    /// The finger's place in the view's own coordinates, or nil when it lifts or is cancelled.
+    let onChange: (CGPoint?) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.25
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            onChange(context.converter.localLocation)
+        default:
+            onChange(nil)
+        }
     }
 }
 

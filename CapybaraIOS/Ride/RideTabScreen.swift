@@ -3,7 +3,7 @@ import SwiftData
 import CapybaraTraining
 
 /// The Ride tab (issue #464, mockup "1 · Bike tab"), top to bottom: the title (the tab header
-/// shared with Today, issue #572; the power profile lives in Settings), the paired devices with
+/// shared with Today, issue #572; the power profile lives in Progress › Bike), the paired devices with
 /// "Devices ›", "Ride free", the first three library rides with search, category chips and the
 /// sort button, and "All ›", and the latest rides with "All ›" to the list of every ride (#483;
 /// History shows blocks only).
@@ -93,7 +93,7 @@ struct RideTabScreen: View {
                 .padding(.bottom, CapyTheme.space8)
             }
         }
-        // Issue #572: Today's header, no bar on the tab root; the power profile sits in Settings.
+        // Issue #572: Today's header, no bar on the tab root; the power profile sits in Progress › Bike.
         .navigationTitle("Ride")
         .toolbarVisibility(.hidden, for: .navigationBar)
         .navigationDestination(for: RideRoute.self) { route in
@@ -139,12 +139,22 @@ struct RideTabScreen: View {
 
     /// DEBUG `-openImportedRide` (with `-seedDemoData`): the newest imported ride's page, once.
     /// DEBUG `-openAllRides`: "All rides", once (the UI checks' search, issue #879).
+    /// DEBUG `-openRideHistory`: the history of the newest ridden Capybara ride's unit, once (the UI
+    /// checks' page swipe over the charts, issue #1045).
     private func openImportedRideIfRequested() {
         #if DEBUG
         guard !didOpenImportedRide, router.ridePath.isEmpty else { return }
         if CommandLine.arguments.contains("-openAllRides") {
             didOpenImportedRide = true
             router.ridePath.append(.allRides)
+            return
+        }
+        if CommandLine.arguments.contains("-openRideHistory"),
+           let key = days.filter({ $0.status == .completed })
+               .sorted(by: { RideHistory.riddenAt($0) > RideHistory.riddenAt($1) })
+               .lazy.compactMap({ RideHistory.key(of: $0) }).first {
+            didOpenImportedRide = true
+            router.ridePath.append(.history(key))
             return
         }
         guard CommandLine.arguments.contains("-openImportedRide"),
@@ -193,6 +203,8 @@ struct RideTabScreen: View {
             DevicesSettingsScreen()
         case .activity(let id):
             ImportedActivityScreen(activityID: id, opensRides: true)
+        case .importActivities:
+            ActivityImportScreen()
         }
     }
 
@@ -220,9 +232,9 @@ struct RideTabScreen: View {
                 NavigationLink(value: RideRoute.devices) {
                     HStack(spacing: 2) {
                         Text("Devices")
-                        Image(systemName: "chevron.right")
+                        CapyLinkMark()
                     }
-                    .font(.capyLabel.weight(.semibold))
+                    .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
                 }
             }
@@ -247,20 +259,19 @@ struct RideTabScreen: View {
             // an accent fill.
             HStack(spacing: CapyTheme.space12) {
                 Image(systemName: "bicycle")
+                    // A symbol or label sized to its fixed frame, not to the text around it.
+                    // swiftlint:disable:next fixed_font_size
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(CapyTheme.ride)
                     .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ride free")
-                        .font(.capyCardTitle)
-                        .foregroundStyle(CapyTheme.ink)
-                    Text("No plan, no fixed end · set ERG watts or resistance as you go")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                        .multilineTextAlignment(.leading)
-                }
+                // #1009: the title alone, the bike and the play circle say the rest.
+                Text("Ride free")
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
                 Spacer(minLength: 0)
                 Image(systemName: "play.fill")
+                    // A symbol or label sized to its fixed frame, not to the text around it.
+                    // swiftlint:disable:next fixed_font_size
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(CapyTheme.accentText)
                     .frame(width: 36, height: 36)
@@ -272,6 +283,7 @@ struct RideTabScreen: View {
             .contentShape(RoundedRectangle(cornerRadius: CapyTheme.radiusCard, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityHint(Text("No plan, no fixed end. Set ERG watts or resistance as you go."))
         .disabled(profile == nil)
     }
 

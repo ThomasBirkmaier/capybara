@@ -59,6 +59,8 @@ struct UpcomingBlockSection: View {
                             title: "Open block", systemImage: "calendar",
                             tint: onStartEarly == nil ? CapyTheme.accentText : CapyTheme.muted, action: onOpen
                         )
+                        // Issue #1020: a button with its own symbol, so only the hint names the tab.
+                        .accessibilityHint(Text("Opens the block in Plan"))
                     }
                 }
             }

@@ -3,7 +3,7 @@ import SwiftData
 import CapybaraTraining
 
 /// An exercise's all-time progress (issue #431): the Statistics screen's Exercise segment in its
-/// "All time" scope, the exercise editor's "All-time history" screen, and the 1RM history screen.
+/// "All time" scope, the Progress tab's exercise and lift pages, and the 1RM history screen.
 /// Where `LiftProgressionView` plots one block's plan-vs-actual by session index, this plots what
 /// was actually logged across every block against a real date axis (`ExerciseHistory`): a loaded
 /// reps exercise gets a header of three tiles (best lift, highest estimate, tracked 1RM), a
@@ -62,10 +62,6 @@ struct ExerciseHistoryView: View {
             let running = exercise.kind == .mainLift
                 ? OneRepMaxEstimate.states(for: exercise, curves: curves) : []
             header(summary, showsFigures: charts.contains(.loggedMax))
-            // Issue #734: which curve the estimates read, for every lift planned against a 1RM.
-            if charts.contains(.estimatedOneRM), OneRepMax.treatAsMainLift(exercise) {
-                LoadCurveLine(learned: curves.learned(for: exercise))
-            }
             // Issue #735: a variation's factor next to what its own sets say.
             if exercise.kind == .variation,
                let factor = FactorEstimate.variationFactor(of: exercise, among: allMetrics, curves: curves) {
@@ -77,7 +73,14 @@ struct ExerciseHistoryView: View {
             ForEach(charts, id: \.self) { chart in
                 switch chart {
                 case .loggedMax: loggedMaxCard(points)
-                case .estimatedOneRM: estimatedCard(points, changes: changes, running: running)
+                case .estimatedOneRM:
+                    // Issue #734: which curve the estimates read, for every lift planned against a
+                    // 1RM, behind the card's ⓘ (M4 of the consistency review).
+                    estimatedCard(
+                        points, changes: changes, running: running,
+                        info: OneRepMax.treatAsMainLift(exercise)
+                            ? [LoadCurveInfo.line(curves.learned(for: exercise))] : []
+                    )
                 case .maxReps: maxRepsCard(points)
                 case .longestHold: longestHoldCard(points)
                 }

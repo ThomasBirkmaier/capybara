@@ -36,8 +36,9 @@ struct CloseBlockMenuButton: View {
 /// a session may have started (or the block auto-closed) while the dialog was open.
 struct CloseActiveBlockDialog: ViewModifier {
     @Binding var block: TrainingBlock?
-    /// Runs after the block was closed and saved, with its id — the caller pops its navigation.
-    let onClosed: (UUID) -> Void
+    /// Runs after the block was closed and saved, with the block — the caller pops its navigation
+    /// and opens the review.
+    let onClosed: (TrainingBlock) -> Void
 
     @Environment(\.modelContext) private var modelContext
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
@@ -65,13 +66,15 @@ struct CloseActiveBlockDialog: ViewModifier {
                 == .allowed else { return }
         target.isClosed = true
         modelContext.saveChanges()
-        onClosed(target.id)
+        onClosed(target)
     }
 }
 
 extension View {
     /// Attaches the "Close block" confirmation for an open block (issue #461).
-    func closeActiveBlockDialog(block: Binding<TrainingBlock?>, onClosed: @escaping (UUID) -> Void) -> some View {
+    func closeActiveBlockDialog(
+        block: Binding<TrainingBlock?>, onClosed: @escaping (TrainingBlock) -> Void
+    ) -> some View {
         modifier(CloseActiveBlockDialog(block: block, onClosed: onClosed))
     }
 }

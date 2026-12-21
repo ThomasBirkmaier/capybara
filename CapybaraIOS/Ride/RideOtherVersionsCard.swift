@@ -15,19 +15,22 @@ struct RideOtherVersionsCard: View {
     var body: some View {
         let versions = RideHistory.otherVersions(ofKey: key, days: days)
         if !versions.isEmpty {
-            CapyCard {
-                VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                    VStack(alignment: .leading, spacing: CapyTheme.space4) {
-                        Text("Other versions")
-                            .font(.capyCardTitle)
-                            .foregroundStyle(CapyTheme.ink)
-                        Text("Ridden with other segment lengths, so not compared with these rides.")
-                            .font(.capyCaption)
-                            .foregroundStyle(CapyTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ForEach(versions) { version in
-                        RideTableSeparator()
+            // A list, so its title stands above the card (design language §6 "Section titles",
+            // issue #1033).
+            VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+                HStack(spacing: 0) {
+                    Text("Other versions")
+                        .capySectionTitle()
+                        .foregroundStyle(CapyTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    CapyInfoButton(
+                        "Why these are apart",
+                        lines: "Ridden with other segment lengths, so not compared with these rides."
+                    )
+                }
+                CapyRowGroup {
+                    ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
+                        if index > 0 { CapyRowDivider() }
                         NavigationLink(value: RideRoute.history(version.key)) {
                             row(version)
                         }
@@ -35,6 +38,7 @@ struct RideOtherVersionsCard: View {
                     }
                 }
             }
+            .padding(.top, CapyTheme.space8)
         }
     }
 
@@ -45,20 +49,14 @@ struct RideOtherVersionsCard: View {
                 Text(verbatim: version.name.isEmpty ? String(localized: "Ride") : version.name)
                     .font(.capyRowTitle)
                     .foregroundStyle(CapyTheme.ink)
-                Text("\(version.totalSeconds / 60) min · \(version.segmentSeconds.count) segments")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                Text("\(version.rideCount) rides · last \(last)")
+                Text("\(version.totalSeconds / 60) min · \(version.segmentSeconds.count) segments · last \(last)")
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(CapyTheme.faint)
+            CapyRowChevron()
         }
-        .frame(minHeight: CapyTheme.minTarget)
-        .contentShape(Rectangle())
+        .capyGroupRow()
         .accessibilityElement(children: .combine)
     }
 }

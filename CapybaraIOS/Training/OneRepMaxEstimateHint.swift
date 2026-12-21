@@ -73,7 +73,7 @@ struct OneRepMaxEstimateOffers: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
+                        .font(.capyCaption.weight(.semibold))
                         .foregroundStyle(CapyTheme.muted)
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                 }

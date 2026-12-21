@@ -26,7 +26,7 @@ struct SettingsHeaderButton: View {
             router.isSettingsPresented = true
         } label: {
             Image(systemName: "gearshape")
-                .font(.body.weight(.semibold))
+                .font(.capyRowTitle.weight(.semibold))
                 .foregroundStyle(CapyTheme.ink)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Circle())

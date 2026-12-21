@@ -189,7 +189,7 @@ struct RideActionButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
-                .font(.headline)
+                .font(.capyCardTitle)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(isEnabled ? CapyTheme.accentText : CapyTheme.muted)

@@ -3,15 +3,15 @@ import SwiftUI
 /// A read-only numeric value with an optional unit suffix, drawn as a `ValueUnitText` (value
 /// semibold with tabular digits, unit small and muted, issue #955). In `accentText` when
 /// highlighted, which reads on a card in every scheme.
-/// Shared by `ValueStepCell`'s read-only state and `SetRowView`'s display rows so a value restyle
-/// reaches both call sites (issue #237).
+/// Shared by `ValueStepCell`'s read-only state and the plan editor's rows (`PlanExerciseCardView`)
+/// so a value restyle reaches both call sites (issue #237).
 struct ReadOnlyValueLabel: View {
     let text: String
     var unit: String?
     /// Optional quiet second line under the value (issue #408: an AMRAP row's "5+" base reps).
     var detail: String?
     var isHighlighted = false
-    /// `SetRowView`'s display rows hide the unit while the value is the "—" placeholder (no dangling
+    /// Display rows hide the unit while the value is the "—" placeholder (no dangling
     /// "— kg"); `ValueStepCell`'s editable weight cell keeps the unit visible even when unset, so it
     /// opts out with `false`. Preserves each call site's rendering (issue #237).
     var hidesUnitForEmptyValue = true

@@ -48,66 +48,67 @@ enum PlanningRoute: Hashable {
     case earlierBlock(UUID)
     /// `AllEarlierBlocksScreen`, from "All ›" next to "Earlier blocks" (issue #577).
     case allEarlierBlocks
-    /// `ClaudeExchangeScreen`, from "Plan a block with Claude" (issues #515, #947).
+    /// `ClaudeExchangeScreen`, from the week sheet's "Choose folder…" while no folder is set (#973).
     case claudeExchange
     /// `PlanDayScreen` — was `PlanBlockScreen`'s own `planRoute`.
     case planDay(PlanDayRoute)
     case workout(WorkoutRoute)
-    /// `BlockStatisticsScreen` (issue #399, finding 3) of an earlier block, from its toolbar.
-    case statistics(UUID)
     /// `CoachedAthleteScreen` (issue #579): a coached athlete's 1RMs and blocks.
     case coachedAthlete(UUID)
-    /// `OneRepMaxSettingsScreen` for a coached athlete (issue #579).
-    case coachedAthleteOneRepMaxes(UUID)
+    /// `ProgressLiftScreen` of one of a coached athlete's main lifts, from their page (issue
+    /// #1016): the same lift page as in Progress, its 1RM entries included.
+    case coachedAthleteLift(UUID)
     /// `CoachNotesScreen` (issue #662): the notebook Claude keeps, of the own profile (`nil`) or
     /// a coached athlete.
     case coachNotes(UUID?)
-}
-
-/// The block a review sheet shows (issue #521).
-struct BlockReviewRoute: Identifiable, Hashable {
-    let blockID: UUID
-    var id: UUID { blockID }
+    /// `BlockOverviewScreen` of a block, above the block's own page: from "Block review" in an
+    /// earlier block's menu (issue #1015), and after "Close block" or from "Block complete" at the
+    /// end of its last session (issue #1019, with "Next block" below the tiles).
+    case blockOverview(UUID, showsNextBlock: Bool = false)
+    /// A page behind that block page's tiles (issue #1015), via `AppRouter.openBlockPage(_:of:)`.
+    case blockPage(UUID, BlockPage)
 }
 
 /// Ride tab equivalent of `StartRoute` (issue #464): the live ride of a free or library ride, a
-/// History ride opened read-only, the library and one of its rides, and the two settings the
-/// tab links to. All on the tab's one path, so the live ride lands on top like elsewhere.
+/// History ride opened read-only, the library and one of its rides, the devices the tab links
+/// to and the activity import. All on the tab's one path, so the live ride lands on top like
+/// elsewhere.
 enum RideRoute: Hashable {
     case workout(WorkoutRoute)
     case library
     case template(String)
     /// Issue #474: every ride of one unit, by `RideHistory.key`.
     case history(String)
-    /// Issue #483: every ridden ride, by month.
+    /// Issue #483: every ridden ride, by month; under "All" every imported activity too (#1022).
     case allRides
     case devices
     /// Issue #592: an imported activity, by `ExternalActivity.id`.
     case activity(UUID)
+    /// `ActivityImportScreen`, from the import button in All rides' bar (issue #1022).
+    case importActivities
 }
 
-/// Progress tab equivalent of `StartRoute` (issue #520): one main lift's progress, the exercise
-/// history list and one exercise, the 1-rep maxes and the running block's statistics. All on the
+/// Progress tab equivalent of `StartRoute` (issue #520): one main lift's progress (with its 1RM
+/// entries since #978), the exercise history list and one exercise, and the running block's statistics. All on the
 /// tab's one path, like every other tab.
 enum ProgressRoute: Hashable {
     /// `ProgressLiftScreen`: one main lift, by `Exercise.id`.
     case lift(UUID)
-    /// `ProgressExerciseListScreen`: every exercise with history, searchable.
+    /// `ProgressExercisesScreen`: "Trained / All", the trained exercises or the whole library,
+    /// searchable (issue #1026).
     case exercises
-    /// `ExerciseHistoryScreen` for one exercise.
+    /// `ExerciseHistoryScreen` for one exercise; a main lift's is `ProgressLiftScreen` (#978).
     case exercise(UUID)
-    /// `OneRepMaxSettingsScreen` (moved here from Settings).
-    case oneRepMaxes
-    /// `BlockStatisticsScreen` of the running block (issue #595: its one way in).
+    /// `ExerciseEditScreen` for one exercise, from the pencil on its page (issue #1011).
+    case editExercise(UUID)
+    /// `BlockOverviewScreen` of the running block (issue #595: its one way in; #980).
     case statistics(UUID)
+    /// A page behind the block page's tiles (issue #980), via `AppRouter.openBlockPage(_:of:)`.
+    case blockPage(UUID, BlockPage)
     /// `ProgressLoadScreen`: the training load in detail (issue #594).
     case load
-    /// `ProgressBikeScreen`: the power curve radar and the way to the power profile.
+    /// `ProgressBikeScreen`: the power curve and the power profile on one page (issue #987).
     case bike
-    /// `ProgressPowerProfileScreen`: FTP, MAP and LTHR over time (issue #724).
-    case powerProfile
-    /// `ProgressPowerCurveScreen` on a period of the card (issue #726); nil anchor follows today.
-    case powerCurve(TrainingTime.Scale, Date?)
     case workout(WorkoutRoute)
 }
 
@@ -163,9 +164,9 @@ final class AppRouter {
     var progressPath: [ProgressRoute] = []
     /// Issue #515: Settings is a sheet behind the gear on Today (issue #572), no longer a tab.
     var isSettingsPresented = false
-    /// Issue #521: the block review, a sheet over whichever tab closed the block or opened it
-    /// from "Earlier blocks".
-    var blockReview: BlockReviewRoute?
+    /// Issue #980: the last review the block page computed per block, which the pages behind it
+    /// read instead of computing it again. Not observed: writing it redraws nothing.
+    @ObservationIgnored var blockReviews: [UUID: BlockReview.Review] = [:]
     /// Issue #579: the coached athlete being deleted, from the moment their screen pops until the
     /// delete has run; the Plan tab hides their row meanwhile and runs the delete.
     var deletingAthleteID: UUID?
@@ -285,16 +286,15 @@ final class AppRouter {
         return Array(path[..<index])
     }
 
-    /// Pushes `BlockStatisticsScreen` onto `selectedTab`'s own path (issue #399, finding 3) — the
-    /// Statistics entry point (`BlockStatisticsToolbar`) funnels through this same single shared
-    /// path as every other push, rather than the item-driven `.navigationDestination(item:)` it
-    /// used to own privately. Mirrors `openWorkout`'s per-tab switch. Since issue #595 only an
-    /// earlier block (Plan tab) carries that toolbar; Today and Ride never host a block screen.
-    func pushStatistics(blockID: UUID) {
+    /// Issue #980: pushes a page behind the block page's tiles where the block page is shown:
+    /// onto the Progress tab's path (the running block) or the Plan tab's (a block's review,
+    /// issues #1015, #1019). Mirrors `openWorkout`'s per-tab switch; Today and Ride show no block
+    /// page.
+    func openBlockPage(_ page: BlockPage, of blockID: UUID) {
         switch selectedTab {
         case .start, .ride: break
-        case .planning: planningPath.append(.statistics(blockID))
-        case .progress: progressPath.append(.statistics(blockID))
+        case .planning: planningPath.append(.blockPage(blockID, page))
+        case .progress: progressPath.append(.blockPage(blockID, page))
         }
     }
 
@@ -308,25 +308,71 @@ final class AppRouter {
         }
     }
 
-    /// Review L31: the own 1-rep maxes in Progress, from the hint on a Today card.
-    func openOneRepMaxes() {
-        selectedTab = .progress
-        progressAthleteID = nil
-        progressPath = [.oneRepMaxes]
-    }
-
-    /// Shows the review of a closed block (issue #521). After "Close block" the confirmation
-    /// dialog is still on its way out, and UIKit refuses a sheet while another presentation is
-    /// dismissing, so that caller waits a moment first.
-    func showBlockReview(_ blockID: UUID, afterDialog: Bool = false) {
-        guard afterDialog else {
-            blockReview = BlockReviewRoute(blockID: blockID)
+    /// Issue #1013: a week on the block page's "Done" page opens the block's sessions in the
+    /// Plan tab, where they open one by one: the running or an open block in its editor (on top of
+    /// its coached athlete, so Back leads to them), a closed one as its earlier-block page. A Plan
+    /// path that already holds that page is kept with whatever the athlete left open above it, like
+    /// `openBlockInPlan`, and so is one whose session holds the stopwatch, which is never popped
+    /// (as in `openWorkout`).
+    func openBlockSessions(_ blockID: UUID, isClosed: Bool, coachedAthleteID: UUID?) {
+        let target: PlanningRoute = isClosed ? .earlierBlock(blockID) : .block(blockID)
+        // Issue #1015: on an earlier block's review in the Plan tab itself, the tap leads back
+        // down to that block's page; only the review's pages lie above it there.
+        if selectedTab == .planning, let index = planningPath.firstIndex(of: target) {
+            planningPath.removeSubrange(planningPath.index(after: index)...)
             return
         }
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            blockReview = BlockReviewRoute(blockID: blockID)
+        selectedTab = .planning
+        guard !planningPath.contains(target), !planningHoldsRunningSession else { return }
+        planningPath = coachedAthleteID.map { [.coachedAthlete($0), target] } ?? [target]
+    }
+
+    /// Issue #1019: the review of a block after "Close block" and from "Block complete" at the end
+    /// of its last session, always a page in the Plan tab (it used to be a sheet with its own
+    /// stack): the block page with "Next block" below it, above the block's own page (an earlier
+    /// block's page once it is closed, else its editor, as in `openBlockSessions`) and a coached
+    /// athlete's page, so Back leads to the block's weeks and then to the athlete. A Plan path
+    /// whose session holds the stopwatch is never popped (as in `openWorkout`): the two pages go
+    /// on top of it instead, once.
+    func openBlockReview(of block: TrainingBlock) {
+        let blockID = block.id
+        let base: PlanningRoute = BlockLifecycle.isClosed(block.lifecycleCandidate)
+            ? .earlierBlock(blockID) : .block(blockID)
+        let pages: [PlanningRoute] = [base, .blockOverview(blockID, showsNextBlock: true)]
+        selectedTab = .planning
+        if planningHoldsRunningSession {
+            if Array(planningPath.suffix(pages.count)) != pages { planningPath.append(contentsOf: pages) }
+            return
         }
+        let athleteID = block.profile?.isCoachedAthlete == true ? block.profile?.id : nil
+        planningPath = (athleteID.map { [PlanningRoute.coachedAthlete($0)] } ?? []) + pages
+    }
+
+    /// Whether the Plan tab's path holds a session whose day owns the stopwatch, which a route
+    /// change there must never pop.
+    private var planningHoldsRunningSession: Bool {
+        planningPath.contains { route in
+            if case .workout(let workout) = route { Self.holdsStopwatch(workout.dayID) } else { false }
+        }
+    }
+
+    /// Issue #1016: a coached athlete's progress, from their page in Plan: the Progress tab with
+    /// them picked, at its root (a path left there belonged to whoever it showed before).
+    func openProgress(ofAthlete athleteID: UUID) {
+        if progressAthleteID != athleteID {
+            progressPath = []
+            progressAthleteID = athleteID
+        }
+        selectedTab = .progress
+    }
+
+    /// Review L31: the own main lifts in Progress, from the hint on a Today card. Since #978 each
+    /// lift's 1RM entries are on its page, so the hint opens "Exercises" (on "Trained", where it
+    /// starts, issue #1026): every main lift, and the plus whose menu tracks another exercise (#1034).
+    func openProgressLifts() {
+        selectedTab = .progress
+        progressAthleteID = nil
+        progressPath = [.exercises]
     }
 
     /// Shows a block just imported from a Claude plan (issue #442): the Plan tab with the block
@@ -387,7 +433,7 @@ struct RootTabView: View {
     @State private var calendarSync = CalendarSync()
     /// The ride's Bluetooth devices (issue #449), read by the ride screen and Settings › Devices.
     @State private var sensors = SensorHub.shared
-    /// Issue #592: the activity import, from Settings › Import activities or a file another app
+    /// Issue #592: the activity import, from Ride › All rides (issue #1022) or a file another app
     /// hands over.
     @State private var activityImport = ActivityImportController()
     /// A block just created by `ClaudePlanImportSheet`, opened once the sheet has dismissed so the
@@ -416,7 +462,8 @@ struct RootTabView: View {
         #if DEBUG
         // Simulator smokes: gestures can't be injected, so allow starting on a tab.
         let showsSettings = CommandLine.arguments.contains("-openSettings")
-            || CommandLine.arguments.contains("-openLibrary")
+        // `-openExercises`: Progress › Exercises (issue #1026), pushed below.
+        let opensExercises = CommandLine.arguments.contains("-openExercises")
         let initialTab: AppTab? = if showsSettings {
             .start
         } else if CommandLine.arguments.contains("-openPlanning")
@@ -427,9 +474,10 @@ struct RootTabView: View {
             .planning
         } else if CommandLine.arguments.contains("-openRideTab")
             || CommandLine.arguments.contains("-openImportedRide")
-            || CommandLine.arguments.contains("-openAllRides") {
+            || CommandLine.arguments.contains("-openAllRides")
+            || CommandLine.arguments.contains("-openRideHistory") {
             .ride
-        } else if CommandLine.arguments.contains("-openProgress") {
+        } else if CommandLine.arguments.contains("-openProgress") || opensExercises {
             .progress
         } else {
             nil
@@ -438,7 +486,11 @@ struct RootTabView: View {
         let showsSettings = false
         let initialTab: AppTab? = nil
         #endif
-        _router = State(initialValue: AppRouter(initialTab: initialTab, showsSettings: showsSettings))
+        let appRouter = AppRouter(initialTab: initialTab, showsSettings: showsSettings)
+        #if DEBUG
+        if opensExercises { appRouter.progressPath = [.exercises] }
+        #endif
+        _router = State(initialValue: appRouter)
     }
 
     var body: some View {
@@ -480,7 +532,7 @@ struct RootTabView: View {
         // Issue #894: a failed save or a backup failing for days shows above every tab.
         .storageNotices(backup: trainingBackup) { router.isSettingsPresented = true }
         // Issue #515: Settings behind the gear on Today (issue #572). Plain, unbound stack (issue #399,
-        // finding 4) — Settings has no session opener and no `.statistics` entry point.
+        // finding 4) — Settings has no session opener and no block page.
         // Issue #954: a scheme picked in Settings › Appearance applies once Settings has closed.
         .sheet(isPresented: $router.isSettingsPresented, onDismiss: applyThemeSelection) {
             SettingsSheet()
@@ -489,13 +541,6 @@ struct RootTabView: View {
                 .environment(claudeExchange)
                 .environment(trainingBackup)
                 .environment(sensors)
-                .environment(activityImport)
-        }
-        // Issue #521: the review of a closed block, from any tab.
-        .sheet(item: $router.blockReview) { route in
-            BlockReviewSheet(blockID: route.blockID)
-                .environment(router)
-                .environment(claudeExchange)
         }
         .tint(CapyTheme.systemTint(for: themeStore.applied))
         .environment(router)

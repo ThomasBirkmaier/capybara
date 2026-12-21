@@ -241,11 +241,20 @@ struct ProgressTrendTests {
         #expect(deloads == [lightDay.id])
     }
 
-    @Test("a lift without any logged day is left out")
+    @Test("a lift without any logged day has no light, and is still listed for its first 1RM")
     func sr_b7ddee87_ak_b3ny_liftWithoutHistory() throws {
         let store = try makeStore()
         let squat = makeSquat(store)
         #expect(ProgressTrend.liftTrends(lifts: [squat], blocks: [], allMetrics: [squat], snapshots: []).isEmpty)
+        // Issue #978: the Progress tab lists it anyway, without a value or a verdict.
+        let listed = ProgressTrend.liftTrends(
+            lifts: [squat], samples: [:], states: [:], includingUntracked: true, now: date(100)
+        )
+        let only = try #require(listed.first)
+        #expect(listed.count == 1)
+        #expect(only.id == squat.id)
+        #expect(only.trend.direction == .tooFew)
+        #expect(only.trend.latest == nil)
     }
 
     // MARK: - First-set RPE at the same weight

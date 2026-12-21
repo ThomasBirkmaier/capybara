@@ -8,7 +8,7 @@ import CapybaraTraining
 /// balance and the earlier rides on the same route (`RideActivityCards`, which a ride trained in
 /// Capybara shows too, issue #628), or for a ride on the trainer the history of its workout
 /// (issue #627). Other sports, and a file without samples, keep their figures
-/// only. Opened from the Ride tab's lists and from Settings › Import activities.
+/// only. Opened from the Ride tab's lists, other sports from "All" in All rides (issue #1022).
 struct ImportedActivityScreen: View {
     let activityID: UUID
     /// Whether rides on the same route open from here: only on the Ride tab, whose path knows
@@ -53,8 +53,7 @@ struct ImportedActivityScreen: View {
                             Label("Delete", systemImage: "trash")
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .accessibilityLabel(Text("More"))
+                        Label("More", systemImage: "ellipsis.circle")
                     }
                 }
             }
@@ -108,15 +107,22 @@ struct ImportedActivityScreen: View {
         }
     }
 
+    /// Issue #1032: the head every day page shares: the sport, the activity's name, and when and
+    /// how long it went.
     private func header(_ activity: ExternalActivity) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(activity.sport.label, systemImage: activity.sport.symbolName)
-                .font(.capyLabel.weight(.medium))
-                .foregroundStyle(CapyTheme.muted)
-            Text(activity.startDate.formatted(date: .complete, time: .shortened))
-                .font(.capyRowTitle)
-                .foregroundStyle(CapyTheme.ink)
-        }
+        DayPageHeader(
+            date: activity.startDate, kind: activity.sport.label, title: activity.displayName,
+            chips: chips(activity)
+        )
+    }
+
+    /// "10:32", "65 min", "42.3 km".
+    private func chips(_ activity: ExternalActivity) -> [String] {
+        var chips = [activity.startDate.formatted(date: .omitted, time: .shortened)]
+        let seconds = activity.movingSeconds ?? activity.elapsedSeconds
+        if seconds > 0 { chips.append(RideFormat.minutes(Int(clampingRounded: seconds))) }
+        if let meters = activity.distanceMeters, meters > 0 { chips.append(ActivityFormat.kilometers(meters)) }
+        return chips
     }
 
     // MARK: - Analysis
@@ -190,38 +196,25 @@ enum ActivityRideCache {
 }
 
 /// An imported ride in the Ride tab's lists (issue #592): the same row as a ridden ride
-/// (`RideListRow`), its name, then date, time and distance.
+/// (`RideListRow`), its name and the day. Under "All" in "All rides" also an activity of
+/// another sport, led by its sport (issue #1022).
 struct ImportedRideRow: View {
     let activity: ExternalActivity
+    /// The sport to lead the row with, under "All".
+    var sport: ActivitySport?
 
     var body: some View {
-        HStack(spacing: CapyTheme.space12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(activity.displayName)
-                    .font(.capyRowTitle.weight(.medium))
-                    .foregroundStyle(CapyTheme.ink)
-                    .lineLimit(1)
-                Text(caption)
-                    .font(.capyRowSubtitle)
-                    .foregroundStyle(CapyTheme.muted)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(CapyTheme.faint)
-        }
-        // Issue #957: a row of the one list card (`CapyRowGroup`), no card of its own.
-        .padding(.horizontal, CapyTheme.cardPadding)
-        .padding(.vertical, CapyTheme.space12)
-        .frame(minHeight: CapyTheme.rowHeightWithSubtitle)
-        .background(CapyTheme.surface)
-        .contentShape(Rectangle())
+        // Issue #1000: one line like a ridden ride's row; the figures are read by VoiceOver.
+        RideNameDateRow(title: activity.displayName, date: activity.startDate, details: details, sport: sport)
     }
 
-    private var caption: String {
-        var text = ActivityFormat.caption(activity)
-        if let power = activity.averagePower { text += " · \(power) W" }
-        return text
+    /// "2:05 h · 61.2 km · 182 W"
+    private var details: String {
+        var parts: [String] = []
+        let seconds = activity.movingSeconds ?? activity.elapsedSeconds
+        if seconds > 0 { parts.append(RideFormat.minutes(Int(clampingRounded: seconds))) }
+        if let meters = activity.distanceMeters, meters > 0 { parts.append(ActivityFormat.kilometers(meters)) }
+        if let power = activity.averagePower { parts.append("\(power) W") }
+        return parts.joined(separator: " · ")
     }
 }

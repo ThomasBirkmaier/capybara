@@ -337,8 +337,13 @@ struct CoachedAthleteScreen: View {
 
     private var oneRepMaxSection: some View {
         VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
-            CapySectionHeader(title: String(localized: "1-rep maxes"), link: String(localized: "Edit")) {
-                router.planningPath.append(.coachedAthleteOneRepMaxes(athleteID))
+            // Issue #1016: their progress in the Progress tab, with them picked there; the link
+            // carries the arrow of a tab switch (issue #1020).
+            CapySectionHeader(
+                title: String(localized: "1-rep maxes"), link: String(localized: "Progress"),
+                tabHint: String(localized: "Shows this athlete in Progress")
+            ) {
+                router.openProgress(ofAthlete: athleteID)
             }
             if mainLifts.isEmpty {
                 CapyEmptyState.row("No main lifts yet.", systemImage: "scalemass", framed: true)
@@ -355,22 +360,32 @@ struct CoachedAthleteScreen: View {
         }
     }
 
-    /// One main lift's effective 1RM, as a row of the 1-rep max card (issue #957).
+    /// One main lift's effective 1RM, as a row of the 1-rep max card (issue #957). It opens the
+    /// lift's page, where its 1RM entries are added and corrected (issue #1016).
     private func oneRepMaxRow(_ lift: Exercise) -> some View {
-        HStack {
-            Text(lift.name)
-                .font(.capyRowTitle)
-                .foregroundStyle(CapyTheme.ink)
-            Spacer()
-            if let value = OneRepMax.effective(for: lift, allMetrics: allMetrics, snapshot: currentSnapshot) {
-                ValueUnitText(IOSFormat.weight(value, unit: prefs.unit), unit: prefs.unit.unitLabel, size: .rowValue)
-            } else {
-                Text("Not set")
-                    .font(.capyRowValue)
-                    .foregroundStyle(CapyTheme.muted)
+        Button {
+            router.planningPath.append(.coachedAthleteLift(lift.id))
+        } label: {
+            HStack {
+                Text(lift.name)
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                Spacer()
+                if let value = OneRepMax.effective(for: lift, allMetrics: allMetrics, snapshot: currentSnapshot) {
+                    ValueUnitText(
+                        IOSFormat.weight(value, unit: prefs.unit), unit: prefs.unit.unitLabel, size: .rowValue
+                    )
+                } else {
+                    Text("Not set")
+                        .font(.capyRowValue)
+                        .foregroundStyle(CapyTheme.muted)
+                }
+                CapyRowChevron()
             }
+            .capyGroupRow()
+            .contentShape(Rectangle())
         }
-        .capyGroupRow()
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
     }
 
@@ -429,9 +444,6 @@ struct CoachedAthleteScreen: View {
                     }
                 }
             }
-            Text("Open a block to plan its days or share it as a PDF.")
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
         }
     }
 
@@ -443,9 +455,6 @@ struct CoachedAthleteScreen: View {
                 CapySectionHeader(title: String(localized: "Sheet color"))
                 ExportAccentPicker(profile: athlete)
                     .capyRowCard()
-                Text("The accent color of \(athlete.name)'s printed week sheets.")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }

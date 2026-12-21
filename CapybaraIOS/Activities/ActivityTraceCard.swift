@@ -514,7 +514,7 @@ private struct TraceSelectionMarker: View {
 
 // MARK: - Readout
 
-/// Under the chart: the values at the finger, else a hint.
+/// Under the chart: the values at the finger, else room for them.
 private struct TraceReadout: View {
     let cursor: TraceCursor
     let curves: [ActivityTraceCard.Curve]
@@ -531,15 +531,16 @@ private struct TraceReadout: View {
                     .foregroundStyle(CapyTheme.muted)
             }
         } else {
-            Group {
-                if hasMap {
-                    Text("Touch and hold the curves to see the values and the place on the map.")
-                } else {
-                    Text("Touch and hold the curves to see the values.")
-                }
+            // #1009: no hint, reading a chart by finger works the same everywhere. The empty
+            // lines keep the readout's height, so the card doesn't jump under the finger.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: " ")
+                    .font(.capyLabel.weight(.semibold))
+                Text(verbatim: " ")
+                    .font(.capyCaption)
             }
-            .font(.capyCaption)
-            .foregroundStyle(CapyTheme.muted)
+            .hidden()
+            .accessibilityHidden(true)
         }
     }
 

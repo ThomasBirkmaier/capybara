@@ -51,9 +51,10 @@ The screens use the app's demo data.
 - **Train** set by set, with loads from your 1RM and target RPE, PR detection and a rest timer on the lock screen.
 - **Ride** on a smart trainer in ERG mode, with power, cadence and heart rate over Bluetooth, the running
   interval on the lock screen and a light countdown you feel before each interval change.
-- **Look** the way you like: five calm color schemes, each with its own app icon, in light and dark.
+- **Look** the way you like: five calm color schemes, each with its own app icon, in light and dark, and a
+  "This week" widget for the home screen.
 - **Import** rides from a Garmin Edge over Bluetooth, from files or from a Strava archive, without duplicates.
-- **Review** 1RM trends, blocks, training load across lifting and riding, and your power profile.
+- **Review** 1RM trends, each block at a glance, training load across lifting and riding, and your power profile.
 - **Learn the athlete**: 1RM from everyday sets, a personal load curve, exercise factors, FTP and LTHR from
   rides. It starts from general rules and adapts as data grows.
 - **Plan with Claude**, outside the app: export into a folder, get a plan file back, checked and previewed
@@ -102,8 +103,8 @@ Tests and linting: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 | Path | Contents |
 | --- | --- |
 | `CapybaraIOS/` | SwiftUI app shell, grouped by tab and feature |
-| `CapybaraLiveActivity/`, `CapybaraShared/` | the rest timer's and the ride's Live Activities on the lock screen; a "This week" home-screen widget is built but not yet in the app |
-| `Packages/CapybaraTraining/` | the whole domain: models, engines, exercise catalog, tests; the app links only this. Its small `CapybaraDesignTokens` library (color schemes, contrast) is shared with the lock screen extension |
+| `CapybaraLiveActivity/`, `CapybaraShared/` | the rest timer's and the ride's Live Activities on the lock screen and the "This week" home-screen widget |
+| `Packages/CapybaraTraining/` | the whole domain: models, engines, exercise catalog, tests; the app links only this. Its small `CapybaraDesignTokens` library (color schemes, contrast) is shared with the widget extension |
 | `Packages/CapybaraMCP/` | optional MCP server for Claude Desktop ([setup](docs/interchange/mcp-server.md)) |
 | `docs/interchange/` | file formats and [calculation rules](docs/interchange/calculation-rules.md) |
 | `docs/design/` | the design language the UI follows |

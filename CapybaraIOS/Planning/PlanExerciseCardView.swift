@@ -177,7 +177,7 @@ struct PlanExerciseCardView: View {
         }
         .capySubhead()
         .foregroundStyle(CapyTheme.muted)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, CapyTheme.space12)
     }
 
     // MARK: - One line for all sets (issue #516)
@@ -197,7 +197,7 @@ struct PlanExerciseCardView: View {
         }
         .capySubhead()
         .foregroundStyle(CapyTheme.muted)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, CapyTheme.space12)
     }
 
     /// The first set's values stand for all of them (the plan is uniform); in edit mode a tap
@@ -225,7 +225,7 @@ struct PlanExerciseCardView: View {
                 isExpanded ? String(localized: "One line for all sets") : String(localized: "Show single sets"),
                 systemImage: isExpanded ? "chevron.up" : "chevron.down"
             )
-            .font(.caption.weight(.semibold))
+            .font(.capyCaption.weight(.semibold))
             .foregroundStyle(CapyTheme.muted)
             .frame(maxWidth: .infinity)
             // A taller target around the small link without making the card taller.
@@ -384,8 +384,8 @@ extension PlanExerciseCardView {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, CapyTheme.space12)
+        .padding(.vertical, CapyTheme.space8)
         .background {
             if isEditing {
                 RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)

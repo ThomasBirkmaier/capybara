@@ -18,6 +18,8 @@ struct RideProfileStrip: View {
     /// The zones and intensity bands come from its FTP; without one the bars are judged against
     /// the ride's hardest segment.
     var profile: PowerProfile?
+    /// Issue #989: the segment the profile chart reads out; the other bars step back.
+    var highlighted: Int?
 
     var body: some View {
         GeometryReader { proxy in
@@ -25,12 +27,13 @@ struct RideProfileStrip: View {
             let spacing = CapyStrip.spacing
             let usable = max(proxy.size.width - spacing * CGFloat(max(segments.count - 1, 0)), 0)
             HStack(alignment: .bottom, spacing: spacing) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                     bar(segment)
                         .frame(
                             width: usable * CGFloat(max(segment.seconds, 0)) / CGFloat(total),
                             height: barHeight(segment)
                         )
+                        .opacity(RideProfileChartStyle.opacity(index: index, highlighted: highlighted))
                 }
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
@@ -114,11 +117,28 @@ struct RideProfileStrip: View {
     }
 
     private var peak: Double {
-        segments.compactMap(target).max() ?? 1
+        Self.hardestTarget(segments)
     }
 
     private func target(_ segment: RideSegment) -> Double? {
+        Self.targetWatts(segment)
+    }
+
+    private static func hardestTarget(_ segments: [RideSegment]) -> Double {
+        segments.compactMap(targetWatts).max() ?? 1
+    }
+
+    private static func targetWatts(_ segment: RideSegment) -> Double? {
         segment.ergTarget.map(Double.init) ?? segment.power?.midpoint
+    }
+
+    /// Issue #989: where `watts` sits on the plan strip's height scale, as a share of the height
+    /// from the bottom; nil when it lies above the hardest segment or there is nothing to scale by.
+    static func level(of watts: Int, in segments: [RideSegment]) -> Double? {
+        let hardest = hardestTarget(segments)
+        guard hardest > 0, segments.contains(where: { targetWatts($0) != nil }) else { return nil }
+        let share = Double(watts) / hardest
+        return share > 0 && share <= 1 ? share : nil
     }
 
     private func barHeight(_ segment: RideSegment) -> CGFloat {

@@ -4,9 +4,10 @@ import CapybaraTraining
 
 /// One closed block under "Earlier blocks" on the Plan tab (issue #515, the former History
 /// detail): the same cycle/day sections as the running block, read-only; tapping a day opens its
-/// training log read-only. "Reopen" makes it an open block again; "Repeat block" (#412) creates a
-/// new block from it. "Block review" on top opens
-/// its review (issue #521).
+/// training log read-only; each day's row shows what the session achieved. The screen starts with
+/// the weeks: "Block review" (issue #521, pushed as a page since #1015), "Repeat block" (#412),
+/// "Reopen" and "Delete block" all sit in the More menu (issue #985), and the week headers carry
+/// the dates.
 struct EarlierBlockScreen: View {
     let blockID: UUID
 
@@ -24,48 +25,51 @@ struct EarlierBlockScreen: View {
 
     private var block: TrainingBlock? { blocks.first { $0.id == blockID } }
 
+    @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
+    @Query private var allPhysiology: [StrengthSnapshot]
+    /// The athlete's curves (issue #734), as for the session summary.
+    @Environment(\.loadCurves) private var loadCurves
+    var prefs = WeightUnitPreference()
+    /// What each trained strength session achieved, worked out when the screen appears.
+    @State private var results: [UUID: EarlierBlockSessions.Result] = [:]
+
     var body: some View {
-        List {
-            if let block {
-                // Issue #521: the block's review on top.
-                Section {
-                    Button {
-                        router.showBlockReview(block.id)
-                    } label: {
-                        Label("Block review", systemImage: "rosette")
-                            .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.accentText)
-                            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .capyListRow()
-                    // Issue #412: a new block from this one, this one left as it is.
-                    Button {
-                        showRepeat = true
-                    } label: {
-                        Label("Repeat block", systemImage: "arrow.clockwise")
-                            .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.accentText)
-                            .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .capyListRow()
+        // Issue #1034: cards on the ground like the running block's page, not a system list.
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
+                if let block {
+                    // A closed block is pure viewing: readOnly blocks every mutation inside the
+                    // opened session itself (finished or not) — reopen the block to log again.
+                    BlockDaysList(block: block, readOnly: true, results: results)
                 }
-                // A closed block is pure viewing: readOnly blocks every mutation inside the opened
-                // session itself (finished or not) — reopen the block to log again.
-                BlockDaysList(block: block, readOnly: true)
             }
+            .padding(.horizontal, CapyTheme.screenMargin)
+            .padding(.top, CapyTheme.space16)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
-        .textCase(nil)
-        .capyListBackground()
+        .background(CapyTheme.background)
         .navigationTitle(block.map { $0.name.isEmpty ? String(localized: "Block") : $0.name }
             ?? String(localized: "Block"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // In the menu, not the bar: with the report and statistics buttons a fourth item
-            // left no room for the block's name.
+            // In the menu, not the bar: beside the report button more items left no room for the
+            // block's name, and as buttons above the weeks they took a screenful (issue #985).
+            ToolbarItem(placement: .secondaryAction) {
+                Button {
+                    // Issue #1015: a page above this one, not a sheet; Back leads to the weeks.
+                    if let block { router.planningPath.append(.blockOverview(block.id)) }
+                } label: {
+                    Label("Block review", systemImage: "rosette")
+                }
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                // Issue #412: a new block from this one, this one left as it is.
+                Button {
+                    showRepeat = true
+                } label: {
+                    Label("Repeat block", systemImage: "arrow.clockwise")
+                }
+            }
             ToolbarItem(placement: .secondaryAction) {
                 Button {
                     showReopenConfirmation = true
@@ -119,8 +123,21 @@ struct EarlierBlockScreen: View {
                 }
             }
         )
-        .blockStatisticsToolbar(blockID: block?.id)
+        // Again on every appearance: a session opened from here may have been reopened.
+        .task { refreshResults() }
         .historyBlockReportExportToolbar(blockID: block?.id)
+    }
+
+    private func refreshResults() {
+        guard let block else { return }
+        // The block's athlete's 1RM history only, as the session summary reads it.
+        let profileID = block.profile?.id
+        results = EarlierBlockSessions.results(
+            for: block, allMetrics: allMetrics,
+            snapshots: allPhysiology.filter { $0.profile?.id == profileID },
+            increment: prefs.effectiveStepKg, oneRMIncrement: prefs.oneRMIncrementKg,
+            curves: loadCurves
+        )
     }
 
     /// Clears the pinned-closed flag only — day statuses and `isPlanningFinished` stay intact (a
@@ -134,7 +151,7 @@ struct EarlierBlockScreen: View {
     }
 
     /// Deletes the block (cascade) and pops the whole Plan stack back to the list — the block
-    /// may sit under a pushed statistics or session screen, and none may outlive it.
+    /// may sit under a pushed session screen, and none may outlive it.
     private func delete() {
         guard let block else { return }
         router.delete(block, context: modelContext, calendarSync: calendarSync)

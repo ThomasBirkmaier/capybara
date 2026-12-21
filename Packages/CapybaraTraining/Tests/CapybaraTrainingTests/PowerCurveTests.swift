@@ -84,10 +84,6 @@ struct PowerCurveTests {
         #expect(week.allTime.watts[5] == 250)
         #expect(week.canGoBack)
         #expect(!week.canGoForward)
-        let extremes = try #require(week.closestAndFurthest)
-        // 180 of 250 W from 30 s on, 380 of 800 W at 15 s; 60 min has no value this week.
-        #expect(extremes.closest == 1)
-        #expect(extremes.furthest == 0)
 
         let month = PowerCurve.overview(rides: rides, scale: .month, anchor: now, now: now, calendar: calendar)
         #expect(month.period.rides == 2)
@@ -103,10 +99,9 @@ struct PowerCurveTests {
 
         let empty = PowerCurve.overview(rides: [], scale: .year, anchor: now, now: now, calendar: calendar)
         #expect(empty.allTime.isEmpty)
-        #expect(empty.closestAndFurthest == nil)
     }
 
-    @Test("The detail page keeps one watt axis on every page of a view")
+    @Test("The curve keeps one watt axis on every page of a view")
     func sr_e117c717_ak_mjgt_sameAxisWhilePaging() throws {
         let rides = [
             PowerCurve.RideCurve(date: date(2026, 10, 14), watts: curve(250, [0: 800])),
@@ -168,6 +163,58 @@ struct PowerCurveTests {
         #expect(PowerCurve.nearestIndex(seconds: 1_000) == 7)
         #expect(PowerCurve.nearestIndex(seconds: 10_000) == 11)
         #expect(PowerCurve.nearestIndex(seconds: 0) == 0)
+    }
+
+    @Test("Reading the curve gives the period's watts with their share, the best with its day and the period before")
+    func sr_e117c717_ak_n66r_reading() {
+        let rides = [
+            PowerCurve.RideCurve(date: date(2026, 10, 14), watts: curve(250, [0: 800])),
+            PowerCurve.RideCurve(date: date(2026, 11, 11), watts: curve(200, [0: 400])),
+            PowerCurve.RideCurve(date: date(2026, 11, 25), watts: curve(180, [0: 380]))
+        ]
+        let now = date(2026, 11, 26)
+        let november = PowerCurve.overview(rides: rides, scale: .month, anchor: now, now: now, calendar: calendar)
+        let sprint = november.reading(at: 0)
+        #expect(sprint.index == 0)
+        #expect(sprint.periodWatts == 400)
+        #expect(sprint.share == 0.5)
+        #expect(sprint.bestWatts == 800)
+        #expect(sprint.bestDate == date(2026, 10, 14))
+        #expect(sprint.previousWatts == 800)
+        let fiveMinutes = november.reading(at: 5)
+        #expect(fiveMinutes.periodWatts == 200)
+        #expect(fiveMinutes.share == 0.8)
+        #expect(fiveMinutes.bestWatts == 250)
+        #expect(fiveMinutes.previousWatts == 250)
+        // An index beyond the spokes reads the nearest one.
+        #expect(november.reading(at: 99).index == PowerCurve.durations.count - 1)
+        #expect(november.reading(at: -1).index == 0)
+    }
+
+    @Test("Reading a duration the period has no ride for still gives the best with its day")
+    func sr_e117c717_ak_x8xx_readingWithoutRide() {
+        let rides = [
+            PowerCurve.RideCurve(date: date(2026, 10, 14), watts: curve(250, [0: 800])),
+            // November's only ride is shorter than 60 min.
+            PowerCurve.RideCurve(date: date(2026, 11, 11), watts: curve(200, [11: nil]))
+        ]
+        let now = date(2026, 11, 26)
+        let november = PowerCurve.overview(rides: rides, scale: .month, anchor: now, now: now, calendar: calendar)
+        let hour = november.reading(at: 11)
+        #expect(hour.periodWatts == nil)
+        #expect(hour.share == nil)
+        #expect(hour.bestWatts == 250)
+        #expect(hour.bestDate == date(2026, 10, 14))
+        // A week without any ride.
+        let week = PowerCurve.overview(
+            rides: rides, scale: .week, anchor: date(2026, 11, 25), now: now, calendar: calendar
+        )
+        #expect(week.period.rides == 0)
+        let empty = week.reading(at: 0)
+        #expect(empty.periodWatts == nil)
+        #expect(empty.share == nil)
+        #expect(empty.bestWatts == 800)
+        #expect(empty.bestDate == date(2026, 10, 14))
     }
 
     @Test("Bests all below 10 W still give a watt axis that starts at 10 W and is at least 1 W tall")

@@ -5,8 +5,8 @@ import CapybaraTraining
 /// The Progress tab's "Running block" card (issue #949): where the athlete stands in the block,
 /// as a strip of its weeks with one mark per strength session and ride, and how the logged RPE
 /// drifts from the plan week by week, main lifts with their variations apart from accessories.
-/// Below that the sessions done and the sets with full reps. The muscle list and the tiles of
-/// "Plan vs. actual" live in the block statistics only.
+/// Below that the sessions done and the sets with full reps. The muscle list and the tiles
+/// live on the block page only (issue #980).
 struct ProgressRunningBlockCard: View {
     let name: String
     let strip: BlockWeekStrip.Strip
@@ -32,10 +32,10 @@ struct ProgressRunningBlockCard: View {
                     Button(action: openStatistics) {
                         HStack(spacing: 2) {
                             Text("Block statistics")
-                            Image(systemName: "chevron.right")
+                            CapyLinkMark()
                                 .accessibilityHidden(true)
                         }
-                        .font(.subheadline.weight(.semibold))
+                        .font(.capyLabel.weight(.semibold))
                         .foregroundStyle(CapyTheme.accentText)
                         .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                         .contentShape(Rectangle())
@@ -180,8 +180,8 @@ struct RunningBlockWeekStrip: View {
                             dots(week)
                         }
                         .padding(.top, CapyTheme.space8)
-                        .padding(.bottom, 9)
-                        .padding(.horizontal, 4)
+                        .padding(.bottom, CapyTheme.space8)
+                        .padding(.horizontal, CapyTheme.space4)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .top)
                         .background(cell(week))
                         .accessibilityElement(children: .ignore)
@@ -280,7 +280,7 @@ private struct SessionDot: View {
 /// their variations and one for accessories; the dashed rule at 0 is the plan. A week without
 /// rated sets in a group breaks that group's line. Deload weeks are tinted, since their planned
 /// RPE drops. Every week of the block gets its place on the x axis, also the weeks to come.
-private struct WeeklyRPEChart: View {
+struct WeeklyRPEChart: View {
     let weeks: [PlanAdherence.WeekRPE]
 
     static let mainColor = CapyTheme.strength

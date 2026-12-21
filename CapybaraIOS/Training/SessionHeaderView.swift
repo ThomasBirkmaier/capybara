@@ -125,7 +125,7 @@ struct SessionHeaderView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.headline)
+                .font(.capyCardTitle)
                 .foregroundStyle(CapyTheme.accentText)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .background(CapyTheme.tint, in: Circle())
@@ -140,7 +140,7 @@ struct SessionHeaderView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.headline)
+                .font(.capyCardTitle)
                 .foregroundStyle(tint)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 // A round symbol button: `surface` with a hairline edge (issue #956).

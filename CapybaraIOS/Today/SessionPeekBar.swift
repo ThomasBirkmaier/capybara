@@ -23,7 +23,7 @@ struct SessionPeekBar: View {
         Button(action: onResume) {
             HStack(spacing: CapyTheme.space12) {
                 Image(systemName: "stopwatch")
-                    .font(.subheadline.weight(.medium))
+                    .font(.capyLabel.weight(.medium))
                     .foregroundStyle(CapyTheme.muted)
                 Text(elapsedText)
                     .font(.capyNum)
@@ -33,7 +33,7 @@ struct SessionPeekBar: View {
                     .font(.capyLabel)
                     .foregroundStyle(CapyTheme.muted)
                 Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
+                    .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.faint)
             }
             .padding(.horizontal, CapyTheme.space16)

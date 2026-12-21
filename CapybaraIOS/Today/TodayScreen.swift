@@ -38,7 +38,7 @@ struct TodayScreen: View {
     @State private var now = Date()
     /// The planned day whose preview sheet is up.
     @State private var previewDay: PreviewTarget?
-    /// The day the preview's "Start now" asked for, opened once the sheet has dismissed so the
+    /// The day the preview's start button asked for, opened once the sheet has dismissed so the
     /// push never races the dismissal.
     @State private var pendingStartDayID: UUID?
     /// The missed day whose "Skip" confirmation is showing.
@@ -47,6 +47,8 @@ struct TodayScreen: View {
     @State private var startEarlyRequest: TrainingBlock?
     /// Issue #569: the day the preview's "Delete" asked for, confirmed once the sheet is gone.
     @State private var pendingDeleteDayID: UUID?
+    /// The day the preview's "Skip" asked for, skipped once the sheet is gone.
+    @State private var pendingSkipDayID: UUID?
     @State private var dayToDelete: TrainingDay?
     #if DEBUG
     /// Issue #399 finding 2: `.task` below is torn down and restarted whenever this screen is
@@ -191,6 +193,7 @@ struct TodayScreen: View {
                 DayPreviewSheet(
                     day: previewed, lines: lines(for: previewed),
                     onStart: { pendingStartDayID = previewed.id },
+                    onSkip: { pendingSkipDayID = previewed.id },
                     onDelete: { pendingDeleteDayID = previewed.id }
                 )
             }
@@ -277,7 +280,7 @@ struct TodayScreen: View {
                 ForEach(Array(todays.enumerated()), id: \.element.id) { index, session in
                     let sessionLines = lines(for: session)
                     TodaySessionCard(
-                        day: session, lines: sessionLines, actionTitle: "Go", isPrimary: index == 0,
+                        day: session, lines: sessionLines, actionTitle: "Start", isPrimary: index == 0,
                         onStart: { start(session) }, onEnterOneRepMax: oneRepMaxHint(session, lines: sessionLines)
                     )
                 }
@@ -303,12 +306,12 @@ struct TodayScreen: View {
         }
     }
 
-    /// Review L31: the way to the 1-rep maxes while none is known and a weight is missing.
+    /// Review L31: the way to the main lifts in Progress while no 1RM is known and a weight is missing.
     private func oneRepMaxHint(
         _ day: TrainingDay, lines: [TodaySessionPreview.ExerciseLine]
     ) -> (() -> Void)? {
         guard TodaySessionPreview.asksForOneRepMax(day: day, lines: lines, snapshots: snapshots) else { return nil }
-        return { router.openOneRepMaxes() }
+        return { router.openProgressLifts() }
     }
 
     /// "Next · Thursday, 26 November" above a session that isn't today.
@@ -337,9 +340,7 @@ struct TodayScreen: View {
                                 .font(.capyRowTitle)
                                 .foregroundStyle(CapyTheme.ink)
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(CapyTheme.faint)
+                            CapyRowChevron()
                         }
                         .frame(minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
@@ -378,7 +379,8 @@ struct TodayScreen: View {
                 } label: {
                     HStack(spacing: 2) {
                         Text("Block")
-                        Image(systemName: "chevron.right")
+                        // Issue #1020: it switches to the Plan tab.
+                        CapyLinkMark(switchesTab: true)
                     }
                     .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
@@ -390,6 +392,7 @@ struct TodayScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Show the whole block"))
+                .accessibilityHint(Text("Opens the block in Plan"))
             }
             TodayWeekRow(week: overview.week) { session in
                 selectWeekSession(session)
@@ -402,7 +405,7 @@ struct TodayScreen: View {
 
     /// Issue #968: the block at a glance below the week, the week strip of Progress › Running
     /// block (one mark per session) and the Plan tab's progress line across the card. A tap
-    /// opens the block in Plan, like "Block ›".
+    /// opens the block in Plan, like "Block ›"; without a chevron, its hint names the tab (#1020).
     private func blockCard(_ block: TrainingBlock) -> some View {
         Button {
             router.openBlockInPlan(block.id)
@@ -425,7 +428,7 @@ struct TodayScreen: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(block.name))
         .accessibilityValue(Text(block.trainedFraction, format: .percent.precision(.fractionLength(0))))
-        .accessibilityHint(Text("Shows the whole block"))
+        .accessibilityHint(Text("Shows the whole block in Plan"))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -442,7 +445,7 @@ struct TodayScreen: View {
     // MARK: - Actions
 
     /// Opens `day` in training mode. A ride not yet under way opens its ride screen ready to
-    /// start, exactly as "Ride now" does (issue #485).
+    /// start, exactly as the day's "Start ride" does (issue #485).
     private func start(_ day: TrainingDay) {
         guard router.workoutRoute == nil else { return }
         if day.isCycling, day.status == .planned, day.startedAt == nil {
@@ -455,6 +458,10 @@ struct TodayScreen: View {
         if let id = pendingDeleteDayID {
             pendingDeleteDayID = nil
             dayToDelete = trainingDay(id)
+        }
+        if let id = pendingSkipDayID {
+            pendingSkipDayID = nil
+            if let pending = trainingDay(id) { skip(pending) }
         }
         guard let id = pendingStartDayID else { return }
         pendingStartDayID = nil

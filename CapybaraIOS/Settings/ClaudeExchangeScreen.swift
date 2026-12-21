@@ -42,16 +42,25 @@ struct ClaudeExchangeScreen: View {
                 }
                 .disabled(!exchange.isEnabled)
                 .capyListRow()
+            } header: {
+                // M3: one standing sentence, the rest behind the ⓘ (#1009).
+                HStack(spacing: 0) {
+                    Text("Files for Claude")
+                    CapyInfoButton(
+                        "About the exchange folder",
+                        lines: """
+                        Capybara writes capybara-context.json (for planning) into this folder after every \
+                        change, and capybara-history.json (all data) when you leave the app.
+                        """,
+                        """
+                        Recommended: iCloud Drive › Capybara-Claude. Claude reads the files there on the Mac; \
+                        on iPhone, share the context file into the Claude app.
+                        """,
+                        "Claude is Anthropic's AI assistant."
+                    )
+                }
             } footer: {
-                Text(
-                    """
-                    Capybara writes capybara-context.json (for planning) into this folder after every \
-                    change, and capybara-history.json (all data) when you leave the app. Recommended: \
-                    iCloud Drive › Capybara-Claude — Claude reads them there on the Mac; on iPhone, \
-                    share the context file into the Claude app. Claude is Anthropic's AI assistant; \
-                    Capybara never sends anything to it, you decide what Claude reads.
-                    """
-                )
+                Text("Capybara never sends anything to Claude; you decide what Claude reads.")
             }
             Section {
                 HStack(spacing: CapyTheme.space12) {
@@ -68,19 +77,21 @@ struct ClaudeExchangeScreen: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(CapyTheme.cautionText)
                     }
-                    .font(.footnote)
+                    .font(.capyCaption)
                     .capyListRow()
                 }
             } header: {
-                Text("Status")
-            } footer: {
-                Text(
-                    """
-                    The files are in the folder on this iPhone right away. On the Mac they appear once \
-                    iCloud has synced them, usually within a minute. Claude should read them straight \
-                    from the folder, not from a copy uploaded to the project.
-                    """
-                )
+                HStack(spacing: 0) {
+                    Text("Status")
+                    CapyInfoButton(
+                        "When the files arrive",
+                        lines: """
+                        The files are in the folder on this iPhone right away. On the Mac they appear once \
+                        iCloud has synced them, usually within a minute.
+                        """,
+                        "Claude should read them straight from the folder, not from a copy uploaded to the project."
+                    )
+                }
             }
             Section {
                 Button {
@@ -156,15 +167,19 @@ struct ClaudeExchangeScreen: View {
             .disabled(!exchange.isEnabled)
             .capyListRow()
         } header: {
-            Text("Plans from Claude")
+            HStack(spacing: 0) {
+                Text("Plans from Claude")
+                CapyInfoButton(
+                    "Where plans come from",
+                    lines: """
+                    On iPhone, open a plan in Capybara from the Claude app, or copy the plan text and \
+                    paste it here.
+                    """,
+                    "Coached athletes have their own folders under Athletes/; a plan names its athlete."
+                )
+            }
         } footer: {
-            Text(
-                """
-                A plan file (.capyplan) in the folder's Plans/ is offered automatically. On iPhone, open it \
-                in Capybara from the Claude app, or copy the plan text and paste it here. Coached \
-                athletes have their own folders under Athletes/; a plan names its athlete.
-                """
-            )
+            Text("A plan file (.capyplan) in the folder's Plans/ is offered automatically.")
         }
     }
 
@@ -188,7 +203,7 @@ struct ClaudeExchangeScreen: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(verbatim: date.formatted(date: .abbreviated, time: .standard))
                     Text(verbatim: date.formatted(.relative(presentation: .named)))
-                        .font(.footnote)
+                        .font(.capyCaption)
                 }
                 .foregroundStyle(CapyTheme.muted)
             }
@@ -231,7 +246,7 @@ struct ClaudeExchangeScreen: View {
             Text("Exporting…")
                 .foregroundStyle(CapyTheme.muted)
         }
-        .font(.footnote)
+        .font(.capyCaption)
         .capyListRow()
     }
 
@@ -246,7 +261,7 @@ struct ClaudeExchangeScreen: View {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(CapyTheme.success)
         }
-        .font(.footnote)
+        .font(.capyCaption)
         .capyListRow()
     }
 
@@ -275,7 +290,7 @@ struct ClaudeExchangeScreen: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(CapyTheme.cautionText)
         }
-        .font(.footnote)
+        .font(.capyCaption)
         .capyListRow()
     }
 

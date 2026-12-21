@@ -3,13 +3,14 @@ import CapybaraTraining
 
 /// The read-only preview of a planned day, opened from "This week" on the Today tab (issue
 /// #512): its date, kind, plan and weights, with one button to train it now. Nothing locks a
-/// day any more, so "Start now" is always there. Writes nothing; the caller opens the session —
-/// or asks to delete it (issue #569) — once the sheet has dismissed, so nothing races the
-/// dismissal.
+/// day any more, so "Start training" or "Start ride" is always there. Writes nothing; the caller opens the session —
+/// or skips it, or asks to delete it (issue #569) — once the sheet has dismissed, so nothing
+/// races the dismissal. Skip needs no question: "Reopen" on the session takes it back.
 struct DayPreviewSheet: View {
     let day: TrainingDay
     let lines: [TodaySessionPreview.ExerciseLine]
     let onStart: () -> Void
+    let onSkip: () -> Void
     let onDelete: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -40,10 +41,21 @@ struct DayPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        // A ride under way skips from its own screen, which asks first.
+                        if day.status == .planned, day.startedAt == nil {
+                            Button(
+                                day.isCycling ? String(localized: "Skip ride") : String(localized: "Skip session"),
+                                systemImage: "forward.end"
+                            ) {
+                                onSkip()
+                                dismiss()
+                            }
+                            Divider()
+                        }
                         Button(
                             day.isCycling ? String(localized: "Delete ride") : String(localized: "Delete session"),
                             systemImage: "trash", role: .destructive
@@ -58,8 +70,8 @@ struct DayPreviewSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 PrimaryTintButton(
-                    title: day.isCycling ? "Ride now" : "Start now",
-                    systemImage: day.isCycling ? "bicycle" : "play.fill",
+                    title: day.isCycling ? "Start ride" : "Start training",
+                    systemImage: "play.fill",
                     expands: true
                 ) {
                     onStart()

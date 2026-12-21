@@ -114,6 +114,17 @@ struct ThemePaletteTests {
         #expect(FixedPalette.palette(for: .dark).successText == FixedPalette.palette(for: .dark).success)
     }
 
+    @Test("A caution tag's label reaches 4.5:1 on its wash over every card")
+    func sr_c27fca_ak_y92f_cautionTagContrast() {
+        for (theme, mode) in Self.variants {
+            let fixed = FixedPalette.palette(for: mode)
+            // The caution fill is zone 4; a tag lays it at 14 % over the card.
+            let wash = fixed.zone(4).opacity(0.14).composited(over: theme.palette(mode).surface)
+            let ratio = ContrastRatio.of(fixed.caution, on: wash)
+            #expect(ratio >= ContrastRatio.minimumForText, "\(theme.rawValue) \(mode.rawValue): \(ratio)")
+        }
+    }
+
     @Test("The contrast ratio follows WCAG")
     func sr_c27fca_ak_y92f_contrastFormula() {
         let black = ThemeColor(0x000000), white = ThemeColor(0xFFFFFF)

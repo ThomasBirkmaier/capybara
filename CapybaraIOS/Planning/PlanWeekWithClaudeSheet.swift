@@ -3,8 +3,8 @@ import CapybaraTraining
 
 /// "Plan week with Claude" from the week bar (issue #518): refreshes the export right away and
 /// explains the next step — describe the week to Claude, who writes a week plan back into the
-/// folder; Capybara previews it before anything moves. Without a folder it points to the Claude
-/// exchange screen, where one is chosen.
+/// folder; Capybara previews it before anything moves. Only without a folder does it point to the
+/// Claude exchange screen, where one is chosen (#973).
 struct PlanWeekWithClaudeSheet: View {
     @Environment(ClaudeExchangeController.self) private var exchange
     @Environment(AppRouter.self) private var router
@@ -26,12 +26,15 @@ struct PlanWeekWithClaudeSheet: View {
                 } footer: {
                     Text("Only sessions not trained yet move, and only within their Monday-to-Sunday week.")
                 }
-                Section {
-                    Button(exchange.hasFolder ? LocalizedStringKey("Open Claude exchange") : "Choose folder…") {
-                        dismiss()
-                        router.planningPath.append(.claudeExchange)
+                // Issue #973: with a folder there is nothing to tap; the plan comes in on its own.
+                if !exchange.hasFolder {
+                    Section {
+                        Button("Choose folder…") {
+                            dismiss()
+                            router.planningPath.append(.claudeExchange)
+                        }
+                        .capyListRow()
                     }
-                    .capyListRow()
                 }
             }
             .textCase(nil)

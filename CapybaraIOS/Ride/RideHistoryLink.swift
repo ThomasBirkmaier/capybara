@@ -35,9 +35,7 @@ struct RideHistoryLink: View {
                 Text("\(rideCount) rides")
                     .font(.capyRowValue)
                     .foregroundStyle(CapyTheme.muted)
-                Image(systemName: "chevron.right")
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.faint)
+                CapyRowChevron()
             }
             .capyRowCard()
             .contentShape(Rectangle())

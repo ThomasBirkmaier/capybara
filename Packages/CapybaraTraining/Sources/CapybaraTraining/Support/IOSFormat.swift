@@ -109,6 +109,11 @@ nonisolated public enum IOSFormat {
         value.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
     }
 
+    /// "13.8" — a systemic load (issue #977), always one fraction digit.
+    public static func systemicLoad(_ value: Double, locale: Locale = .current) -> String {
+        value.formatted(.number.precision(.fractionLength(1)).locale(locale))
+    }
+
     /// "12/15" — sets that reached their planned reps out of the sets compared (issue #505); "—"
     /// when nothing was compared.
     public static func fullRepsRatio(_ full: Int, of compared: Int, locale: Locale = .current) -> String {
@@ -117,14 +122,13 @@ nonisolated public enum IOSFormat {
     }
 
     /// Locale-aware whole percent, unsigned — plan completion is always 0…1, never "over/under"
-    /// (issue #274; shared by `PlanActualKPIView`'s tiles and `PlanAdherenceDayGrid`'s day rows).
+    /// (issue #274; `PlanActualKPIView`'s tiles).
     public static func wholePercent(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()).formatted()) %"
     }
 
     /// "+3" for a positive count, "0" for none — counts are never negative, so there's no minus
-    /// case (issue #274; shared by `PlanActualKPIView`'s extra-work tile and `PlanAdherenceDayGrid`'s
-    /// day rows).
+    /// case (issue #274; `PlanActualKPIView`'s extra-work tile and the running block's card).
     public static func countBadge(_ count: Int) -> String {
         count > 0 ? "+\(count)" : "0"
     }

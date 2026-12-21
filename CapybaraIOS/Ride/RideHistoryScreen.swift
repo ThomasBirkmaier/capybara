@@ -124,21 +124,8 @@ struct RideHistoryScreen: View {
                     .frame(maxHeight: .infinity)
             }
             dateAxis
-            Button {
-                withAnimation { page = 1 }
-            } label: {
-                HStack(spacing: 2) {
-                    Text("Swipe for figures and all rides")
-                    Image(systemName: "chevron.right")
-                        .accessibilityHidden(true)
-                }
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, CapyTheme.space32)
+                // #1009: the page dots below say there is a second page; room for them here.
+                .padding(.bottom, CapyTheme.space32 + CapyTheme.space16)
         }
         .padding(.horizontal, CapyTheme.screenMargin)
         .padding(.top, CapyTheme.space8)

@@ -232,7 +232,7 @@ Cadence has no zones. Without a power profile (#462) there are neither bands nor
 Z4 `rgb(242,201,76)` · Z5 `rgb(255,159,92)` · Z6 `rgb(255,95,168)`. Power Z1–Z6 from FTP,
 heart rate Z1–Z5 from the LTHR (after Coggan, #849), else from max HR (`TrainingZones`). Without a
 heart-rate target the card's status shows the share of that same value ("82 % LTHR", else
-"73 % HRmax", #847); Settings › Power profile lists the zones with their bpm.
+"73 % HRmax", #847); the power profile (Progress › Bike, #1021) lists the zones with their bpm.
 
 **Motion** (quiet, never blinking; none under Reduce Motion, states stay visible):
 

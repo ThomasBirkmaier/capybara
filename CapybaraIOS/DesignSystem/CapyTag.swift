@@ -4,7 +4,8 @@ import SwiftUI
 /// "↑ steigt": 4 × 8 padding at radius 7. Without a `tint` it is neutral, `muted` on
 /// `surfaceRaised`; with one, the label in `tint` on a quiet wash of it (a caution, a zone, the
 /// accent text). A `success` tint reads as `successText` on `successTint`, since the plain green
-/// falls under 4.5:1 on its own wash in light mode. `CapyChip` stays the label chip.
+/// falls under 4.5:1 on its own wash in light mode; a `caution` tint reads as `cautionText` on
+/// the caution wash, since `caution` is a fill. `CapyChip` stays the label chip.
 struct CapyTag: View {
     let label: String
     /// nil: the neutral tag.
@@ -36,9 +37,15 @@ struct CapyTag: View {
         tint == CapyTheme.success
     }
 
+    /// `CapyTheme.caution` is a fill (zone 4): a caution tag writes its label in `cautionText`.
+    private var isCaution: Bool {
+        tint == CapyTheme.caution
+    }
+
     private var labelColor: Color {
         guard let tint else { return CapyTheme.muted }
-        return isSuccess ? CapyTheme.successText : tint
+        if isSuccess { return CapyTheme.successText }
+        return isCaution ? CapyTheme.cautionText : tint
     }
 
     private var wash: Color {

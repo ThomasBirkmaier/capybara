@@ -114,9 +114,7 @@ struct MuscleGroupDetailSheet: View {
                 ValueUnitText(formatted: load, size: .rowValue)
                     .fixedSize()
                 if onSelectExercise != nil {
-                    Image(systemName: "chevron.right")
-                        .font(.capyCaption.weight(.semibold))
-                        .foregroundStyle(CapyTheme.faint)
+                    CapyRowChevron()
                 }
             }
             HStack(spacing: CapyTheme.space12) {

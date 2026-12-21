@@ -329,9 +329,9 @@ extension View {
         listRowBackground(CapyTheme.surface)
     }
 
-    /// The raised-chip background shared by the Statistics screen's muscle-group rows
-    /// (`MuscleGroupListView`), per-muscle contribution rows (`MuscleGroupDetailSheet`) and the
-    /// total-tonnage chip (`BlockStatisticsScreen`) — issue #337: a `radiusChip` (10 pt, #956) rounded
+    /// The raised-chip background shared by the muscle-group rows (`MuscleGroupListView`) and the
+    /// per-muscle contribution rows (`MuscleGroupDetailSheet`), first also the former statistics
+    /// screen's total-tonnage chip — issue #337: a `radiusChip` (10 pt, #956) rounded
     /// rectangle filled with `surfaceRaised`, at 14pt horizontal / `space12` vertical padding.
     /// Unifies three hand-copied recipes whose vertical padding had drifted to 12/12/10pt: 12
     /// was picked as the one true value since it's both the majority of the three AND already a

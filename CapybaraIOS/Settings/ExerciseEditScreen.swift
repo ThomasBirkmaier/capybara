@@ -54,7 +54,7 @@ struct ExerciseEditScreen: View {
     }
 
     /// Base candidates: main lifts (single-level derivation), excluding self. The base's own
-    /// 1RM is set under Progress → 1-rep maxes; the derived value resolves live once it exists.
+    /// 1RM is set on its page in Progress (#978); the derived value resolves live once it exists.
     private var baseCandidates: [Exercise] {
         allMetrics.filter { $0.profile?.id == profile?.id && $0.kind == .mainLift && $0.id != exercise?.id }
     }
@@ -133,7 +133,7 @@ struct ExerciseEditScreen: View {
                             .font(.capyCardTitle)
                         Spacer()
                         Image(systemName: "lock.fill")
-                            .font(.caption)
+                            .font(.capyCaption)
                             .foregroundStyle(CapyTheme.faint)
                     } else {
                         TextField("e.g. Low-Bar Squat", text: $name)
@@ -170,8 +170,7 @@ struct ExerciseEditScreen: View {
             } footer: {
                 switch kind {
                 case .mainLift:
-                    // swiftlint:disable:next line_length
-                    Text("Unlocks its own 1RM, weight suggestions, RIR progression and PR detection — set the 1RM under Progress → 1-rep maxes.")
+                    Text("Own 1RM, weight suggestions and PR detection.")
                 case .variation:
                     Text("Derives its 1RM from a main lift: base 1RM × factor.")
                 case .accessory:
@@ -196,13 +195,21 @@ struct ExerciseEditScreen: View {
                 }
                 .pickerStyle(.menu)
                 .capyListRow()
+            } header: {
+                // #1009: what the two pickers mean, behind an ⓘ instead of a standing footer.
+                HStack(spacing: 0) {
+                    Text("Sets")
+                    CapyInfoButton(
+                        "What each set tracks",
+                        lines: "What each set tracks: Reps or a held Time, with or without weight.",
+                        // swiftlint:disable:next line_length
+                        "Only Weight sets count toward tonnage; Bodyweight + weight records an optional added weight without it."
+                    )
+                }
             } footer: {
                 if isUnsupportedWeightedTime {
                     // swiftlint:disable:next line_length
                     Text(String(localized: "Timed sets with added weight aren’t supported yet — choose Reps, or set Load to Bodyweight."))
-                } else {
-                    // swiftlint:disable:next line_length
-                    Text("What each set tracks: Reps or a held Time, with or without weight. Only Weight sets count toward tonnage; Bodyweight + weight records an optional added weight without it.")
                 }
             }
 
@@ -236,7 +243,7 @@ struct ExerciseEditScreen: View {
                     .capyListRow()
                     if baseCandidates.isEmpty {
                         Text("No main lift yet — add one first.")
-                            .font(.caption)
+                            .font(.capyCaption)
                             .foregroundStyle(CapyTheme.muted)
                             .capyListRow()
                     }
@@ -250,19 +257,6 @@ struct ExerciseEditScreen: View {
                 systemicLoadSection(load)
             }
 
-            // Issue #431: the exercise's all-time progress, pushed onto Settings' stack. Absent in
-            // the create flow (nothing logged yet).
-            if let exercise, !exercise.isDeleted {
-                Section {
-                    NavigationLink {
-                        ExerciseHistoryScreen(exercise: exercise)
-                    } label: {
-                        Label("All-time history", systemImage: "chart.line.uptrend.xyaxis")
-                    }
-                    .capyListRow()
-                }
-            }
-
             Section {
                 Button {
                     withAnimation { showsAdvanced.toggle() }
@@ -272,7 +266,7 @@ struct ExerciseEditScreen: View {
                             .foregroundStyle(CapyTheme.ink)
                         Spacer()
                         Image(systemName: showsAdvanced ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
+                            .font(.capyCaption.weight(.semibold))
                             .foregroundStyle(CapyTheme.muted)
                     }
                     .contentShape(Rectangle())
@@ -313,16 +307,23 @@ struct ExerciseEditScreen: View {
     /// and Claude's plans change it only after the athlete confirms them in the preview.
     private func systemicLoadSection(_ load: Double) -> some View {
         Section {
-            LabeledContent("Systemic load") {
+            LabeledContent {
                 let value = load.formatted(.number.precision(.fractionLength(0...3)))
                 Text(verbatim: "\(Self.levelName(SystemicLoad.level(of: load))) · \(value)")
                     .monospacedDigit()
                     .foregroundStyle(CapyTheme.muted)
+            } label: {
+                // #1009: the scale behind an ⓘ instead of a two-line footer.
+                HStack(spacing: 0) {
+                    Text("Systemic load")
+                    CapyInfoButton(
+                        "What systemic load is",
+                        lines: "How much a hard set tires the whole body, from 0.05 (lateral raise) to 1.0 (squat).",
+                        "Claude can suggest a new value with its plan; it changes only when you import that plan."
+                    )
+                }
             }
             .capyListRow()
-        } footer: {
-            // swiftlint:disable:next line_length
-            Text("How much a hard set tires the whole body, from 0.05 (lateral raise) to 1.0 (squat). Claude can suggest a new value with its plan; it changes only when you import that plan.")
         }
     }
 
@@ -351,8 +352,7 @@ struct ExerciseEditScreen: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowSeparator(.hidden)
         } footer: {
-            // swiftlint:disable:next line_length
-            Text("Splits the exercise's sets across muscles in the muscle distribution. Leave empty to skip, or make the shares add up to 100 %.")
+            Text("Leave empty, or make the shares add up to 100 %.")
         }
     }
 
@@ -435,7 +435,7 @@ struct ExerciseEditScreen: View {
             : loads.reduce(into: [:]) { $0[$1.group] = Double($1.percent) / 100.0 }
         modelContext.saveChanges()
 
-        // Main-lift 1RM values are managed under Progress → 1-rep maxes. Here we only clean up
+        // Main-lift 1RM values are managed on the lift's page in Progress. Here we only clean up
         // after a demotion: a non-main-lift must not keep an own 1RM, which would shadow a
         // variation's base × factor derivation (see OneRepMax.effective).
         if kind != .mainLift, currentSnapshot?.oneRepMaxes[target.id] != nil {

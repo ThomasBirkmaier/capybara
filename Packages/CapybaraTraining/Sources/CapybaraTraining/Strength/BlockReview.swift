@@ -36,12 +36,20 @@ public enum BlockReview {
         public var adherence: PlanAdherence.Summary
         /// Hard sets per muscle group and week, as the statistics count them.
         public var hardSets: TonnageDistribution.Result
+        /// The block's systemic load per week and exercise (issue #977); nil without done load.
+        public var systemicLoad: BlockSystemicLoad.Summary?
         /// The block's bests, one per exercise at most, in name order.
         public var records: [StrengthSessionSummary.Record]
         /// nil when the block holds no ridden day.
         public var ride: RideFigures?
         /// nil when the block has no trained deload week.
         public var deload: DeloadEffect?
+        /// Whether the block is closed: its days still planned were never trained (issue #980).
+        public var isClosed: Bool = false
+        /// The block page's figures (issue #980).
+        public var sessions: Sessions = .empty
+        public var progress: StrengthProgress = .empty
+        public var effort: Effort = .empty
     }
 
     /// One main lift's running 1RM estimate at the start and at the end of the block.
@@ -176,6 +184,7 @@ public enum BlockReview {
         increment: Double = WeightSuggestion.plateIncrement,
         oneRMIncrement: Double = WeightSuggestion.plateIncrement,
         curves: LoadCurves = .standard,
+        today: Date = Date(),
         calendar: Calendar = .current
     ) -> Review {
         let days = block.allDays
@@ -186,24 +195,17 @@ public enum BlockReview {
             exercises: allMetrics, snapshots: snapshots
         )
 
-        var lifts: [LiftChange] = []
-        var records: [StrengthSessionSummary.Record] = []
-        var histories: [UUID: (Exercise, [ExerciseHistory.Point])] = [:]
-        let sources = RecordSources(snapshots: snapshots, curves: curves, calendar: calendar)
-        for exercise in performedExercises(in: block) {
-            let history = ExerciseHistory.points(
-                for: exercise, allMetrics: allMetrics, sources: sources,
-                increment: increment, oneRMIncrement: oneRMIncrement
-            )
-            let inBlock = history.filter { !blockDayIDs.isDisjoint(with: $0.dayIDs) }
-            guard !inBlock.isEmpty else { continue }
-            if let record = record(for: exercise, history: history, inBlock: inBlock) {
-                records.append(record)
-            }
-            guard exercise.kind == .mainLift else { continue }
-            histories[exercise.id] = (exercise, history)
-            lifts.append(liftChange(of: exercise, inBlock: inBlock, curves: curves, calendar: calendar))
-        }
+        let deloadCycles = deloadCycleIDs(of: block, allMetrics: allMetrics, snapshots: snapshots)
+        let figures = exerciseFigures(of: block, FigureInputs(
+            blockDayIDs: blockDayIDs, allMetrics: allMetrics,
+            sources: RecordSources(snapshots: snapshots, curves: curves, calendar: calendar),
+            increment: increment, oneRMIncrement: oneRMIncrement, curves: curves, calendar: calendar,
+            deloadDays: deloadDays
+        ))
+        let lifts = figures.lifts
+        let changes = figures.changes
+        let records = figures.records
+        let histories = figures.histories
 
         return Review(
             blockID: block.id,
@@ -219,13 +221,83 @@ public enum BlockReview {
                 days: days, allMetrics: allMetrics, snapshots: snapshots,
                 increment: increment, values: .actual, measure: .hardSets
             ),
+            systemicLoad: BlockSystemicLoad.summary(
+                of: block, blocks: blocks, allMetrics: allMetrics, snapshots: snapshots
+            ),
             records: records.sorted { inNameOrder($0.name, $1.name) },
             ride: rideFigures(days: days, profile: profile),
             deload: deloadEffect(
                 in: block, histories: histories.values.sorted { inNameOrder($0.0.name, $1.0.name) },
                 deloadDays: deloadDays, allMetrics: allMetrics, snapshots: snapshots
-            )
+            ),
+            isClosed: BlockLifecycle.isClosed(block.lifecycleCandidate),
+            sessions: sessions(of: block, deloadCycles: deloadCycles, today: today, calendar: calendar),
+            progress: progress(changes),
+            effort: effort(days: days, cycles: block.sortedCycles, deloadCycles: deloadCycles)
         )
+    }
+
+    /// The block's deload weeks by `TrainingCycle.id`, one rule for the whole page
+    /// (`InterchangeWeeklySeries.markDeloads`: flag, name or a light week; issue #980).
+    private static func deloadCycleIDs(
+        of block: TrainingBlock, allMetrics: [Exercise], snapshots: [StrengthSnapshot]
+    ) -> Set<UUID> {
+        let weeks = InterchangeWeeklySeries.markDeloads(
+            InterchangeWeeklySeries.cycleWeeks(of: block),
+            inputs: InterchangeWeeklySeries.Inputs(exercises: allMetrics, snapshots: snapshots)
+        )
+        return Set(weeks.filter(\.isDeload).map(\.cycle.id))
+    }
+
+    /// What `exerciseFigures` works from.
+    private struct FigureInputs {
+        var blockDayIDs: Set<UUID>
+        var allMetrics: [Exercise]
+        var sources: RecordSources
+        var increment: Double
+        var oneRMIncrement: Double
+        var curves: LoadCurves
+        var calendar: Calendar
+        var deloadDays: Set<UUID>
+    }
+
+    /// What `review` reads per performed exercise.
+    private struct ExerciseFigures {
+        var lifts: [LiftChange] = []
+        var changes: [ExerciseChange] = []
+        var records: [StrengthSessionSummary.Record] = []
+        var histories: [UUID: (Exercise, [ExerciseHistory.Point])] = [:]
+    }
+
+    /// Per exercise performed in the block: its best, its change over the block (issue #980) and,
+    /// for a main lift, its running 1RM estimate with its history for the deload's effect.
+    private static func exerciseFigures(of block: TrainingBlock, _ inputs: FigureInputs) -> ExerciseFigures {
+        let blockDayIDs = inputs.blockDayIDs
+        let curves = inputs.curves
+        let calendar = inputs.calendar
+        let deloadDays = inputs.deloadDays
+        var figures = ExerciseFigures()
+        for exercise in performedExercises(in: block) {
+            let history = ExerciseHistory.points(
+                for: exercise, allMetrics: inputs.allMetrics, sources: inputs.sources,
+                increment: inputs.increment, oneRMIncrement: inputs.oneRMIncrement
+            )
+            let inBlock = history.filter { !blockDayIDs.isDisjoint(with: $0.dayIDs) }
+            guard !inBlock.isEmpty else { continue }
+            if let record = record(for: exercise, history: history, inBlock: inBlock) {
+                figures.records.append(record)
+            }
+            let estimate = exercise.kind == .mainLift || exercise.kind == .variation
+                ? liftChange(of: exercise, inBlock: inBlock, curves: curves, calendar: calendar)
+                : nil
+            if let change = exerciseChange(of: exercise, lift: estimate, inBlock: inBlock, deloadDays: deloadDays) {
+                figures.changes.append(change)
+            }
+            guard exercise.kind == .mainLift, let estimate else { continue }
+            figures.histories[exercise.id] = (exercise, history)
+            figures.lifts.append(estimate)
+        }
+        return figures
     }
 
     /// A main lift's change over the block (issue #745): its running estimate after the first and

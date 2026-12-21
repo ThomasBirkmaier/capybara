@@ -9,19 +9,26 @@ import CapybaraTraining
 /// The card around one chart (issue #527, restyled in #957): the card title, and on the right an
 /// optional short context ("first working set", "Jun – Nov") and the chart's unit, which stands
 /// at the axis instead of in the title or after every value (design language §6, "Charts").
+/// How the chart's figures are made sits behind an ⓘ beside the title (`info`), never as a
+/// footnote under the chart (design language §6, "Explanations").
 struct StatsChartCard<Content: View>: View {
     let title: LocalizedStringKey
     var detail: String?
     var unit: String?
+    var infoLabel: LocalizedStringKey
+    var info: [LocalizedStringResource]
     let content: Content
 
     init(
         _ title: LocalizedStringKey, detail: String? = nil, unit: String? = nil,
+        infoLabel: LocalizedStringKey = "How this is worked out", info: [LocalizedStringResource] = [],
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.detail = detail
         self.unit = unit
+        self.infoLabel = infoLabel
+        self.info = info
         self.content = content()
     }
 
@@ -29,10 +36,15 @@ struct StatsChartCard<Content: View>: View {
         let trailing = [detail, unit].compactMap { $0 }.filter { !$0.isEmpty }
         VStack(alignment: .leading, spacing: CapyTheme.rowGap) {
             HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
-                Text(title)
-                    .font(.capyCardTitle)
-                    .foregroundStyle(CapyTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 0) {
+                    Text(title)
+                        .font(.capyCardTitle)
+                        .foregroundStyle(CapyTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    if !info.isEmpty {
+                        CapyInfoButton(infoLabel, lines: info)
+                    }
+                }
                 Spacer(minLength: CapyTheme.space8)
                 if !trailing.isEmpty {
                     Text(verbatim: trailing.joined(separator: " · "))
@@ -141,7 +153,7 @@ struct StatsLegendEntry: View {
     var body: some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 8, height: 8)
-            Text(label).font(.caption).foregroundStyle(CapyTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.capyLegend).foregroundStyle(CapyTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 }
@@ -164,7 +176,7 @@ struct StatsLegendKey: View {
     var body: some View {
         HStack(spacing: 5) {
             swatch
-            Text(label).font(.caption).foregroundStyle(CapyTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.capyLegend).foregroundStyle(CapyTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 

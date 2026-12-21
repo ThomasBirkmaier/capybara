@@ -172,7 +172,7 @@ struct TrainingNowCard: View {
                     .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                 Image(systemName: "ellipsis")
-                    .font(.footnote.weight(.semibold))
+                    .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.muted)
             }
             .frame(minHeight: CapyTheme.minTarget)
@@ -239,6 +239,8 @@ struct TrainingNowCard: View {
                         unit: unit.unitLabel, size: heroValueSize
                     )
                     Text(verbatim: "×")
+                        // A symbol or label sized to its fixed frame, not to the text around it.
+                        // swiftlint:disable:next fixed_font_size
                         .font(.system(size: heroSize * 0.55))
                         .foregroundStyle(CapyTheme.faint)
                 }
@@ -418,7 +420,7 @@ struct TrainingNowCard: View {
                     setMenu(set, isDone: isDone)
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.footnote.weight(.semibold))
+                        .font(.capyCaption.weight(.semibold))
                         .foregroundStyle(CapyTheme.muted)
                         .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                         .contentShape(Rectangle())
@@ -514,9 +516,7 @@ struct TrainingNowCard: View {
                     .foregroundStyle(CapyTheme.muted)
                     .lineLimit(1)
                 Spacer(minLength: CapyTheme.space8)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(CapyTheme.faint)
+                CapyRowChevron()
             }
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())

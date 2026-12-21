@@ -3,8 +3,8 @@ import SwiftData
 import CapybaraTraining
 
 // The ride half of a block in planning (issue #465, mockup "5 · Bike block in planning"):
-// the week percentages, the ride rows with "Swap", the "+ Ride from the library" button and
-// the picker sheet. `PlanBlockScreen` places them; the mutations live in `RideBlockPlanner`.
+// the week percentages, the ride rows with "Swap" and the picker sheet ("Add ride" sits in the
+// week's menu, issue #1005). `PlanBlockScreen` places them; the mutations live in `RideBlockPlanner`.
 
 // MARK: - Week percentages
 
@@ -72,46 +72,69 @@ struct RideWeekScaleCard: View {
 
 // MARK: - Ride rows
 
-/// A ride in the block's list: weekday, name, "Library · 52 min · 250–265 W" (resolved with the
-/// profile and the week, without the day's form) and "Swap" while it is still planned.
+/// A ride in the block's list: the week strip's mark (issue #1034), weekday and name, the
+/// structure strip of a library ride, and "Swap" while it is still planned. VoiceOver reads
+/// "planned, Library · 52 min · 250–265 W" (resolved with the profile and the week, without the
+/// day's form) after the name. A row of the week's `CapyRowGroup`; the caller adds the row chrome.
 struct RidePlanRow: View {
     let day: TrainingDay
     let profile: PowerProfile?
+    let mark: BlockDayMark
     let onOpen: () -> Void
     let onSwap: () -> Void
+    /// Takes the ride out of its week; its long-press menu offers it, and VoiceOver as an action
+    /// on the row (issue #1034).
+    var onRemove: () -> Void = {}
 
     var body: some View {
         HStack(spacing: CapyTheme.space12) {
             Button(action: onOpen) {
-                HStack(spacing: 10) {
-                    Image(systemName: day.status == .planned ? "bicycle" : day.status.symbolName)
-                        .foregroundStyle(day.status == .completed ? CapyTheme.ride : CapyTheme.muted)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "\(day.date.formatted(.dateTime.weekday(.abbreviated))) · \(title)")
-                            .font(.capyRowTitle)
-                            .foregroundStyle(CapyTheme.ink)
-                            .capySingleLine()
-                        Text(caption)
-                            .font(.capyRowSubtitle)
-                            .foregroundStyle(CapyTheme.muted)
-                            .capySingleLine()
+                HStack(spacing: CapyTheme.space12) {
+                    CapySessionRowMark(isCycling: true, mark: mark)
+                    // Issue #1005: one line like the Ride tab's lists (#1000): weekday and name, and
+                    // the structure strip for a library ride; VoiceOver still reads the caption.
+                    Text(verbatim: titleLine)
+                        .font(.capyRowTitle)
+                        .foregroundStyle(CapyTheme.ink)
+                        .capySingleLine()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let template = day.rideTemplate {
+                        RideTemplateStrip(template: template, height: 20)
+                            .frame(width: 72)
+                            .accessibilityHidden(true)
                     }
-                    Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: titleLine))
+                .accessibilityValue(Text(verbatim: "\(CapySessionRowMark.spoken(mark)), \(caption)"))
             }
             .buttonStyle(.plain)
+            .accessibilityActions {
+                if RideBlockPlanner.isEditable(day) {
+                    if day.rideTemplate != nil {
+                        Button(String(localized: "Swap ride"), action: onSwap)
+                    }
+                    Button(String(localized: "Remove ride"), action: onRemove)
+                }
+            }
             if RideBlockPlanner.isEditable(day), day.rideTemplate != nil {
                 Button("Swap", action: onSwap)
                     .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
                     .buttonStyle(.plain)
+            } else {
+                CapyRowChevron()
             }
         }
     }
 
     private var title: String {
         day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
+    }
+
+    private var titleLine: String {
+        "\(day.date.formatted(.dateTime.weekday(.abbreviated))) · \(title)"
     }
 
     private var caption: String {
@@ -131,15 +154,6 @@ struct RidePlanRow: View {
     /// The hardest target of the ride — what the row's watts show.
     static func workRange(_ segments: [RideSegment]) -> TargetCorridor.Range? {
         segments.compactMap(\.power).max { $0.upper < $1.upper }
-    }
-}
-
-/// The dashed "+ Ride from the library" button under a week.
-struct AddRideButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        CapyDashedButton(title: "Ride from the library", systemImage: "plus", action: action)
     }
 }
 
@@ -228,8 +242,8 @@ struct RidePickerSheet: View {
                 }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("From the library").font(.headline)
-                        Text(subtitle).font(.caption).foregroundStyle(CapyTheme.muted)
+                        Text("From the library").font(.capyCardTitle)
+                        Text(subtitle).font(.capyCaption).foregroundStyle(CapyTheme.muted)
                     }
                 }
             }

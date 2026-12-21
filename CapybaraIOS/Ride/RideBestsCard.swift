@@ -2,8 +2,8 @@ import SwiftUI
 import CapybaraTraining
 
 /// New bests after a ride (issue #469): one row per profile value the ride beat ("New MAP:
-/// 312 W instead of 300 W") with "Apply". Applying changes the power profile in Settings; nothing
-/// changes without a tap. Shown by `RiddenRidePage` only when the ride beat an entered value.
+/// 312 W instead of 300 W") with "Apply". Applying changes the power profile (Progress › Bike);
+/// nothing changes without a tap. Shown by `RiddenRidePage` only when the ride beat an entered value.
 struct RideBestsCard: View {
     let suggestions: [RideBests.Suggestion]
     let onApply: (RideBests.Suggestion) -> Void
@@ -30,7 +30,7 @@ struct RideBestsCard: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                Text("Applying updates your power profile in Settings.")
+                Text("Applying updates your power profile in Progress › Bike.")
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }

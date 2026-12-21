@@ -3,7 +3,7 @@ import CapybaraTraining
 
 // The cards of an imported ride's page (issue #593) beside the map and the curves: the
 // figures, the bests and the same route. Built from the ride overview's pieces (`CapyCard`,
-// `RideStatTile`, `CapyTag`), so they read like the rest of the Ride tab.
+// `CapyFigure`, `CapyTag`), so they read like the rest of the Ride tab.
 
 /// Distance, moving time, climbing, speed, weighted power, heart rate, cadence and work, three
 /// in a row like the ride overview's (four clipped "25.5 km/h"); what the file didn't have is
@@ -36,7 +36,7 @@ struct ActivityFiguresCard: View {
                         alignment: .leading, spacing: CapyTheme.space12
                     ) {
                         ForEach(Array(tiles.enumerated()), id: \.offset) { _, tile in
-                            RideStatTile(title: tile.title, value: tile.value)
+                            CapyFigure(title: tile.title, value: tile.value)
                         }
                     }
                 }

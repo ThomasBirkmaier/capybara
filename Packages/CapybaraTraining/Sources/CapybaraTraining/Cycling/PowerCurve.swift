@@ -1,7 +1,8 @@
 import Foundation
 
 /// Issue #726: the best power per duration, from 15 s to 60 min, of a week, month or year
-/// against all time, for the Progress tab's "Power curve" radar and its detail page.
+/// against all time, for the Progress tab's "Power curve" radar and its curve (issue #987: both on the
+/// bike page).
 ///
 /// - **Per ride.** The best mean power over each of `durations`, by the rules of `RideBests`: a
 ///   second without power counts as 0 W, so a gap never makes an effort look better; a ride
@@ -105,7 +106,7 @@ nonisolated public enum PowerCurve {
         public var scale: TrainingTime.Scale
         public var interval: DateInterval
         public var period: Envelope
-        /// The period before, whole (the detail page's dashed line).
+        /// The period before, whole (the curve's dashed line).
         public var previous: Envelope
         public var previousInterval: DateInterval
         public var allTime: Envelope
@@ -115,15 +116,34 @@ nonisolated public enum PowerCurve {
         /// (issue #871); nil without a ride. See `axisWatts(_:scale:calendar:)`.
         public var axisWatts: ClosedRange<Int>?
 
-        /// The duration where the period comes closest to the best and where it is furthest off;
-        /// nil when the period has no ride.
-        public var closestAndFurthest: (closest: Int, furthest: Int)? {
-            let shares = period.shares(of: allTime)
-            let known = shares.enumerated().compactMap { index, share in share.map { (index, $0) } }
-            guard let closest = known.max(by: { $0.1 < $1.1 }),
-                  let furthest = known.min(by: { $0.1 < $1.1 }) else { return nil }
-            return (closest.0, furthest.0)
+        /// What the curve shows under the finger at duration `index` (issue #987): the period's
+        /// watts and their share of the best, the best of all time with its first day, and the
+        /// period before's watts. Each is nil where it has no value.
+        public func reading(at index: Int) -> Reading {
+            let safe = min(max(index, 0), durations.count - 1)
+            func value<T>(_ values: [T?]) -> T? { values.indices.contains(safe) ? values[safe] : nil }
+            let periodWatts = value(period.watts)
+            let best = value(allTime.watts)
+            var share: Double?
+            if let periodWatts, let best, best > 0 { share = Double(periodWatts) / Double(best) }
+            return Reading(
+                index: safe, periodWatts: periodWatts, share: share, bestWatts: best,
+                bestDate: value(allTime.dates), previousWatts: value(previous.watts)
+            )
         }
+    }
+
+    /// One duration of an `Overview`, read off the curve.
+    public struct Reading: Equatable, Sendable {
+        /// The index into `durations`.
+        public var index: Int
+        public var periodWatts: Int?
+        /// `periodWatts` as a share of `bestWatts`.
+        public var share: Double?
+        public var bestWatts: Int?
+        /// The first day `bestWatts` was ridden.
+        public var bestDate: Date?
+        public var previousWatts: Int?
     }
 
     /// The period of `scale` holding `anchor`, against all of `rides` up to `now`.
@@ -148,7 +168,7 @@ nonisolated public enum PowerCurve {
         )
     }
 
-    /// The watts the detail page's axis spans for every period of `scale` (issue #871): from the
+    /// The watts the curve's axis spans for every period of `scale` (issue #871): from the
     /// lowest value of any period's curve to the highest of all time. One range for all periods,
     /// so paging never moves the axis; any shown curve, the dashed one before included, fits.
     /// nil without a ride with power.
@@ -165,7 +185,7 @@ nonisolated public enum PowerCurve {
         return low...max(high, low)
     }
 
-    /// The detail page's y-axis for `axisWatts`: 15 % below the lowest value, but not below 10 W,
+    /// The curve's y-axis for `axisWatts`: 15 % below the lowest value, but not below 10 W,
     /// to 8 % above the highest, and always at least 1 W tall. 100–1,000 W without a ride. Issue
     /// #893: with every best below 10 W the floor of 10 W once lay above the top and the page
     /// stopped the app.

@@ -262,6 +262,13 @@ public enum BlockPlanner {
         return authored.count > 1
     }
 
+    /// Whether the block screen offers "Delete week" (issue #995): `canDeleteCycle`, and nothing of
+    /// the week has been trained, so logged sets and rides never go with a tap. Imports keep
+    /// `canDeleteCycle` alone.
+    public static func offersDeleteWeek(_ cycle: TrainingCycle, in block: TrainingBlock) -> Bool {
+        canDeleteCycle(cycle, in: block) && !cycle.hasTrainingRecord
+    }
+
     /// Deletes a cycle (cascading to its days and logged sets) and closes the `sortOrder` gap it
     /// leaves, keeping the survivors contiguous (0..<n). Refuses to delete a protected cycle (see
     /// `canDeleteCycle`), so the block can't be emptied. Returns the calendar entries its days

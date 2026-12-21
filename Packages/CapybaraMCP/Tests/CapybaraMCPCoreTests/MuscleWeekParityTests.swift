@@ -193,4 +193,25 @@ struct MuscleWeekParityTests {
         #expect(appDone == ["quads": 2, "glutes": 2, "lats_upper_back": 1, "biceps": 0.5])
         #expect(Self.credits(row["hardSets"]) == appDone)
     }
+
+    // MARK: SR-ae538b Work out a block's systemic load per week and exercise
+
+    @Test("The muscle table's systemic load equals the app's block load, done and planned")
+    @MainActor
+    func sr_bd13f2ae538b_ak_j9vm_systemicLoadSameAsApp() throws {
+        let week = try Self.makeWeek()
+        let row = try Self.mcpWeek(week)
+        let summary = try #require(BlockSystemicLoad.summary(
+            of: week.block, blocks: [week.block], allMetrics: week.exercises, snapshots: []
+        ))
+        let appWeek = try #require(summary.weeks.first)
+        // Squat (main lift default 0.9): set 1 at its planned 8 (0.63), set 2 at 7.5 (0.54); the
+        // pulldown (accessory default 0.2) at 9 (0.17).
+        #expect(abs(appWeek.done - 1.34) < 1e-9)
+        let mcpDone = try #require(row["systemicLoad"]?.doubleValue)
+        let mcpPlanned = try #require(row["plannedSystemicLoad"]?.doubleValue)
+        #expect(abs(mcpDone - (appWeek.done * 100).rounded() / 100) < 1e-9)
+        #expect(abs(mcpPlanned - (appWeek.planned * 100).rounded() / 100) < 1e-9)
+        _ = week.container
+    }
 }

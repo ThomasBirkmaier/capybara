@@ -167,11 +167,7 @@ extension TrainingBlock {
     /// for a scheduled block with a day moved before its start. Issue #919: only a row holding a
     /// recorded value counts; opening a session lays out empty rows, and a look isn't training.
     public var hasTrainingRecord: Bool {
-        allDays.contains { day in
-            day.status != .planned || day.exercises.contains { exercise in
-                exercise.status != .planned || exercise.loggedSets.contains(where: \.holdsRecordedValue)
-            }
-        }
+        allDays.contains(where: \.hasTrainingRecord)
     }
 
     /// "Schedule block" (issue #574): the draft is planned to the end. It runs from its first day
@@ -184,5 +180,25 @@ extension TrainingBlock {
     /// scheduled again. The caller checks `BlockLifecycle.canReturnToDraft` and saves.
     public func returnToDraft() {
         isPlanningFinished = false
+    }
+}
+
+@MainActor
+extension TrainingCycle {
+    /// Whether anything of this week has been trained, by the same rule as
+    /// `TrainingBlock.hasTrainingRecord`. Gates "Delete week" (issue #995).
+    public var hasTrainingRecord: Bool {
+        days.contains(where: \.hasTrainingRecord)
+    }
+}
+
+@MainActor
+extension TrainingDay {
+    /// Completed or skipped, or a set with a recorded value logged while still open (issue #919:
+    /// opening a session lays out empty rows, and a look isn't training).
+    public var hasTrainingRecord: Bool {
+        status != .planned || exercises.contains { exercise in
+            exercise.status != .planned || exercise.loggedSets.contains(where: \.holdsRecordedValue)
+        }
     }
 }

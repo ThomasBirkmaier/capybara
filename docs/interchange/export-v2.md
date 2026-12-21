@@ -282,8 +282,8 @@ Z3 84–94 %, Z4 95–105 %, Z5 ≥ 106 %; before that Friel with 81/90/94/100 %
 
 ## Imported activities (`activities`, since #592)
 
-Activities the athlete imported from the Strava archive or as a FIT, GPX or TCX file (Settings ›
-Import activities), with their figures, **without series**. The context file lists those of the
+Activities the athlete imported from the Strava archive or as a FIT, GPX or TCX file (Ride › All
+rides › Import activities), with their figures, **without series**. The context file lists those of the
 last 8 weeks before `exportedAt` (`InterchangeCompactExport.contextActivityDays`), the history all
 of them. Both tables are missing if there are none; a coached athlete never has any. Sessions
 ridden in Capybara are not here but with their blocks.

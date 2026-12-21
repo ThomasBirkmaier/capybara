@@ -2,9 +2,9 @@ import SwiftUI
 import SwiftData
 import CapybaraTraining
 
-/// One earlier block in the Plan tab and in "All earlier blocks": name, then
-/// "1 Sep – 26 Oct · 22/24 days trained", one row of the earlier blocks' group (issue #957), or on
-/// a card of its own with `card` (issue #580). A closed
+/// One earlier block in the Plan tab and in "All earlier blocks": its name and a ring of how it
+/// went (issue #997), one row of the earlier blocks' group (issue #957), or on a card of its own
+/// with `card` (issue #580). A closed
 /// block opens read-only; an open one the running block superseded opens in the editor, where it
 /// can be closed. A long press deletes, confirmed by the owning screen through `onDelete`.
 struct EarlierBlockRow: View {
@@ -16,14 +16,17 @@ struct EarlierBlockRow: View {
     @Environment(AppRouter.self) private var router
 
     var body: some View {
+        let counts = BlockOutcome.counts(block: block)
         Button(action: open) {
             PlanBlockRowLabel(
-                title: block.name.isEmpty ? String(localized: "Unnamed block") : block.name,
-                caption: caption,
-                card: card
+                title: title,
+                caption: nil,
+                card: card,
+                trailing: AnyView(BlockOutcomeRing(counts: counts))
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: accessibilityLabel(counts)))
         .contextMenu {
             Button(role: .destructive, action: onDelete) {
                 Label("Delete block", systemImage: "trash")
@@ -31,15 +34,14 @@ struct EarlierBlockRow: View {
         }
     }
 
-    private var caption: String {
-        let days = block.allDays
-        let completed = days.count { $0.status == .completed }
-        let trained = String(localized: "\(completed)/\(days.count) days trained")
-        guard let first = days.map(\.date).min(), let last = days.map(\.date).max() else {
-            return block.startDate.formatted(date: .abbreviated, time: .omitted)
-        }
-        return first.formatted(date: .abbreviated, time: .omitted)
-            + " – " + last.formatted(date: .abbreviated, time: .omitted) + " · " + trained
+    private var title: String {
+        block.name.isEmpty ? String(localized: "Unnamed block") : block.name
+    }
+
+    /// "Base block, 13 strength sessions, 4 rides, 2 missed": the ring in words.
+    private func accessibilityLabel(_ counts: BlockOutcome.Counts) -> String {
+        let figures = counts.accessibilityText
+        return figures.isEmpty ? title : title + ", " + figures
     }
 
     private func open() {
@@ -61,6 +63,8 @@ struct PlanBlockRowLabel: View {
     /// The symbol's color: grey, or the accent text color for what Claude does (issue #957).
     var iconTint: Color = CapyTheme.muted
     var card = true
+    /// Drawn before the chevron, such as an earlier block's ring (issue #997).
+    var trailing: AnyView?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -81,9 +85,10 @@ struct PlanBlockRowLabel: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(.capyCaption.weight(.semibold))
-                .foregroundStyle(CapyTheme.faint)
+            if let trailing {
+                trailing
+            }
+            CapyRowChevron()
         }
         .capyRowSurface(card: card)
     }

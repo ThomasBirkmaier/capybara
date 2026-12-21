@@ -3,8 +3,9 @@ import SwiftData
 import CapybaraTraining
 
 /// Full-screen day plan — the training-mode surface, but for targets: exercise cards with one
-/// row per planned set. The cards only show values until "Edit plan" in the toolbar menu turns
-/// on edit mode, so scrolling can't change the plan by accident. In edit mode a tap on a row
+/// row per planned set. Outside edit mode they are the same cards as a trained day
+/// (`SetTableCard`, issue #1030), so scrolling can't change the plan by accident; "Edit" in the
+/// toolbar swaps in the editor cards (`PlanExerciseCardView`). In edit mode a tap on a row
 /// opens the wheel sheet (`PlanSetWheelSheet`); every set stands on its own (per-set plan,
 /// `SetPlan`): a single set's wheels edit only that row; a uniform plan collapses back into the
 /// exercise-level base (`PlannedExercise.updateSetPlans`). "+ set"/swipe-left adjust the set
@@ -12,7 +13,8 @@ import CapybaraTraining
 /// coming weeks. The cards scroll freely as one plain list (issue #806), every card at full
 /// height; touch-and-hold on a name moves the exercise up or down, and a newly added exercise
 /// scrolls into view. Where the training header carries the stopwatch, this one carries the day's
-/// date, which edit mode moves (issue #788), and "Start" once the session lies on today.
+/// date, which edit mode moves (issue #788), and "Start training" under the cards once the session
+/// lies on today. Its head is the one every day page shares (`DayPageHeader`, issue #1032).
 struct PlanDayScreen: View {
     let dayID: UUID
 
@@ -59,17 +61,13 @@ struct PlanDayScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             if let day {
-                header(day)
-                    .padding(.horizontal, CapyTheme.screenMargin)
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
                 cards(day)
             } else {
                 CapyEmptyState.page("Training day not found", message: "It may have been deleted.")
             }
         }
         .background(CapyTheme.background)
-        .navigationTitle("Plan day")
+        .navigationTitle(day.map { DayHeading.strengthName(of: $0).text } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         // Edit mode ends only through "Done", so the question about the coming weeks can't be
         // skipped by going back.
@@ -82,13 +80,19 @@ struct PlanDayScreen: View {
                         Button("Done") { finishEditing(day) }
                             .fontWeight(.semibold)
                     } else {
-                        Menu {
-                            Button("Edit plan", systemImage: "pencil") {
+                        // Issue #1032: "Edit" in sight, what the page is mostly opened for; only
+                        // the rare delete stays in the menu.
+                        HStack(spacing: CapyTheme.space12) {
+                            Button("Edit") {
                                 withAnimation(.easeInOut(duration: 0.2)) { isEditing = true }
                             }
-                            Button("Delete session", systemImage: "trash", role: .destructive) { dayToDelete = day }
-                        } label: {
-                            Label("Session", systemImage: "ellipsis.circle")
+                            Menu {
+                                Button("Delete session", systemImage: "trash", role: .destructive) {
+                                    dayToDelete = day
+                                }
+                            } label: {
+                                Label("Session", systemImage: "ellipsis.circle")
+                            }
                         }
                     }
                 }
@@ -159,37 +163,16 @@ struct PlanDayScreen: View {
 
     // MARK: - Header
 
+    /// Issue #1032: the head every day page shares. In edit mode the date opens a calendar and the
+    /// session moves there (issue #788), even ahead of the block's start (which starts the block,
+    /// after a question).
     private func header(_ day: TrainingDay) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(day.cycle?.name ?? "")
-                    .font(.capyRowSubtitle)
-                    .foregroundStyle(CapyTheme.muted)
-                Spacer()
-                // Issue #788: in edit mode the date opens a calendar and the session moves there,
-                // even ahead of the block's start (which starts the block, after a question).
-                PlanSessionDatePicker(day: day, isEnabled: isEditing)
-                if !isEditing, day.startsFromPlan() {
-                    TintedPillButton(title: "Start", systemImage: "play.fill") {
-                        router.openWorkout(dayID: day.id)
-                    }
-                }
-            }
-            CapyAdaptiveStack(spacing: 10, stackedSpacing: CapyTheme.space8) {
-                KPITile(
-                    systemImage: "dumbbell.fill",
-                    value: "\(day.sortedExercises.count)",
-                    caption: "Exercises",
-                    compact: true
-                )
-                KPITile(
-                    systemImage: "chart.line.uptrend.xyaxis",
-                    value: "\(IOSFormat.tonnage(plannedTonnage(day), unit: prefs.unit)) \(prefs.unit.unitLabel)",
-                    caption: "Tonnage",
-                    compact: true
-                )
-            }
-            .fixedSize(horizontal: false, vertical: true)
+        DayPageHeader(
+            date: day.date, kind: String(localized: "Strength"), week: day.cycle?.name,
+            title: DayHeading.strengthName(of: day).text,
+            chips: DayHeading.plannedFigures(of: day, plannedTonnage: plannedTonnage(day)).chips(unit: prefs.unit)
+        ) {
+            PlanSessionDatePicker(day: day, isEnabled: isEditing)
         }
     }
 
@@ -227,6 +210,8 @@ struct PlanDayScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 14) {
+                    header(day)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(day.sortedExercises) { exercise in
                         card(for: exercise, on: day)
                             .id(exercise.id)
@@ -234,6 +219,13 @@ struct PlanDayScreen: View {
                     // An empty day keeps the card that adds an exercise, which starts edit mode.
                     if isEditing || day.sortedExercises.isEmpty {
                         AddExerciseCard { showAddExercise = true }
+                    }
+                    // Issue #1032: one wide start under the plan, as on a ride's day.
+                    if !isEditing, day.startsFromPlan() {
+                        PrimaryTintButton(title: "Start training", systemImage: "play.fill", expands: true) {
+                            router.openWorkout(dayID: day.id)
+                        }
+                        .padding(.top, CapyTheme.space8)
                     }
                 }
                 .padding(.horizontal, CapyTheme.screenMargin)
@@ -264,9 +256,27 @@ struct PlanDayScreen: View {
         }
     }
 
+    /// Issue #1030: outside edit mode the plan shows the same card as a trained day, one row per
+    /// set; edit mode keeps the editor card with its wheels and "One line for all sets".
+    @ViewBuilder
     private func card(for exercise: PlannedExercise, on day: TrainingDay) -> some View {
         let setRows = self.rows(for: exercise, on: day.date)
-        return PlanExerciseCardView(
+        if isEditing {
+            editorCard(for: exercise, rows: setRows, on: day)
+        } else {
+            let content = SetTableContent(exercise: exercise, unit: prefs.unit)
+            SetTableCard(
+                name: content.name, accent: content.accent,
+                shortForm: content.plannedShortForm(setRows), columns: content.columns,
+                rows: content.plannedRows(setRows), tags: content.tags
+            )
+        }
+    }
+
+    private func editorCard(
+        for exercise: PlannedExercise, rows setRows: [PlanSetRow], on day: TrainingDay
+    ) -> some View {
+        PlanExerciseCardView(
             exercise: exercise,
             rows: setRows,
             unit: prefs.unit,

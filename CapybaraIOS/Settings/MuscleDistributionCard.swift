@@ -47,7 +47,7 @@ struct MuscleDistributionCard: View {
                     .font(.capyCardTitle)
                     .foregroundStyle(CapyTheme.ink)
                 Image(systemName: "info.circle")
-                    .font(.footnote)
+                    .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }
             Spacer()
@@ -95,11 +95,11 @@ struct MuscleDistributionCard: View {
                             .font(.title3)
                             .foregroundStyle(CapyTheme.accentText)
                         Text("Add muscle group")
-                            .font(.subheadline.weight(.medium))
+                            .font(.capyLabel.weight(.medium))
                             .foregroundStyle(CapyTheme.accentText)
                         Spacer()
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, CapyTheme.space8)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -170,7 +170,7 @@ private struct MuscleLoadRow: View {
             Image(systemName: "trash.fill")
                 .font(.title3)
                 .foregroundStyle(CapyTheme.destructive)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, CapyTheme.space12)
                 .opacity(offsetX < -12 ? 1 : 0)
             content
                 .background(CapyTheme.surface)
@@ -188,7 +188,7 @@ private struct MuscleLoadRow: View {
                 groupMenu
                 Spacer(minLength: 8)
                 Text(verbatim: "\(row.percent) %")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.capyLabel.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(CapyTheme.ink)
                     .capyNumericText(value: Double(row.percent))
@@ -212,7 +212,7 @@ private struct MuscleLoadRow: View {
                 }
                 .accessibilityAction(named: Text("Remove"), onRemove)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, CapyTheme.space12)
         .contentShape(Rectangle())
     }
 
@@ -240,10 +240,10 @@ private struct MuscleLoadRow: View {
                 // Issue #957: the label in ink, its color only in the slider; a group's color
                 // isn't a text color.
                 Text(row.group.displayName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.capyLabel.weight(.semibold))
                     .foregroundStyle(CapyTheme.ink)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.capyMicro.weight(.semibold))
                     .foregroundStyle(CapyTheme.faint)
             }
         }

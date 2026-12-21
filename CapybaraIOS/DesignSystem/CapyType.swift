@@ -37,6 +37,9 @@ extension Font {
     /// The smallest text, inside graphics only: axis and scale labels, legends, a chart's
     /// value marks, 11 pt medium, tabular digits.
     static let capyMicro = system(.caption2, weight: .medium).monospacedDigit()
+    /// A chart's legend below it and the value labels of a radar, 12 pt regular, in `muted`
+    /// (design language §6 "Charts"). The one role at the `.caption` size.
+    static let capyLegend = system(.caption)
     /// Status and value tags (`CapyTag`), 13 pt medium, tabular digits.
     static let capyTag = system(.footnote, weight: .medium).monospacedDigit()
 

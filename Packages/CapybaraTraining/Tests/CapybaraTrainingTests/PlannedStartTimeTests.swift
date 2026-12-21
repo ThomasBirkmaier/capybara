@@ -191,7 +191,7 @@ struct PlannedStartTimeTests {
 
     // MARK: - Sessions the app makes
 
-    @Test("Weeks the app adds or rides it copies carry no start time")
+    @Test("Weeks the app adds carry no start time")
     func sr_79b11e03_ak_wdz2_derivedSessionsHaveNone() throws {
         let container = try TestSchema.makeContainer()
         let context = container.mainContext
@@ -222,14 +222,6 @@ struct PlannedStartTimeTests {
         #expect(!added.days.isEmpty)
         #expect(added.days.allSatisfy { $0.plannedStartMinute == nil })
 
-        let target = TrainingCycle()
-        target.name = "W3"
-        target.sortOrder = 2
-        target.block = block
-        context.insert(target)
-        _ = RideBlockPlanner.copyRides(from: week, to: target, calendar: Self.calendar, context: context)
-        #expect(!target.days.isEmpty)
-        #expect(target.days.allSatisfy { $0.plannedStartMinute == nil })
         #expect(week.days.allSatisfy { $0.plannedStartMinute == 1_110 })
     }
 }

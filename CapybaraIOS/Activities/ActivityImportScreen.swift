@@ -3,10 +3,11 @@ import SwiftData
 import UniformTypeIdentifiers
 import CapybaraTraining
 
-/// Settings › Import activities (issue #592): bring in rides recorded outside the app — the
-/// unpacked Strava archive (a folder) or single FIT, GPX and TCX files — after a preview of what
-/// would be added. Also shown as a sheet when another app hands a file over. The imported rides
-/// then appear in the Ride tab's lists; other sports are listed here.
+/// Import activities (issue #592), behind the import button in Ride › All rides (issue #1022):
+/// bring in rides recorded outside the app — the unpacked Strava archive (a folder) or single
+/// FIT, GPX and TCX files — after a preview of what would be added. Also shown as a sheet when
+/// another app hands a file over. The imported rides then appear in the Ride tab's lists, other
+/// sports under "All" in All rides.
 struct ActivityImportScreen: View {
     @Environment(ActivityImportController.self) private var importer
     @Query(sort: \ExternalActivity.startDate, order: .reverse) private var activities: [ExternalActivity]
@@ -24,7 +25,7 @@ struct ActivityImportScreen: View {
     }
 
     private var rideCount: Int { activities.filter(\.sport.isCycling).count }
-    private var otherActivities: [ExternalActivity] { activities.filter { !$0.sport.isCycling } }
+    private var otherCount: Int { activities.count - rideCount }
 
     var body: some View {
         List {
@@ -283,22 +284,17 @@ struct ActivityImportScreen: View {
             : String(localized: "Update \(preview.toRefresh.count) activities")
     }
 
+    /// How many activities are in Capybara (issue #1022: no list of its own, All rides shows them).
     private var importedSection: some View {
         Section {
             valueRow(String(localized: "Rides"), value: "\(rideCount)")
                 .capyListRow()
-            if !otherActivities.isEmpty {
-                NavigationLink {
-                    OtherActivitiesScreen()
-                } label: {
-                    valueRow(String(localized: "Other activities"), value: "\(otherActivities.count)")
-                }
-                .capyListRow()
+            if otherCount > 0 {
+                valueRow(String(localized: "Other activities"), value: "\(otherCount)")
+                    .capyListRow()
             }
         } header: {
             Text("Imported")
-        } footer: {
-            Text("Imported rides are listed in the Ride tab under Recent rides and All.")
         }
     }
 
@@ -310,36 +306,6 @@ struct ActivityImportScreen: View {
                 .foregroundStyle(CapyTheme.muted)
                 .monospacedDigit()
         }
-    }
-}
-
-/// The imported activities that aren't rides (issue #592): kept with their summary only. Its own
-/// query, so a deleted one leaves the list at once.
-struct OtherActivitiesScreen: View {
-    @Query(sort: \ExternalActivity.startDate, order: .reverse) private var all: [ExternalActivity]
-
-    private var activities: [ExternalActivity] { all.filter { !$0.sport.isCycling } }
-
-    var body: some View {
-        List(activities) { activity in
-            NavigationLink {
-                ImportedActivityScreen(activityID: activity.id)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: activity.displayName)
-                        .font(.capyRowTitle)
-                        .foregroundStyle(CapyTheme.ink)
-                    Text(verbatim: ActivityFormat.caption(activity))
-                        .font(.capyRowSubtitle)
-                        .foregroundStyle(CapyTheme.muted)
-                }
-            }
-            .capyListRow()
-        }
-        .textCase(nil)
-        .capyListBackground()
-        .navigationTitle("Other activities")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

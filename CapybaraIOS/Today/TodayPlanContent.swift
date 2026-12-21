@@ -4,13 +4,11 @@ import CapybaraTraining
 /// The read-only plan of one day as the Today tab shows it (issue #512), on its card and in the
 /// preview sheet: a strength day lists its exercises in three aligned columns, name, sets
 /// ("4 × 5 @ 8") and weight ("82.5 kg", "BW" or "–"), a ride its
-/// length, headline power and segments. Pure display over `TodaySessionPreview` lines and the
+/// length, headline power and profile chart (issue #989, in place of the segment list). Pure display over `TodaySessionPreview` lines and the
 /// day's ride plan; it writes nothing.
 struct TodayPlanContent: View {
     let day: TrainingDay
     let lines: [TodaySessionPreview.ExerciseLine]
-    /// The card caps a long ride at a few segments; the preview shows them all.
-    var segmentLimit: Int?
 
     var prefs = WeightUnitPreference()
 
@@ -153,7 +151,6 @@ struct TodayPlanContent: View {
 
     private var rideContent: some View {
         let segments = segments
-        let shown = segmentLimit.map { Array(segments.prefix($0)) } ?? segments
         return VStack(alignment: .leading, spacing: CapyTheme.space8) {
             HStack(spacing: CapyTheme.space8) {
                 if day.plannedRideSeconds > 0 {
@@ -163,25 +160,16 @@ struct TodayPlanContent: View {
                     CapyTag(label: RideFormat.range(peak, unit: TargetCorridor.Metric.power.unit, none: ""))
                 }
             }
-            ForEach(Array(shown.enumerated()), id: \.offset) { _, segment in
-                HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space12) {
-                    Text(verbatim: segment.name)
-                        .font(.capyRowSubtitle)
-                        .foregroundStyle(CapyTheme.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: CapyTheme.space8)
-                    Text(verbatim: RideFormat.segmentLine(segment))
-                        .font(.capyCaption)
-                        .monospacedDigit()
-                        .foregroundStyle(CapyTheme.muted)
-                        .lineLimit(1)
+            if !segments.isEmpty {
+                if dynamicTypeSize.isAccessibilitySize {
+                    // At these sizes the readout box can't hold the targets, and the whole list
+                    // would fill the card: the plain strip, the ride's page has the list (#698).
+                    RideProfileStrip(segments: segments, height: 40, profile: day.ownerPowerProfile)
+                } else {
+                    RideDayProfileChart(
+                        segments: segments, profile: day.ownerPowerProfile, barHeight: 72, showsFTP: false
+                    )
                 }
-                .accessibilityElement(children: .combine)
-            }
-            if shown.count < segments.count {
-                Text("+\(segments.count - shown.count) more segments")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
             }
         }
     }

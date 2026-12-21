@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import CapybaraTraining
 
-/// Quick "new exercise" from the picker or the library (issue #522): the name plus three plain
+/// Quick "new exercise" from the picker or Progress › Exercises (issue #522, #1026): the name plus three plain
 /// questions — what a set records, whether it has an own 1RM, which muscles it trains. Variation
 /// with factor, exact muscle shares and the kind live behind "More options", which pushes the
 /// full `ExerciseEditScreen` seeded with the answers given so far.
@@ -70,8 +70,7 @@ struct QuickExerciseCreateSheet: View {
                 } footer: {
                     if draft.measure == .weight {
                         if draft.hasOneRM {
-                            // swiftlint:disable:next line_length
-                            Text("Gets weight suggestions and record detection — set the 1RM under Progress → 1-rep maxes.")
+                            Text("Gets weight suggestions and record detection — set the 1RM on its page in Progress.")
                         } else {
                             Text("No 1RM — the planned weight is entered by hand.")
                         }

@@ -91,15 +91,21 @@ struct BackupScreen: View {
                     String(localized: "This looks like the Claude exchange folder. Use a folder of its own.")
                 )
             }
+        } header: {
+            // M3: one standing sentence, the rest behind the ⓘ (#1009).
+            HStack(spacing: 0) {
+                Text("Backup folder")
+                CapyInfoButton(
+                    "About the backup folder",
+                    lines: """
+                    Choose a folder of its own in iCloud Drive, e.g. iCloud Drive › Capybara-Backup, so \
+                    your data survives deleting the app or a new iPhone.
+                    """,
+                    "Only you can read it; Claude doesn't use it."
+                )
+            }
         } footer: {
-            Text(
-                """
-                Capybara keeps a complete copy of your training data in this folder: after every \
-                session and ride, and when you leave the app. Choose a folder of its own in iCloud \
-                Drive, e.g. iCloud Drive › Capybara-Backup, so your data survives deleting the app \
-                or a new iPhone. Only you can read it; Claude doesn't use it.
-                """
-            )
+            Text("A complete copy of your training data, after every session and ride and when you leave the app.")
         }
     }
 
@@ -143,7 +149,7 @@ struct BackupScreen: View {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(CapyTheme.success)
                 }
-                .font(.footnote)
+                .font(.capyCaption)
                 .capyListRow()
             }
             Button {
@@ -220,12 +226,7 @@ struct BackupScreen: View {
             } else if backup.isWriting {
                 Text("A backup is being written. Restore once it's done.")
             } else {
-                Text(
-                    """
-                    Restoring replaces everything on this iPhone with the chosen backup. The current \
-                    data is kept on this iPhone first (below), so a restore can be undone.
-                    """
-                )
+                Text("Restoring replaces everything on this iPhone; its data is kept below first, so it can be undone.")
             }
         }
     }
@@ -293,7 +294,7 @@ struct BackupScreen: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(verbatim: date.formatted(date: .abbreviated, time: .shortened))
                     Text(verbatim: date.formatted(.relative(presentation: .named)))
-                        .font(.footnote)
+                        .font(.capyCaption)
                 }
                 .foregroundStyle(CapyTheme.muted)
             }
@@ -310,7 +311,7 @@ struct BackupScreen: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(CapyTheme.cautionText)
         }
-        .font(.footnote)
+        .font(.capyCaption)
         .capyListRow()
     }
 

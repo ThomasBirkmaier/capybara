@@ -300,6 +300,8 @@ struct FreeRideSessionView: View {
     private func smallStep(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
+                // A symbol or label sized to its fixed frame, not to the text around it.
+                // swiftlint:disable:next fixed_font_size
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(CapyTheme.surfaceRaised))
@@ -380,6 +382,8 @@ struct FreeRideSessionView: View {
                 : settings.current.resistancePercent <= FreeRide.resistanceRange.lowerBound
         }
         return Image(systemName: increase ? "plus" : "minus")
+            // A symbol or label sized to its fixed frame, not to the text around it.
+            // swiftlint:disable:next fixed_font_size
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(atLimit ? CapyTheme.faint : CapyTheme.ink)
             .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)

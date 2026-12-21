@@ -837,6 +837,44 @@ struct BlockPlannerTests {
         #expect(BlockPlanner.canDeleteCycle(second, in: block) == true)
     }
 
+    @Test("Delete week is offered only for a later week with nothing trained")
+    func sr_650d6f41_ak_kpjc_deleteWeekOnlyUntrained() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(
+                name: "Hypertrophy", startDate: monday, weekdays: [2, 4], iterations: 1
+            ),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let root = try #require(block.sortedCycles.first)
+        let second = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
+        let day = try #require(second.sortedDays.first)
+        #expect(BlockPlanner.offersDeleteWeek(root, in: block) == false)
+        #expect(BlockPlanner.offersDeleteWeek(second, in: block) == true)
+
+        for status in [TrainingDayStatus.completed, .skipped] {
+            day.status = status
+            #expect(BlockPlanner.offersDeleteWeek(second, in: block) == false)
+        }
+        day.status = .planned
+
+        // An open day with an empty row (a look) is not training; a recorded value is.
+        let exercise = PlannedExercise()
+        exercise.day = day
+        day.exercises.append(exercise)
+        context.insert(exercise)
+        let set = LoggedSet()
+        set.exercise = exercise
+        exercise.loggedSets.append(set)
+        context.insert(set)
+        #expect(BlockPlanner.offersDeleteWeek(second, in: block) == true)
+        set.weight = 60
+        #expect(BlockPlanner.offersDeleteWeek(second, in: block) == false)
+        // Imports keep the plain rule.
+        #expect(BlockPlanner.canDeleteCycle(second, in: block) == true)
+    }
+
     // MARK: - Reschedule root cycle
 
     /// Adds a bare planned exercise to `day` (no exercise catalog entry details needed for these

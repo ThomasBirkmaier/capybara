@@ -184,7 +184,7 @@ struct SetLogSheet: View {
             typesWeight = true
         } label: {
             Text("Type")
-                .font(.subheadline.weight(.semibold))
+                .font(.capyLabel.weight(.semibold))
                 .foregroundStyle(CapyTheme.accentText)
                 .padding(.trailing, CapyTheme.space16)
                 .frame(minHeight: CapyTheme.minTarget)
@@ -353,9 +353,9 @@ struct SetLogSheet: View {
                     Text(verbatim: stepLabel(kilograms: weightStepKg))
                         .monospacedDigit()
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption.weight(.semibold))
+                        .font(.capyCaption.weight(.semibold))
                 }
-                .font(.subheadline.weight(.medium))
+                .font(.capyLabel.weight(.medium))
                 .foregroundStyle(CapyTheme.muted)
                 .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())

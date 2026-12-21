@@ -146,9 +146,7 @@ struct MuscleGroupListView: View {
     }
 
     private var chevron: some View {
-        Image(systemName: "chevron.right")
-            .font(.capyCaption.weight(.semibold))
-            .foregroundStyle(CapyTheme.faint)
+        CapyRowChevron()
     }
 
     /// The amount strong with its unit small (§3).

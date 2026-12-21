@@ -206,8 +206,8 @@ public enum LiftProgression {
         options(in: block).filter { $0.isMainLift && $0.charts.contains(.estimatedOneRM) }
     }
 
-    /// The selected option if it's still available, else the first — mirrors the pattern of
-    /// `BlockStatsSegments.resolve`: a stale/absent selection never points at nothing.
+    /// The selected option if it's still available, else the first: a stale or absent
+    /// selection never points at nothing.
     public static func resolve(selected: UUID?, in options: [LiftOption]) -> LiftOption? {
         if let selected, let match = options.first(where: { $0.id == selected }) {
             return match

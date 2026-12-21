@@ -2,8 +2,7 @@ import Foundation
 import SwiftData
 
 /// Planning a ride block from the interval library (issue #465): library rides added to a
-/// block's weeks, swapped and removed, a week's rides copied to the next one, and a percentage
-/// per week ("W2 +2 %", "Deload −10 %"). Every ride stays relative to the power profile until
+/// block's weeks, swapped and removed, and a percentage per week ("W2 +2 %", "Deload −10 %"). Every ride stays relative to the power profile until
 /// it starts (`RideDayActions.stampStart`), so a profile change or the day's form always applies.
 ///
 /// Rides sit on their own track beside the strength days (#446): at most one ride per date, a
@@ -19,12 +18,14 @@ public enum RideBlockPlanner {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
     }
 
-    /// Whole weeks between two cycles' first dates, at least one — how far a copied ride moves.
-    nonisolated public static func weeksBetween(_ from: [Date], _ to: [Date], calendar: Calendar) -> Int {
-        guard let start = from.map({ calendar.startOfDay(for: $0) }).min(),
-              let target = to.map({ calendar.startOfDay(for: $0) }).min() else { return 1 }
-        let days = calendar.dateComponents([.day], from: start, to: target).day ?? 7
-        return max(1, Int((Double(days) / 7).rounded()))
+    /// Whether the block screen offers "Ride from the library" (issue #995): only while the block
+    /// isn't running yet (a draft, or scheduled and waiting for its first day). Once it runs, an
+    /// extra ride is started from the Ride tab and joins the week by itself (`RideTabStart`).
+    @MainActor
+    public static func offersAddRide(
+        in block: TrainingBlock, today: Date = Date(), calendar: Calendar = .current
+    ) -> Bool {
+        BlockLifecycle.isInPlanning(block.lifecycleCandidate, today: today, calendar: calendar)
     }
 
     // MARK: - Days
@@ -88,55 +89,6 @@ public enum RideBlockPlanner {
         let clamped = min(scaleRange.upperBound, max(scaleRange.lowerBound, percent))
         cycle.rideScalePercent = clamped == 0 ? nil : clamped
         context.saveChanges()
-    }
-
-    /// "Copy week": the rides of `source` again in `target`, each moved by the whole weeks
-    /// between them so it keeps its weekday. A date that already has a ride keeps it, and a ride
-    /// the target already plans (e.g. copied by "New iteration") isn't added twice. Returns how
-    /// many rides were added.
-    @MainActor
-    @discardableResult
-    public static func copyRides(
-        from source: TrainingCycle, to target: TrainingCycle, calendar: Calendar = .current,
-        context: ModelContext
-    ) -> Int {
-        guard let block = target.block else { return 0 }
-        let weeks = weeksBetween(source.days.map(\.date), target.days.map(\.date), calendar: calendar)
-        var added = 0
-        // "New iteration" may have copied the rides already (on its own dates): each ride the
-        // target week already plans counts once against the source's copies of it.
-        var alreadyPlanned = target.sortedDays.filter(\.isCycling).map { planKey($0) }
-        for ride in source.sortedDays where ride.isCycling {
-            if let index = alreadyPlanned.firstIndex(of: planKey(ride)) {
-                alreadyPlanned.remove(at: index)
-                continue
-            }
-            guard let date = calendar.date(byAdding: .day, value: 7 * weeks, to: ride.date),
-                  !hasRide(on: date, in: block, calendar: calendar) else { continue }
-            let day = TrainingDay()
-            day.date = calendar.startOfDay(for: date)
-            day.note = ride.note
-            day.copyRidePlan(from: ride)
-            context.insert(day)
-            insert(day, into: target, calendar: calendar)
-            added += 1
-        }
-        if added > 0 { context.saveChanges() }
-        return added
-    }
-
-    /// What a ride plans, for telling copies apart: its unit as a copy would ride it (issue #856:
-    /// the same key the ride history groups by, with a template day's template as it is now),
-    /// else its template id or name and lengths. The template id leads, so two templates of one
-    /// lineage with the same lengths (a variant with a cadence target) stay different rides.
-    @MainActor
-    private static func planKey(_ day: TrainingDay) -> String {
-        var source = RideUnitSource(day: day, asPlanned: true)
-        // A copy doesn't take the Ride tab's origin, so a free ride's copy counts as the same.
-        source.origin = nil
-        if let key = RideHistory.key(of: source) { return "\(day.rideTemplateId ?? "")#\(key)" }
-        let seconds = day.rideSegments.map { String($0.seconds) }.joined(separator: ",")
-        return "other:\(day.rideTemplateId ?? "")|\(day.rideName)|\(seconds)"
     }
 
     /// Puts `day` among `cycle`'s days by date and renumbers them.

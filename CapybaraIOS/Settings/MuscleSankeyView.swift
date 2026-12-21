@@ -78,13 +78,13 @@ struct MuscleSankey: View {
                 .font(.title2)
                 .foregroundStyle(CapyTheme.muted)
             Text(exerciseName.isEmpty ? String(localized: "Exercise") : exerciseName)
-                .font(.caption.weight(.medium))
+                .font(.capyMicro)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(CapyTheme.ink)
         }
-        .padding(8)
+        .padding(CapyTheme.space8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             // Rounded on the left, square on the right: the ribbons leave from the card's right
@@ -112,7 +112,7 @@ struct MuscleSankey: View {
                 .frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 1) {
                 Text(load.group.displayName)
-                    .font(.footnote.weight(.medium))
+                    .font(.capyCaption.weight(.medium))
                     .foregroundStyle(CapyTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

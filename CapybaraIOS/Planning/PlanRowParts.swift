@@ -36,3 +36,13 @@ extension TrainingBlock {
         return Double(BlockProgress.completedCount(days: days)) / Double(days.count)
     }
 }
+
+extension TrainingDay {
+    /// A strength day's row title in a block's list: "Fri · Squat · Bench Press", like a ride's
+    /// "Fri · Threshold 3 × 8"; the weekday alone for a day without exercises (issue #903).
+    var strengthRowTitle: String {
+        let weekday = date.formatted(.dateTime.weekday(.abbreviated))
+        let summary = strengthSummary
+        return summary.isEmpty ? weekday : "\(weekday) · \(summary)"
+    }
+}

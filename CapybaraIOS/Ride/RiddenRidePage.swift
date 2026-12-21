@@ -7,15 +7,17 @@ import CapybaraTraining
 /// zones and balance, with what only a ride in Capybara has woven in: its planned targets behind
 /// the power line, time in target, new bests to apply (issue #469) and the intervals. Below the
 /// page: the comparison with the last ride of the same unit and its history (issue #627), the profile values
-/// it was ridden with (issue #486), "How hard was it?" and the share image. Shown by
-/// `RideDayScreen` for a ridden day, right after "Finish" and from History. The cards fade in
-/// one after another (not with Reduce Motion).
+/// it was ridden with (issue #486) and "How hard was it?". Shown by `RideDayScreen` for a
+/// ridden day, right after "Finish" and from History. The cards fade in one after another (not
+/// with Reduce Motion). Issue #1043: no buttons under the page; the share image is in the ride's
+/// menu ("As image", "Save to Photos"), and back is the navigation bar's back or the swipe.
 struct RiddenRidePage: View {
     let day: TrainingDay
     /// Issue #831: the RPE was given at the finish, so the scale here is locked until the
     /// ride's menu asks for "Edit RPE"; "Done" in the card locks it again.
     @Binding var editsRPE: Bool
-    let onDone: () -> Void
+    /// Issue #1043: the share image the ride's menu asks for, and the answer of "Save to Photos".
+    @Binding var image: RideImageControl
 
     @Query private var days: [TrainingDay]
     @Query private var activities: [ExternalActivity]
@@ -28,8 +30,6 @@ struct RiddenRidePage: View {
     @State private var note = ""
     @State private var shown = false
     @State private var sharedImage: SharedImage?
-    /// The answer to "Save to Photos" (issue #482), shown under the buttons.
-    @State private var photoStatus: String?
     /// Issue #627: the unit and how many rides its history shows; nil with no other ride.
     @State private var history: (key: String, count: Int)?
     /// Issue #946: the RPO 1-12 test of this ride; nil when it is none.
@@ -96,7 +96,6 @@ struct RiddenRidePage: View {
             feedbackCard.appear(4, shown, reduceMotion)
             // Issue #521: the block's last ride leads to its review.
             BlockEndCard(day: day)
-            buttons
         }
         .onAppear {
             analyze()
@@ -109,6 +108,15 @@ struct RiddenRidePage: View {
         }
         // RPE and note change the result too; only a new finish needs a new analysis.
         .onChange(of: day.rideResult?.finishedAt) { analyze() }
+        .onChange(of: image.request) { _, request in
+            guard let request else { return }
+            image.request = nil
+            guard let analysis, analysis.summary.isRecorded else { return }
+            switch request {
+            case .share: shareImage(analysis)
+            case .saveToPhotos: saveToPhotos(analysis)
+            }
+        }
         .onChange(of: noteFocused) { _, focused in
             if !focused { saveFeedback(rpe: currentRPE) }
         }
@@ -124,6 +132,7 @@ struct RiddenRidePage: View {
     private func analyze() {
         guard let summary = RideAnalysis.summarize(day, profile: profiles.ownProfile?.powerProfile) else {
             analysis = nil
+            image.isAvailable = false
             return
         }
         let earlier = RideHistory.earlierRides(than: day, in: days).compactMap { ride in
@@ -137,6 +146,7 @@ struct RiddenRidePage: View {
             comparison: previous.map { RideAnalysis.compare(summary, with: $0.1) },
             previousDate: previous.map { RideHistory.riddenAt($0.0) }
         )
+        image.isAvailable = summary.isRecorded
         let owner = day.cycle?.block?.profile ?? profiles.ownProfile
         test = RecordPowerTest.evaluate(day, history: owner?.powerProfileHistory, days: days)
         history = RideHistory.key(of: day).flatMap { key in
@@ -181,7 +191,7 @@ struct RiddenRidePage: View {
                     alignment: .leading, spacing: CapyTheme.space12
                 ) {
                     ForEach(rows, id: \.item) { row in
-                        RideStatTile(title: row.item.title, value: row.item.text(row.value))
+                        CapyFigure(title: row.item.title, value: row.item.text(row.value))
                     }
                 }
                 // Issue #468: form changes taken during the ride.
@@ -311,43 +321,6 @@ struct RiddenRidePage: View {
 
     private func saveFeedback(rpe: Int?) {
         RideDayActions.setFeedback(rpe: rpe, note: note, on: day, context: modelContext)
-    }
-
-    // MARK: - Buttons
-
-    private var buttons: some View {
-        VStack(spacing: CapyTheme.space12) {
-            if let analysis, analysis.summary.isRecorded {
-                PrimaryTintButton(title: "As image", systemImage: "photo", expands: true) {
-                    shareImage(analysis)
-                }
-                Button {
-                    saveToPhotos(analysis)
-                } label: {
-                    Label("Save to Photos", systemImage: "square.and.arrow.down")
-                        .font(.capyLabel.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accentText)
-                        .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                if let photoStatus {
-                    Text(photoStatus)
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            Button(action: onDone) {
-                Text("Done")
-                    .font(.capyLabel.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accentText)
-                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.top, CapyTheme.space8)
     }
 }
 
@@ -551,22 +524,22 @@ extension RiddenRidePage {
     /// Renders the 4:5 share card and hands it to the share sheet as `<ride name>.png` (issue
     /// #482). Nothing leaves the device until the rider picks a target there.
     private func shareImage(_ analysis: Analysis) {
-        guard let image = renderCard(analysis) else { return }
-        if let item = RideImageItem.make(image: image, name: day.rideName) {
+        guard let card = renderCard(analysis) else { return }
+        if let item = RideImageItem.make(image: card, name: day.rideName) {
             sharedImage = SharedImage(item: item)
         } else {
-            sharedImage = SharedImage(item: image)
+            sharedImage = SharedImage(item: card)
         }
     }
 
     /// Saves the share card straight into Photos (issue #482).
     private func saveToPhotos(_ analysis: Analysis) {
-        guard let image = renderCard(analysis) else { return }
+        guard let card = renderCard(analysis) else { return }
         Task {
-            switch await RidePhotoSaver.save(image) {
-            case .saved: photoStatus = String(localized: "Saved to Photos.")
-            case .denied: photoStatus = String(localized: "Capybara may not add photos. Allow it in Settings.")
-            case .failed: photoStatus = String(localized: "The image could not be saved.")
+            switch await RidePhotoSaver.save(card) {
+            case .saved: image.status = String(localized: "Saved to Photos.")
+            case .denied: image.status = String(localized: "Capybara may not add photos. Allow it in Settings.")
+            case .failed: image.status = String(localized: "The image could not be saved.")
             }
         }
     }
@@ -581,6 +554,20 @@ extension RiddenRidePage {
         renderer.scale = RideShareCard.scale
         return renderer.uiImage
     }
+}
+
+/// Issue #1043: what the ride's menu and the page share about the share image. The menu offers
+/// it only for a recorded ride (`isAvailable`), asks for it with `request`, and shows `status`,
+/// the answer of "Save to Photos", for a moment.
+struct RideImageControl: Equatable {
+    enum Request: Equatable {
+        case share
+        case saveToPhotos
+    }
+
+    var isAvailable = false
+    var request: Request?
+    var status: String?
 }
 
 private extension View {

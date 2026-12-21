@@ -311,9 +311,9 @@ private struct DeloadWeekPicker: View {
                         }
                     } label: {
                         Text(verbatim: "W\(week)")
-                            .font(.footnote.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .font(.capyCaption.weight(.semibold))
+                            .padding(.horizontal, CapyTheme.space12)
+                            .padding(.vertical, CapyTheme.space8)
                             .capyChipBackground(isSelected: isOn)
                             .foregroundStyle(isOn ? CapyTheme.accentText : CapyTheme.ink)
                     }
@@ -322,7 +322,7 @@ private struct DeloadWeekPicker: View {
                     .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, CapyTheme.space4)
         }
     }
 }

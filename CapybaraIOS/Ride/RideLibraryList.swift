@@ -66,7 +66,10 @@ struct RideLibraryList<Row: View>: View {
             HStack(spacing: CapyTheme.space8) {
                 chip(String(localized: "All"), isSelected: category == nil) { category = nil }
                 ForEach(categories, id: \.self) { item in
-                    chip(item.title, isSelected: category == item) { category = item }
+                    // Tapping the selected category again clears the filter, like the muscle chips.
+                    chip(item.title, isSelected: category == item) {
+                        category = category == item ? nil : item
+                    }
                 }
             }
         }
@@ -132,7 +135,7 @@ extension RideLibraryList {
     }
 }
 
-/// One library row: name, "category · duration · reference", the structure strip.
+/// One library row: the name and the structure strip (issue #1000: no caption line).
 struct RideLibraryRow: View {
     let template: RideTemplate
     var isSelected = false
@@ -143,17 +146,13 @@ struct RideLibraryRow: View {
     var body: some View {
         HStack(spacing: CapyTheme.space12) {
             CapyAdaptiveStack(stackedSpacing: CapyTheme.space8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(template.name)
-                        .font(.capyRowTitle.weight(.medium))
-                        .foregroundStyle(CapyTheme.ink)
-                        .capySingleLine()
-                    Text(template.caption)
-                        .font(.capyRowSubtitle)
-                        .foregroundStyle(CapyTheme.muted)
-                        .capySingleLine()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Issue #1000: the name alone; the strip shows the kind and length, and VoiceOver
+                // still reads "category · duration · reference".
+                Text(template.name)
+                    .font(.capyRowTitle.weight(.medium))
+                    .foregroundStyle(CapyTheme.ink)
+                    .capySingleLine()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 RideTemplateStrip(template: template, height: 22)
                     .frame(width: 96)
             }
@@ -164,18 +163,18 @@ struct RideLibraryRow: View {
                     .accessibilityHidden(true)
             }
             if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.faint)
+                CapyRowChevron()
             }
         }
         .padding(.horizontal, CapyTheme.cardPadding)
         .padding(.vertical, CapyTheme.space12)
-        .frame(minHeight: CapyTheme.rowHeightWithSubtitle)
+        .frame(minHeight: CapyTheme.rowHeight)
         // A row of the one list card (`CapyRowGroup`); the picked ride takes the `tint` wash.
         .background(isSelected ? CapyTheme.tint : CapyTheme.surface)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(template.name))
+        .accessibilityValue(Text(template.caption))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -184,12 +183,14 @@ struct RideLibraryRow: View {
 /// (issue #622).
 struct RideSearchField: View {
     @Binding var text: String
+    /// Issue #1022: "Search activities" while All rides lists every sport.
+    var prompt: LocalizedStringKey = "Search rides"
 
     var body: some View {
         HStack(spacing: CapyTheme.space8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(CapyTheme.faint)
-            TextField("Search rides", text: $text)
+            TextField(prompt, text: $text)
                 .foregroundStyle(CapyTheme.ink)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
