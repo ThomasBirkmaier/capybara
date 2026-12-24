@@ -23,11 +23,22 @@ public struct ExchangeQueries {
         let day: ExchangeData.Day
     }
 
+    /// Every day of every block, by calendar day and, within a day, in the order the sessions
+    /// began (`startTime`, issue #1117): a ride filed after the strength day of its date still
+    /// comes first when it was ridden in the morning.
     var placedDays: [PlacedDay] {
         data.blocks.flatMap { block in
             block.cycles.flatMap { cycle in cycle.days.map { PlacedDay(block: block, cycle: cycle, day: $0) } }
         }
-        .sorted { $0.day.date < $1.day.date }
+        .map { (placed: $0, day: calendar.startOfDay(for: $0.day.date), start: startTime($0.day)) }
+        .enumerated()
+        .sorted { lhs, rhs in
+            let left = lhs.element, right = rhs.element
+            if left.day != right.day { return left.day < right.day }
+            if left.start != right.start { return left.start < right.start }
+            return lhs.offset < rhs.offset
+        }
+        .map(\.element.placed)
     }
 
     // MARK: - Exercises
@@ -242,16 +253,22 @@ public struct ExchangeQueries {
         ])
     }
 
-    /// `exerciseId`: the exercise the set was logged for, whose load curve reads its e1RM.
-    func loggedSetValues(_ set: ExchangeData.Row, exerciseId: UUID?) -> JSONValue {
-        .compact([
+    /// `exerciseId`: the exercise the set was logged for, whose load curve reads its e1RM;
+    /// `priorSets`: the sets of it before this one that day (issue #1091), for `measuredKg`.
+    func loggedSetValues(_ set: ExchangeData.Row, exerciseId: UUID?, priorSets: Int = 0) -> JSONValue {
+        let fresh = data.reliableEstimate(set, exerciseId: exerciseId)
+        let measured = priorSets > 0 ? data.reliableEstimate(set, exerciseId: exerciseId, priorSets: priorSets) : nil
+        return .compact([
             "set": .integer(set.int("setIndex").map { $0 + 1 }),
             "reps": .integer(set.int("reps")),
             "weightKg": .decimal(set.double("weightKg")),
             "rpe": .decimal(set.double("rpe")),
             "durationSeconds": .decimal(set.double("durationSeconds")),
             "skipped": set.flag("skipped") ? .bool(true) : .null,
-            "e1rmKg": .decimal(data.reliableEstimate(set, exerciseId: exerciseId).map { ($0 * 10).rounded() / 10 })
+            "e1rmKg": .decimal(fresh.map { ($0 * 10).rounded() / 10 }),
+            "setsBefore": priorSets > 0 ? .integer(priorSets) : .null,
+            "measuredKg": measured.flatMap { value in fresh == value ? nil : value }
+                .map { .decimal(($0 * 10).rounded() / 10) } ?? .null
         ])
     }
 

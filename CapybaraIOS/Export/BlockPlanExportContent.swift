@@ -37,15 +37,19 @@ enum BlockExportSetCellBuilder {
     static func planCells(
         for exercise: PlannedExercise,
         plan: SetPlan,
+        row: Int,
         snapshot: StrengthSnapshot?,
         inputs: BlockExportInputs
     ) -> ExportSetCells.Cells {
         let context = context(for: exercise, unit: inputs.unit)
+        // Issue #1091: a later row at the same RPE is printed at its lighter weight.
         let range = context.isLoaded ? SessionSuggestions.range(
             for: exercise, plan: plan, allMetrics: inputs.allMetrics,
-            snapshot: snapshot, block: inputs.block, increment: inputs.stepKg, curves: inputs.curves
+            snapshot: snapshot, block: inputs.block, increment: inputs.stepKg, curves: inputs.curves,
+            priorSets: SetPosition.priorSets(beforeRow: row, of: exercise)
         ) : nil
-        return ExportSetCells.planCells(plan: plan, range: range, context: context)
+        // Review 26: a weight planned for the exercise swapped out isn't printed for the one done.
+        return ExportSetCells.planCells(plan: exercise.shownPlan(plan), range: range, context: context)
     }
 }
 
@@ -227,8 +231,10 @@ enum WeekSheetAssembler {
         inputs: BlockExportInputs,
         logged: [ExportWeekSheet.FilledSet?]? = nil
     ) -> [WeekSheetDocument.Row] {
-        let cells = exercise.resolvedSetPlans.map { plan in
-            BlockExportSetCellBuilder.planCells(for: exercise, plan: plan, snapshot: snapshot, inputs: inputs)
+        let cells = exercise.resolvedSetPlans.enumerated().map { row, plan in
+            BlockExportSetCellBuilder.planCells(
+                for: exercise, plan: plan, row: row, snapshot: snapshot, inputs: inputs
+            )
         }
         let groups = ExportWeekSheet.groups(cells)
         var lines: [Line]

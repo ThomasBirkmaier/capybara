@@ -24,7 +24,7 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
     /// (`Tests/CapybaraTrainingTests/Fixtures/stored-data-snapshot.txt`), which a test holds it to.
     /// A backup from a newer app may carry fields this one would drop without a word, so it is
     /// refused (`CodingError.newerApp`) rather than restored with gaps.
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 4
     /// The file extension of a backup file.
     public static let fileExtension = "capybackup"
 
@@ -125,6 +125,8 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
         var repeatedFromBlockId: UUID?
         var defaultTrainingWeekdaysRawValue: String
         var plannedOneRepMaxesData: Data?
+        /// Issue #1125 (schema version 4): absent in older backups.
+        var pinsBeforeAdoptionData: Data?
         var profileId: UUID?
     }
 
@@ -189,6 +191,8 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
         var note: String
         var statusRawValue: String
         var dailyFormDecisionRawValue: String?
+        /// Issue #1114 (schema version 3): absent in older backups.
+        var deletedExerciseMeasureRaw: String?
         var dayId: UUID?
     }
 
@@ -200,6 +204,8 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
         var rpe: Double?
         var durationSeconds: Double?
         var completedAt: Date?
+        /// Issue #1125 (schema version 4): absent in older backups.
+        var planSetIndex: Int?
         var exerciseId: UUID?
     }
 
@@ -297,6 +303,8 @@ nonisolated public struct TrainingBackup: Codable, Equatable, Sendable {
 nonisolated public extension TrainingBackup {
     nonisolated enum CodingError: LocalizedError, Equatable {
         case notABackup
+        /// The file's bytes aren't the ones that were written (issue #1114).
+        case damaged
         case newerFormat(Int)
         /// Issue #895: the format is known, but the stored data holds fields this app lacks.
         case newerApp
@@ -305,6 +313,8 @@ nonisolated public extension TrainingBackup {
             switch self {
             case .notABackup:
                 String(localized: "This file isn't a Capybara backup.")
+            case .damaged:
+                String(localized: "This backup file is damaged. Choose another one.")
             case .newerFormat(let version):
                 String(
                     localized: "A newer Capybara wrote this backup (format \(version)). Update the app first."
@@ -333,19 +343,36 @@ nonisolated public extension TrainingBackup {
     /// itself always starts with `{`, so the two forms can't be mistaken for each other.
     static let compressedMagic = Data("CPBZ".utf8)
 
-    /// The bytes of a backup file: `compressedMagic`, then the JSON of `encoded()` as raw DEFLATE
-    /// (performance review H5). The JSON of a backup shrinks to about a tenth, which is what each
+    /// The same with a checksum (issue #1114): after these bytes come the CRC-32 of the compressed
+    /// JSON (4 bytes, big-endian) and the compressed JSON. Without it a flipped bit could pass as
+    /// a slightly different backup.
+    static let checkedMagic = Data("CPBC".utf8)
+
+    /// The bytes of a backup file: `checkedMagic`, the checksum, then the JSON of `encoded()` as
+    /// raw DEFLATE (performance review H5). The JSON of a backup shrinks to about a tenth, which is what each
     /// session uploads to iCloud.
     func fileData() throws -> Data {
         let json = try encoded()
-        return Self.compressedMagic + (try (json as NSData).compressed(using: .zlib) as Data)
+        let payload = try (json as NSData).compressed(using: .zlib) as Data
+        let checksum = withUnsafeBytes(of: CRC32.checksum(payload).bigEndian) { Data($0) }
+        return Self.checkedMagic + checksum + payload
     }
 
-    /// The JSON of a backup file in either form: compressed (`fileData()`) or, as every backup
-    /// before performance review H5 was written, plain.
+    /// The JSON of a backup file in any form: compressed with a checksum (`fileData()`), compressed
+    /// without one (before issue #1114) or plain (before performance review H5).
     static func json(ofFile data: Data) throws -> Data {
-        guard data.starts(with: compressedMagic) else { return data }
-        let payload = Data(data.dropFirst(compressedMagic.count))
+        let payload: Data
+        if data.starts(with: checkedMagic) {
+            let checksum = data.dropFirst(checkedMagic.count).prefix(4)
+            payload = Data(data.dropFirst(checkedMagic.count + 4))
+            guard checksum.count == 4,
+                  checksum.reduce(UInt32(0), { $0 << 8 | UInt32($1) }) == CRC32.checksum(payload)
+            else { throw CodingError.damaged }
+        } else if data.starts(with: compressedMagic) {
+            payload = Data(data.dropFirst(compressedMagic.count))
+        } else {
+            return data
+        }
         do {
             return try Inflate.data(payload, limit: FileLimits.backupBytes)
         } catch is Inflate.TooLarge {

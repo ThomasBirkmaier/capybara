@@ -6,7 +6,12 @@ import Foundation
 /// reply line (or nil), so the protocol is tested without a process.
 public final class MCPServer {
     public static let name = "capybara"
-    public static let version = "1.47.0"
+    public static let version = "1.65.0"
+    /// Issue #1146: what this version changed, one sentence from its entry in `mcp-server.md`.
+    public static let changes = """
+        a focus may begin on a later day (focus.from): focus shows from, begun and the focus in force \
+        until then, validate_plan warns about a start day in the past.
+        """
     /// The newest protocol revision this server speaks; an older one the client asks for is echoed.
     public static let latestProtocolVersion = "2025-06-18"
     static let supportedProtocolVersions: Set<String> = ["2024-11-05", "2025-03-26", "2025-06-18"]

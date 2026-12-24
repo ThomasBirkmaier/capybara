@@ -5,10 +5,11 @@ import Foundation
 /// counts. Pure, from the exported plan and result alone (`InterchangeCyclingSession`), so the
 /// server never rebuilds a day.
 ///
-/// - Work intervals are the app's (`RideAnalysis.intervalIndices`) over the ridden targets
-///   (`InterchangeCyclingSession.riddenSegments`): segments whose power target reaches 90 % of the
-///   hardest one's. An interval left out (no ridden seconds) stays in its series as not done; the
-///   counts of the ride (`intervalCount`, `intervalsInTarget`) are the app's, over ridden ones.
+/// - Work intervals are the app's (`RideAnalysis.intervalIndices`) over the targets before any
+///   change by hand (`InterchangeCyclingSession.segmentsBeforeEfforts`, issue #1144): segments
+///   whose power target reaches 90 % of the hardest one's. An interval left out (no ridden seconds)
+///   stays in its series as not done; the counts of the ride (`intervalCount`, `intervalsInTarget`)
+///   are the app's, over ridden ones.
 /// - A series is a run of work intervals one after the other with the same length and the same
 ///   target as written, each two separated by the same recovery (the segments in between, by
 ///   length and target). A 30/15 ride of three sets is three series of ten; warm-up, cool-down and
@@ -24,7 +25,8 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
         public var plannedSeconds: Int
         public var seconds: Int
         public var skipped: Bool
-        /// The ridden target: ERG watts, else the middle of the power range.
+        /// The ridden target: ERG watts, else the middle of the power range; the mean over its seconds
+        /// when the rider moved it by hand while it ran (issue #1144).
         public var targetWatts: Int?
         public var avgPower: Double?
         public var avgHeartRate: Double?
@@ -77,6 +79,24 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
     /// The deepest cut of the heart-rate brake in force in one segment, in W (0 or negative);
     /// the heart-rate hold's segments (#936) are left out.
     public var brakeWatts: Int
+    /// Issue #1144: how the rider moved the efforts by hand, in order; empty without a move. One that
+    /// was replaced before any effort ran under it is left out.
+    public var effortSteps: [EffortStep]
+
+    /// The rider moved the running and every coming effort to `percent` of the plan (0 = back to it).
+    nonisolated public struct EffortStep: Equatable, Sendable {
+        /// The ridden second of the tap.
+        public var second: Int
+        public var percent: Int
+        /// The first work interval it counts for, 1-based among `intervals`; nil when none follows
+        /// (a steady ride).
+        public var interval: Int?
+        /// The tap came while an effort ran, not in a recovery before one.
+        public var duringEffort: Bool
+        /// The target of the first effort it counts for, as planned and as moved.
+        public var plannedWatts: Int?
+        public var targetWatts: Int?
+    }
 
     /// The digest of a ridden session; nil without a result.
     public init?(_ session: InterchangeCyclingSession) {
@@ -84,15 +104,21 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
         let written = InterchangeRidePlan.segments(from: session)
         let ridden = session.riddenSegments
         let results = Dictionary(result.segments.map { ($0.index, $0) }, uniquingKeysWith: { first, _ in first })
-        let workSet = RideAnalysis.intervalIndices(ridden)
+        let beforeEfforts = session.segmentsBeforeEfforts
+        let workSet = RideAnalysis.intervalIndices(beforeEfforts)
         let work = ridden.indices.filter { workSet.contains($0) }
         let numbers = Self.seriesNumbers(work, written: written)
+        let changes = (result.formChanges ?? []).map(\.rideFormChange)
+        let meanTargets = Self.meanTargets(
+            ridden, results: result.segments,
+            shifts: RideEfforts.shifts(changes) { session.resolvedSegments(changes: $0) }
+        )
         let rows = zip(work, numbers).map { index, number in
             let segment = results[index]
             return Interval(
                 index: index, series: number, plannedSeconds: written[index].seconds,
                 seconds: segment?.actualSeconds ?? 0, skipped: segment?.skipped ?? false,
-                targetWatts: RiddenSegments.targetWatts(ridden[index]),
+                targetWatts: meanTargets[index] ?? RiddenSegments.targetWatts(ridden[index]),
                 avgPower: segment?.avgPower, avgHeartRate: segment?.avgHeartRate, avgCadence: segment?.avgCadence,
                 inTarget: segment?.timeInTarget?.power ?? segment?.timeInTarget?.heartRate,
                 modeUsed: segment?.modeUsed
@@ -113,11 +139,61 @@ nonisolated public struct InterchangeRideDigest: Equatable, Sendable {
             ridden.indices.contains(segment.index) && ridden[segment.index].mode == .erg
                 && (segment.modeUsed == .free || segment.modeUsed == .mixed)
         }.count
-        let changes = (result.formChanges ?? []).map {
-            RideFormChange(segment: $0.segmentIndex, second: $0.atSecond, percent: $0.percent, watts: $0.watts)
-        }
         brakeWatts = ridden.indices.filter { !holds.contains($0) }
             .map { HeartRateBrake.cut(in: changes, segment: $0) }.min() ?? 0
+        effortSteps = Self.effortSteps(changes, work: work) { session.resolvedSegments(changes: $0) }
+    }
+
+    // MARK: - Efforts moved by hand
+
+    /// The moves that some effort ran under and that changed something, against the plan with the
+    /// form changes but without the heart-rate brake's cuts, as the ride screen counted them.
+    private static func effortSteps(
+        _ changes: [RideFormChange], work: [Int], resolve: ([RideFormChange]) -> [RideSegment]
+    ) -> [EffortStep] {
+        let form = changes.filter { !$0.isBrakeStep && !$0.isEffortChange }
+        let planned = resolve(form)
+        let moves = changes.filter(\.isEffortChange)
+        var steps: [EffortStep] = []
+        for (offset, move) in moves.enumerated() {
+            guard let percent = move.effortPercent, let moved = move.effortSegments, let first = moved.min() else {
+                continue
+            }
+            // The next tap came before the first of these efforts began.
+            if offset + 1 < moves.count, moves[offset + 1].segment < first { continue }
+            guard percent != steps.last?.percent ?? 0 else { continue }
+            let interval = work.firstIndex { $0 >= first && moved.contains($0) }
+            let shown = interval.map { work[$0] } ?? first
+            let target = resolve(form + [move])
+            steps.append(EffortStep(
+                second: move.second, percent: percent, interval: interval.map { $0 + 1 },
+                duringEffort: moved.contains(move.segment),
+                plannedWatts: planned.indices.contains(shown) ? RiddenSegments.targetWatts(planned[shown]) : nil,
+                targetWatts: target.indices.contains(shown) ? RiddenSegments.targetWatts(target[shown]) : nil
+            ))
+        }
+        return steps
+    }
+
+    /// Per segment moved by hand while it ran: its target averaged over its ridden seconds, so a tap
+    /// just before the end doesn't judge the whole interval by the new target.
+    private static func meanTargets(
+        _ ridden: [RideSegment], results: [InterchangeCyclingSession.SegmentResult], shifts: [RideMetrics.EffortShift]
+    ) -> [Int: Int] {
+        var means: [Int: Int] = [:]
+        var start = 0
+        for segment in results {
+            defer { start += segment.actualSeconds }
+            let own = shifts.filter { $0.segment == segment.index }
+            guard !own.isEmpty, segment.actualSeconds > 0, ridden.indices.contains(segment.index),
+                  let last = RiddenSegments.targetWatts(ridden[segment.index]) else { continue }
+            let missing = own.reduce(0.0) { sum, shift in
+                let before = min(max(shift.second - start, 0), segment.actualSeconds)
+                return sum + shift.watts * Double(before)
+            }
+            means[segment.index] = Int((Double(last) - missing / Double(segment.actualSeconds)).rounded())
+        }
+        return means
     }
 
     // MARK: - Series

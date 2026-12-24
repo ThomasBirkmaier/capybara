@@ -144,7 +144,7 @@ private struct LoadBlockTile: View {
                             Button { choose(block.id) } label: {
                                 Color.clear.contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.capyPress)
                         }
                     }
                 }
@@ -210,7 +210,8 @@ private struct LoadBlockMiniChart: View {
                     Text(block.window.start, format: .dateTime.month(.abbreviated))
                         .font(StatsChartStyle.axisFont)
                         .fontWeight(block.id == selectedID ? .semibold : .medium)
-                        .foregroundStyle(block.id == selectedID ? CapyTheme.ink : CapyTheme.faint)
+                        // The other blocks' months are read too: `muted`, not `faint` (2.4:1).
+                        .foregroundStyle(block.id == selectedID ? CapyTheme.ink : CapyTheme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)

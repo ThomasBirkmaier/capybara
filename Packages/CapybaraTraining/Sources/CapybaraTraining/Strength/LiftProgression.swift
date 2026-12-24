@@ -287,7 +287,8 @@ public enum LiftProgression {
                     to: &point, slots: slots, axis: axis, metric: metric,
                     context: RecordContext(
                         allMetrics: allMetrics, timeline: timeline, estimate: sources.estimate(for: metric),
-                        increment: step, oneRMIncrement: oneRMIncrement, calendar: sources.calendar
+                        increment: step, oneRMIncrement: oneRMIncrement, calendar: sources.calendar,
+                        testsRecords: sources.testsRecords
                     )
                 )
             }
@@ -320,6 +321,10 @@ public enum LiftProgression {
         /// The 1RM-derived range behind `weight`, when one was resolvable — nil when `weight`
         /// fell back to the manual value (no working 1RM).
         let range: WeightSuggestion.Range?
+        /// What the row ranks by: `weight` as a fresh set (issue #1091). A row planned at a rising
+        /// RPE to keep the weight (5 @ 7, 5 @ 7.5, 5 @ 8) stays the top set at its RPE, while
+        /// `weight` is what it is planned at after the sets before it.
+        let rankWeight: Double?
     }
 
     /// Resolves the day's planned top set across every matching slot and fills the plan-side
@@ -335,8 +340,9 @@ public enum LiftProgression {
         var pooled: [PooledPlan] = []
         var index = 0
         for slot in slots {
-            for plan in slot.resolvedSetPlans {
-                pooled.append(pooledPlan(plan, index: index, axis: axis, working: working, increment: increment))
+            for (row, plan) in slot.resolvedSetPlans.enumerated() {
+                let position = (index: index, priorSets: SetPosition.priorSets(beforeRow: row, of: slot))
+                pooled.append(pooledPlan(plan, at: position, axis: axis, working: working, increment: increment))
                 index += 1
             }
         }
@@ -357,20 +363,32 @@ public enum LiftProgression {
         }
     }
 
-    /// One planned row with its weight resolved per `PooledPlan.weight`'s rule for the axis.
+    /// One planned row with its weight resolved per `PooledPlan.weight`'s rule for the axis:
+    /// `position` is its pooled index and the sets of the lift before it that day.
     private static func pooledPlan(
-        _ plan: SetPlan, index: Int, axis: LiftAxis, working: Double?, increment: Double
+        _ plan: SetPlan, at position: (index: Int, priorSets: Int), axis: LiftAxis, working: Double?,
+        increment: Double
     ) -> PooledPlan {
+        let index = position.index
+        let priorSets = position.priorSets
         if axis.isLoaded {
             let range = WeightSuggestion.range(
+                oneRM: working, reps: plan.reps, targetRPE: plan.rpe, increment: increment, curve: axis.curve,
+                priorSets: priorSets
+            )
+            let fresh = WeightSuggestion.range(
                 oneRM: working, reps: plan.reps, targetRPE: plan.rpe, increment: increment, curve: axis.curve
             )
-            return PooledPlan(plan: plan, index: index, weight: range?.mid ?? plan.weight, range: range)
+            return PooledPlan(
+                plan: plan, index: index, weight: range?.mid ?? plan.weight, range: range,
+                rankWeight: fresh?.mid ?? plan.weight
+            )
         }
         if axis.isAddedWeight {
-            return PooledPlan(plan: plan, index: index, weight: plan.weight ?? 0, range: nil)
+            let weight = plan.weight ?? 0
+            return PooledPlan(plan: plan, index: index, weight: weight, range: nil, rankWeight: weight)
         }
-        return PooledPlan(plan: plan, index: index, weight: nil, range: nil)
+        return PooledPlan(plan: plan, index: index, weight: nil, range: nil, rankWeight: nil)
     }
 
     /// True when `lhs` outranks `rhs` for "planned top set": higher ranking measurement, then
@@ -392,7 +410,7 @@ public enum LiftProgression {
     /// #430) departs from the mirror: it ranks on the added weight (reps break ties, see
     /// `isBetterPlan`), though a set still counts as performed on reps.
     private static func plannedMeasurement(_ pooled: PooledPlan, axis: LiftAxis) -> Double {
-        if axis.isLoaded || axis.isAddedWeight { return pooled.weight ?? 0 }
+        if axis.isLoaded || axis.isAddedWeight { return pooled.rankWeight ?? 0 }
         if axis.target == .time { return pooled.plan.durationSeconds ?? 0 }
         return Double(pooled.plan.reps)
     }

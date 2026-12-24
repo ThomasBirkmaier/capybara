@@ -1,7 +1,7 @@
 import SwiftUI
 import CapybaraTraining
 
-/// "History of this unit ›" with the number of rides (issue #627): opens `RideHistoryScreen`
+/// "History of this session ›" with the number of rides (issue #627): opens `RideHistoryScreen`
 /// for `key`, pushed onto the Ride tab's path when `pushes`, else as a sheet. Shown by a ride's
 /// page once the unit has another ride. Issue #858: "History of this route ›" for the rides on
 /// one route, keyed by `RideHistory.routeKey`.
@@ -9,7 +9,7 @@ struct RideHistoryLink: View {
     /// `RideHistory.key` of the unit, or `RideHistory.routeKey` of a route.
     let key: String
     let rideCount: Int
-    var title: LocalizedStringKey = "History of this unit"
+    var title: LocalizedStringKey = "History of this session"
     /// Whether the screen sits on the Ride tab's path, which knows `RideRoute.history`.
     var pushes = false
 
@@ -32,7 +32,7 @@ struct RideHistoryLink: View {
                     .font(.capyRowTitle)
                     .foregroundStyle(CapyTheme.ink)
                 Spacer(minLength: 0)
-                Text("\(rideCount) rides")
+                Text(verbatim: CountText.rides(rideCount))
                     .font(.capyRowValue)
                     .foregroundStyle(CapyTheme.muted)
                 CapyRowChevron()
@@ -40,7 +40,7 @@ struct RideHistoryLink: View {
             .capyRowCard()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .sheet(isPresented: $showsSheet) {
             RideHistorySheet(key: key)
         }

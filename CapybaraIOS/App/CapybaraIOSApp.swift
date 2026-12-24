@@ -25,6 +25,7 @@ struct CapybaraIOSApp: App {
         let context = PersistenceController.shared.container.mainContext
         #if DEBUG
         DemoSeed.seedIfRequested(context: context)
+        DemoSeed.missLastSessionIfRequested(context: context)
         // The demo builds its own self-contained scenario; seeding the real catalog on top of it
         // would only add duplicate main lifts.
         let demoMode = CommandLine.arguments.contains("-seedDemoData")
@@ -55,6 +56,11 @@ struct CapybaraIOSApp: App {
         // Issue #962: a ride Live Activity left from a ride iOS ended or one finished elsewhere
         // goes; the picked-up ride keeps its own, which the hub updates from here on.
         RideLiveActivityController.endStale(keeping: day?.id)
+        // Issue #1058: the call-back an ended app left goes, unless the app picks a ride up; a ride
+        // that runs on sets it again, one let go takes it away. Issue #1112 (review CR12): the
+        // application's state can't be read this early in the launch (it reads as active), so
+        // any picked-up ride keeps it.
+        SensorHub.shared.callBack.clearLeftOver(keepsPending: day != nil)
         guard let day else { return }
         // A free ride steers from its own settings, a planned one from its segments.
         SensorHub.shared.resumeRideAtLaunch(
@@ -83,14 +89,21 @@ struct CapybaraIOSApp: App {
     private static let firstLaunchDateKey = "firstLaunchDate"
 
     /// Seeds the "Starter block" (issue #261) exactly once — gated on no `TrainingBlock` existing
-    /// yet, so it never re-appears after the athlete deletes it or builds their own. Runs after
-    /// `ExerciseCatalog.seedDefaults` since it resolves exercises by catalog key.
+    /// yet and on a write-once flag, so it never re-appears after the athlete deletes it or builds
+    /// their own (review 28). Runs after `ExerciseCatalog.seedDefaults` since it resolves
+    /// exercises by catalog key.
     private static func seedStarterBlockIfNeeded(context: ModelContext) {
         let blockCount = try? context.fetchCount(FetchDescriptor<TrainingBlock>())
-        guard FirstLaunchSeedGate.shouldSeed(existingCount: blockCount) else { return }
+        let defaults = UserDefaults.standard
+        let seededKey = FirstLaunchSeedGate.starterBlockSeededKey
+        if FirstLaunchSeedGate.marksStarterBlockSeeded(existingCount: blockCount, seeded: false) {
+            defaults.set(true, forKey: seededKey)
+        }
+        guard FirstLaunchSeedGate.shouldSeedStarterBlock(
+            existingCount: blockCount, seededBefore: defaults.bool(forKey: seededKey)
+        ) else { return }
         let profiles = (try? context.fetch(FetchDescriptor<AthleteProfile>())) ?? []
         guard let profile = profiles.ownProfile else { return }
-        let defaults = UserDefaults.standard
         let referenceDate: Date
         if let stored = defaults.object(forKey: firstLaunchDateKey) as? Date {
             referenceDate = stored
@@ -98,10 +111,13 @@ struct CapybaraIOSApp: App {
             referenceDate = Date()
             defaults.set(referenceDate, forKey: firstLaunchDateKey)
         }
-        StarterBlockSeeder.seed(
+        let seeded = StarterBlockSeeder.seed(
             profile: profile, context: context, referenceDate: referenceDate,
             name: String(localized: "Starter block")
         )
+        if FirstLaunchSeedGate.marksStarterBlockSeeded(existingCount: blockCount, seeded: seeded != nil) {
+            defaults.set(true, forKey: seededKey)
+        }
     }
 
     var body: some Scene {

@@ -36,11 +36,15 @@ SOURCES = PACKAGE / "Sources/CapybaraTraining"
 HELPER = SOURCES / "Support/MutationSwitch.swift"
 DEFAULT_SANDBOX = "/tmp/capybara-mutation-sandbox"
 
-# Folders whose logic is worth mutating. Models and Persistence are SwiftData declarations.
-SCOPE_DIRS = [
-    "Strength", "Cycling", "Load", "Activities", "Session", "Support", "Domain", "Sensors",
-    "FitExport", "Interchange", "Backup",
-]
+# Every folder of the package is in scope but these: Models and Persistence are SwiftData
+# declarations. Listing the ones left out means a new folder (as GarminEdge and Focus were) is
+# mutated without anyone remembering to add it (code review A15).
+EXCLUDED_DIRS = {"Models", "Persistence"}
+
+
+def scope_dirs(root: Path) -> list[str]:
+    return sorted(p.name for p in (root / SOURCES).iterdir() if p.is_dir() and p.name not in EXCLUDED_DIRS)
+
 # Pure data tables: a changed number there is a changed table entry, not a logic bug.
 EXCLUDED_FILES = re.compile(r"ExerciseCatalog\+.*Entries\.swift$|FitExerciseCategory\.swift$|MutationSwitch\.swift$")
 
@@ -350,7 +354,7 @@ FOCUS_SETS = {
 def in_scope_files(root: Path, focus: str | None = None) -> list[Path]:
     files = []
     pattern = FOCUS_SETS[focus] if focus else None
-    for folder in SCOPE_DIRS:
+    for folder in scope_dirs(root):
         for path in sorted((root / SOURCES / folder).rglob("*.swift")):
             if EXCLUDED_FILES.search(path.name):
                 continue
@@ -690,9 +694,14 @@ def build_until_green(
             time.sleep(pause)  # give the other work on the machine room between rounds
         instrument(sandbox, originals, sites)
         started = time.time()
+        if attempt == 1:
+            # The package's second module, which two files of the main one import; the
+            # whole-module pass below finds it through -I (code review A15).
+            run(["nice", "-n", "10", "swift", "build", "--target", "CapybaraDesignTokens"], cwd=package)
         # One cheap whole-module pass first: it reports the type errors and the definite-initialisation
         # errors of every file at once, where `swift build` stops at the first failing batch.
         result = run(["nice", "-n", "10", "xcrun", "swiftc", "-emit-sil", "-o", "/dev/null", *SIL_CHECK_FLAGS,
+                      "-I", str(package / ".build/debug/Modules"), "-I", str(package / ".build/debug"),
                       *sorted(str(p) for p in (package / "Sources/CapybaraTraining").rglob("*.swift"))],
                      cwd=package, check=False)
         if result.returncode == 0 or not ERROR_LINE.search(ANSI.sub("", result.stdout)):

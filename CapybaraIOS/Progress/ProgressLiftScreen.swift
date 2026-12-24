@@ -25,7 +25,7 @@ struct ProgressLiftScreen: View {
     private var storeChanges = StoreChanges.shared
     /// Bumped by a "Not now" on a factor offer, so the due offers are read again.
     @State private var factorDeclines = 0
-    /// Issue #734: the athlete's load curves, learned once for the factor offers.
+    /// Issue #734: the athlete's load curves, learned once per store change.
     @State private var curveMemo = LoadCurveMemo()
 
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 200
@@ -71,8 +71,9 @@ struct ProgressLiftScreen: View {
         // Issue #714: the lift's own profile, a coached athlete's when the tab shows theirs.
         let profile = exercise.profile ?? profiles.ownProfile
         let snapshots = allPhysiology.filter { $0.profile?.id == profile?.id }
-        // Issue #734: the athlete's load curves.
-        let curves = LoadCurves.learned(for: profile)
+        // Issue #734: the athlete's load curves, learned once per store change for the trend and
+        // the factor offers alike.
+        let curves = curveMemo.curves(for: profile, token: storeChanges.generation)
         trend = ProgressTrend.liftTrends(
             lifts: [exercise], blocks: blocks.filter { $0.profile?.id == profile?.id },
             allMetrics: allMetrics, snapshots: snapshots,
@@ -151,7 +152,10 @@ struct ProgressLiftScreen: View {
         of lift: Exercise, library: [Exercise], profile: AthleteProfile?
     ) -> [FactorEstimate.VariationFactor] {
         _ = factorDeclines
-        return FactorEstimate.variationFactors(library, curves: curveMemo.curves(for: profile)).values
+        // Only this lift and its own variations: the others' factors would be learned and dropped.
+        let own = library.filter { $0.id == lift.id || $0.oneRMBaseExerciseId == lift.id }
+        let curves = curveMemo.curves(for: profile, token: storeChanges.generation)
+        return FactorEstimate.variationFactors(own, curves: curves).values
             .filter { $0.baseId == lift.id && VariationFactorDeclines.offer(for: $0) != nil }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -169,6 +173,9 @@ struct ProgressLiftScreen: View {
             let trend = ExerciseHistoryView.trend(series.points) { $0.firstWorkingSetRPE }
             let values = series.points.compactMap(\.firstWorkingSetRPE)
                 + trend.joined().flatMap { sample in [sample.low, sample.high] }
+            let now = Date()
+            let dates = ExerciseHistory.dateDomain(dates: series.points.map(\.date))
+                ?? now...now.addingTimeInterval(86_400)
             StatsChartCard("RPE at \(weight)", detail: String(localized: "first working set")) {
                 Chart {
                     StatsTrendMarks.trend(trend, formatted: { IOSFormat.rpe($0) })
@@ -185,7 +192,8 @@ struct ProgressLiftScreen: View {
                         StatsLegendKey(kind: .dayDots, label: singleDaysLabel)
                     }
                 }
-                .chartXAxis { StatsChartStyle.quietAxis }
+                .chartXScale(domain: dates)
+                .chartXAxis { StatsChartStyle.dateAxis(dates) }
                 .chartYScale(domain: StatsChartScale.valueDomain(values))
                 .chartYAxis { StatsChartStyle.quietAxis }
                 .chartReadout(Date.self) { date in

@@ -216,6 +216,30 @@ struct BlockOverviewTests {
         #expect(!accessories.contains { $0.id == curl.id || $0.id == row.id })
     }
 
+    @Test("bodyweight + weight compares the added weight, then the reps (review 53)")
+    func sr_4f5a63f5_ak_c524_addedWeightBeforeReps() throws {
+        var store = try makeStore()
+        let pullUp = exercise("Weighted Pull-Up", kind: .accessory, load: .bodyweightPlus, store: &store)
+        let dip = exercise("Weighted Dip", kind: .accessory, load: .bodyweightPlus, store: &store)
+        for index in 0..<2 {
+            let cycle = week("W\(index + 1)", order: index, store: store)
+            let trainingDay = day(cycle, 10 + index * 7, store: store)
+            let pull = index == 0 ? Logged(weight: 5, reps: 8, rpe: 8) : Logged(weight: 20, reps: 5, rpe: 8)
+            slot(pullUp, on: trainingDay, sets: [pull], store: store)
+            slot(dip, on: trainingDay, sets: [Logged(weight: 10, reps: 8 + index * 2, rpe: 8)], store: store)
+        }
+
+        let accessories = review(store).progress.accessories
+        let pull = try #require(accessories.first { $0.id == pullUp.id })
+        #expect(pull.start == .addedWeight(weight: 5, reps: 8))
+        #expect(pull.end == .addedWeight(weight: 20, reps: 5))
+        #expect(close(pull.relativeChange, 3))
+        #expect(pull.direction == .rising)
+        let dips = try #require(accessories.first { $0.id == dip.id })
+        #expect(close(dips.relativeChange, 0.25))
+        #expect(dips.direction == .rising)
+    }
+
     @Test("from 2 % a change counts as stronger or weaker")
     func sr_4f5a63f5_ak_vz7z_twoPercentThreshold() {
         #expect(BlockReview.direction(of: 0.02) == .rising)
@@ -358,5 +382,29 @@ struct BlockOverviewTests {
             }
         }
         #expect(close(review(store).sessions.perWeek, 3))
+    }
+
+    @Test("a week of the plan counts as the whole weeks its sessions span, so a long one isn't one week")
+    func sr_f3a630b8_ak_td4m_sessionsPerSevenDays() throws {
+        // One week of the plan whose seven sessions span eleven days: two weeks.
+        var long = try makeStore()
+        let squat = exercise("Squat", kind: .mainLift, store: &long)
+        let cycle = week("W1–2", order: 0, store: long)
+        for number in [10, 11, 12, 14, 16, 18, 20] {
+            slot(squat, on: day(cycle, number, store: long), sets: sets(100, 5), store: long)
+        }
+        #expect(close(review(long).sessions.perWeek, 3.5))
+
+        // A block from a Thursday (day 7), three sessions a week, each week reaching into the
+        // next calendar week, and the last session moved a day past its week's end: still three.
+        var thursday = try makeStore()
+        let bench = exercise("Bench Press", kind: .mainLift, store: &thursday)
+        for index in 0..<3 {
+            let cycle = week("W\(index + 1)", order: index, store: thursday)
+            for offset in index == 2 ? [0, 2, 7] : [0, 2, 5] {
+                slot(bench, on: day(cycle, 7 + index * 7 + offset, store: thursday), sets: sets(80, 5), store: thursday)
+            }
+        }
+        #expect(close(review(thursday).sessions.perWeek, 3))
     }
 }

@@ -35,12 +35,6 @@ enum RideHoldText {
         RideFormat.range(segment.heartRate, unit: TargetCorridor.Metric.heartRate.unit, none: "")
     }
 
-    /// "Next: Endurance · 40:00 · ♥ heart-rate hold" — the live ride's next segment.
-    static func nextLine(_ next: RideSegment) -> String {
-        let line = String(localized: "Next: \(next.name) · \(RideFormat.clock(next.seconds))")
-        return next.holdsHeartRate ? "\(line) · \(String(localized: "♥ heart-rate hold"))" : line
-    }
-
     /// The plan's footnote under the table.
     static let footnote = String(localized: """
         ♥ The trainer follows your heart rate here: from minute 8 it lowers the watts by 5 W when \
@@ -48,11 +42,18 @@ enum RideHoldText {
         of your FTP. You can switch it off during the ride.
         """)
 
-    /// A library template with a hold, for an athlete without an LTHR.
+    /// A library template with a hold, for an athlete without an LTHR: a link that opens the
+    /// power profile (issue #1098).
     static let needsThreshold = String(localized: """
-        The heart-rate hold needs your FTP and LTHR. Until both are in your power profile in \
-        Progress › Bike, these segments ride without it.
+        The heart-rate hold needs your FTP and LTHR. Enter them in your power profile; until then \
+        these segments ride without it.
         """)
+
+    /// Some segments of a template are written relative to a value the power profile lacks: a link
+    /// that opens it (issue #1098).
+    static let needsPowerProfile = String(
+        localized: "Some segments ride without a power target. Enter your power profile."
+    )
 
     /// The live status line.
     static func status(_ status: HeartRateHold.Status, band: TargetCorridor.Range?) -> String {

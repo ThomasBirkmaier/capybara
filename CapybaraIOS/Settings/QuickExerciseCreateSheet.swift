@@ -63,6 +63,7 @@ struct QuickExerciseCreateSheet: View {
                     .capyListRow()
                     if draft.measure == .weight {
                         Toggle("Has its own 1RM", isOn: $draft.hasOneRM)
+                            .tint(CapyTheme.controlTint)
                             .capyListRow()
                     }
                 } header: {
@@ -134,7 +135,7 @@ struct QuickExerciseCreateSheet: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .capyListRow()
     }

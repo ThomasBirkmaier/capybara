@@ -207,6 +207,28 @@ struct InterchangeWeeklySeriesTests {
         return day
     }
 
+    /// Review import 5: the free rides from the Bike tab share one container cycle over any dates;
+    /// they count one row per calendar week, not one row for all of them.
+    @Test func sr_c88d9f6b_ak_kywm_freeRidesCountPerCalendarWeek() throws {
+        let graph = try makeGraph([])
+        let context = graph.container.mainContext
+        graph.block.holdsFreeRides = true
+        let cycle = TrainingCycle()
+        cycle.block = graph.block
+        context.insert(cycle)
+        _ = addRide(to: cycle, day: 2, minutes: 30, watts: 200, kilojoules: 360, context: context)
+        _ = addRide(to: cycle, day: 30, minutes: 60, watts: 100, kilojoules: 360, context: context)
+        _ = addRide(to: cycle, day: 30, minutes: 20, watts: nil, kilojoules: nil, context: context)
+        context.saveChanges()
+
+        let rows = series(graph).rides
+        let columns = InterchangeWeeklySeries.Columns().rides
+        let counts = rows.map { row in columns.firstIndex(of: "rides").map { row[$0] } }
+        #expect(counts == [.int(1), .int(2)])
+        let starts = rows.map { row in columns.firstIndex(of: "weekStart").map { row[$0] } }
+        #expect(starts.first == .string(InterchangeExportEncoder.formatDate(Self.date(2))))
+    }
+
     /// Issue #678: the ride row is read from the stored results, not from a second analysis of
     /// every ride. It has to say what the exported results say.
     @Test func sr_c88d9f6b_ak_s5gx_rideRowEqualsTheExportedResults() throws {
@@ -253,6 +275,32 @@ struct InterchangeWeeklySeriesTests {
         ])
         let rows = try #require(series(graph).lifts[graph.squat.id.uuidString])
         #expect(rows.map { column("deload", of: $0) } == [.int(0), .int(0), .int(1), .int(1)])
+    }
+
+    @Test("a block whose plan marks its weeks isn't guessed by volume, and the marks are exported (review 56)")
+    func sr_c88d9f6b_ak_fwtj_markedWeeksAreNotGuessed() throws {
+        let graph = try makeGraph([
+            WeekSpec(name: "Week 1", sets: [(5, 100, 7)]),
+            WeekSpec(name: "Week 2", sets: fullWeek),
+            WeekSpec(name: "Week 3", sets: fullWeek),
+            WeekSpec(name: "Week 4", sets: [(5, 100, 7)])
+        ])
+        let cycles = graph.block.sortedCycles
+        cycles[0].isDeload = false
+        cycles[3].isDeload = true
+        let rows = try #require(series(graph).lifts[graph.squat.id.uuidString])
+        #expect(rows.map { column("deload", of: $0) } == [.int(0), .int(0), .int(0), .int(1)])
+
+        cycles[0].isDeload = nil
+        let onlyOneMarked = try #require(series(graph).lifts[graph.squat.id.uuidString])
+        #expect(onlyOneMarked.map { column("deload", of: $0) } == [.int(0), .int(0), .int(0), .int(1)])
+
+        cycles[0].isDeload = false
+        let export = InterchangeExportBuilder.build(
+            profile: try #require(graph.squat.profile), exercises: graph.exercises, snapshots: graph.snapshots, blocks: [graph.block],
+            metadata: .init(exportedAt: Self.date(40), appVersion: "1", unitPreference: .kg)
+        )
+        #expect(export.blocks.first?.cycles.map(\.deload) == [false, nil, nil, true])
     }
 
     @Test("with an even number of weeks the median lies between the two middle ones")

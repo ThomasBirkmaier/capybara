@@ -72,6 +72,9 @@ struct TrainingNowCard: View {
     let unit: UnitSystem
     /// Per-set suggestion range (top set/backoff plans give each set its own).
     let suggestionFor: (LoggedSet) -> WeightSuggestion.Range?
+    /// The 1RM the planned weights derive from; the day-form hint (issue #1091) reads the day's
+    /// level against it. nil hides the hint.
+    let plannedOneRM: Double?
     /// Destructive entries call into the host, which confirms first.
     let actions: ExerciseCardActions
     let backTo: TrainingBackTo?
@@ -79,9 +82,18 @@ struct TrainingNowCard: View {
     var weightStepKg: Double?
 
     @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = CapyType.heroCompactSize
+    /// Half the cap height of the exercise's name (17 pt headline: 12 pt caps).
+    @ScaledMetric(relativeTo: .headline) private var capMiddle: CGFloat = 6
     /// Issue #606: the set bar the athlete tapped; its values show in a line below the strip
     /// until the same bar is tapped again.
     @State private var selectedSetID: UUID?
+    /// Issue #1095: the questions this card asks at its own menus before it skips the exercise,
+    /// removes it, or deletes a set. The name is kept up front: the dialog re-renders while it
+    /// closes, after a removed exercise is already gone.
+    @State private var asksSkip = false
+    @State private var removalName: String?
+    @State private var setToDelete: (set: LoggedSet, number: Int)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Issue #734: the athlete's load curves, set by the session screen.
     @Environment(\.loadCurves) private var loadCurves
@@ -121,6 +133,20 @@ struct TrainingNowCard: View {
                 if !exercise.sortedLoggedSets.isEmpty {
                     VStack(alignment: .leading, spacing: CapyTheme.space8) {
                         setBars
+                            // Issue #1095: asked at the strip, which stays while the set's line folds away.
+                            .confirmationDialog(
+                                Text("Delete set \(setToDelete?.number ?? 0)?"),
+                                isPresented: Binding(
+                                    get: { setToDelete != nil }, set: { if !$0 { setToDelete = nil } }
+                                ),
+                                titleVisibility: .visible
+                            ) {
+                                Button("Delete", role: .destructive) {
+                                    CapyHaptics.play(.deleteConfirmed)
+                                    if let pending = setToDelete { actions.deleteSet(pending.set, false) }
+                                    setToDelete = nil
+                                }
+                            }
                         if let selected = selectedSet {
                             setDetail(selected)
                                 .transition(.capyHint(reduceMotion: reduceMotion))
@@ -132,55 +158,6 @@ struct TrainingNowCard: View {
                 }
             }
         }
-        // Issue #543: an answer given before a relaunch comes back (a taken suggestion re-stages
-        // its weights on the open sets).
-        .task(id: exercise.id) {
-            guard let weightStepKg, !isSkipped else { return }
-            model.restoreDailyForm(
-                for: exercise, stepKg: weightStepKg, curves: loadCurves,
-                plannedWeight: plannedWeight, suggestion: suggestionFor
-            )
-        }
-    }
-
-    // MARK: - Header
-
-    private var progressText: String {
-        if isSkipped { return String(localized: "Skipped") }
-        if TrainingSessionModel.isExerciseDone(exercise) { return String(localized: "Done") }
-        guard let progress = TrainingSessionModel.setProgress(for: exercise) else {
-            return String(localized: "No sets yet")
-        }
-        return String(localized: "Set \(progress.current) of \(progress.total)")
-    }
-
-    private var header: some View {
-        Menu {
-            ExerciseOptionsMenuItems(
-                exercise: exercise, model: model, actions: actions, includesUndoDelete: true
-            )
-        } label: {
-            HStack(spacing: CapyTheme.space8) {
-                ExerciseAccentDot(accent: accent, glows: true)
-                Text(name)
-                    .font(.capyCardTitle)
-                    .foregroundStyle(CapyTheme.ink)
-                    .lineLimit(1)
-                Spacer(minLength: CapyTheme.space8)
-                Text(progressText)
-                    .font(.capyRowSubtitle)
-                    .foregroundStyle(CapyTheme.muted)
-                    .lineLimit(1)
-                Image(systemName: "ellipsis")
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.muted)
-            }
-            .frame(minHeight: CapyTheme.minTarget)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("\(name), \(progressText)"))
-        .accessibilityHint(Text("Exercise options"))
     }
 
     // MARK: - Hero
@@ -201,11 +178,21 @@ struct TrainingNowCard: View {
                             .font(.capyRowSubtitle)
                             .foregroundStyle(CapyTheme.muted)
                     }
+                    if let lastWeek = lastWeekLine(activeSet) {
+                        HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space4) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.capyCaption)
+                                .accessibilityHidden(true)
+                            Text(lastWeek)
+                        }
+                        .font(.capyRowSubtitle)
+                        .foregroundStyle(CapyTheme.muted)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
             .accessibilityHint(Text("Change weight, reps and RPE"))
         } else {
             Text(statusTitle)
@@ -246,7 +233,7 @@ struct TrainingNowCard: View {
                 }
                 ValueUnitText(
                     values.reps.formatted(),
-                    unit: showsWeight ? nil : String(localized: "reps"),
+                    unit: showsWeight ? nil : CountCaption.reps(values.reps),
                     size: heroValueSize
                 )
             }
@@ -260,8 +247,8 @@ struct TrainingNowCard: View {
     /// "AMRAP · RPE 8 · Suggestion 120–125 kg" — whatever of it the plan has.
     private func quietLine(_ set: LoggedSet) -> String? {
         var parts: [String] = []
-        if exercise.plannedSets > 0 {
-            let plan = exercise.plan(forSet: set.setIndex)
+        // Review 28: a set added beyond the plan has no plan line of its own.
+        if let plan = exercise.displayedPlan(for: set) {
             if plan.isAMRAP(for: target) {
                 parts.append(String(localized: "AMRAP"))
             }
@@ -279,14 +266,13 @@ struct TrainingNowCard: View {
 
     // MARK: - Day form (issue #511)
 
-    /// The day-form suggestion after the first working set, once per exercise (taken or
-    /// dismissed retires it, and the answer is kept, issue #543).
+    /// The day-form suggestion after the sets logged so far (issue #1091): read again after
+    /// every set, quiet while it matches what the open sets show, and gone for the rest of the
+    /// exercise once dismissed (the answer is kept, issue #543).
     private var dailyForm: DailyForm.Suggestion? {
-        guard let weightStepKg, !isSkipped,
-              exercise.dailyFormDecision == nil,
-              !model.dailyFormResolved.contains(exercise.id) else { return nil }
-        return DailyForm.suggestion(
-            for: exercise, stepKg: weightStepKg, excluding: model.touched, curves: loadCurves,
+        guard let weightStepKg else { return nil }
+        return model.dailyForm(
+            for: exercise, oneRM: plannedOneRM, stepKg: weightStepKg, curves: loadCurves,
             plannedWeight: plannedWeight
         )
     }
@@ -316,6 +302,8 @@ struct TrainingNowCard: View {
             }
         }
         .frame(height: Self.barHeight, alignment: .bottom)
+        // Issue #1092: picking or letting go of a set's bar clicks, as a picker does.
+        .capyHaptic(.toggle, trigger: selectedSetID)
     }
 
     /// The strip's height: the next set stands this tall, a later one `laterBarHeight`.
@@ -346,6 +334,8 @@ struct TrainingNowCard: View {
                         .padding(-3)
                 }
             }
+            // Issue #1092: the picked bar lifts a little, like a thing taken out of a row.
+            .offset(y: isSelected && !reduceMotion ? -2 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             // Review L40: more to hit above and below, without moving the row.
             .padding(.vertical, Self.barHitSlop)
@@ -358,7 +348,7 @@ struct TrainingNowCard: View {
         } label: {
             bar
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(setLabel(set, number: number, isDone: isDone))
         .accessibilityHint(Text(isSelected ? "Hides this set's values" : "Shows this set's values"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -415,7 +405,7 @@ struct TrainingNowCard: View {
                         .frame(minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 Menu {
                     setMenu(set, isDone: isDone)
                 } label: {
@@ -425,7 +415,7 @@ struct TrainingNowCard: View {
                         .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityLabel(Text("Set options"))
             }
         }
@@ -456,7 +446,7 @@ struct TrainingNowCard: View {
                 : IOSFormat.weight(weight, unit: unit)
             parts.append("\(text) \(unit.unitLabel) × \(values.reps)")
         } else {
-            parts.append(String(localized: "\(values.reps) reps"))
+            parts.append(CountText.reps(values.reps))
         }
         if values.rpe > 0 {
             parts.append(String(localized: "RPE \(IOSFormat.rpe(values.rpe))"))
@@ -485,7 +475,7 @@ struct TrainingNowCard: View {
             }
         }
         Button(role: .destructive) {
-            actions.deleteSet(set, false)
+            confirmingActions.deleteSet(set, false)
         } label: {
             Label("Delete set", systemImage: "trash")
         }
@@ -502,7 +492,7 @@ struct TrainingNowCard: View {
                 : IOSFormat.weight(set.weight, unit: unit)
             return Text("Set \(number), \(weight) \(unit.unitLabel) × \(set.reps)")
         }
-        return Text("Set \(number), \(set.reps) reps")
+        return Text("Set \(number), \(CountText.reps(set.reps))")
     }
 
     // MARK: - Back to
@@ -521,6 +511,156 @@ struct TrainingNowCard: View {
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
+    }
+}
+
+// MARK: - Header (issue #1095), outside the struct so its body stays within the lint limit
+
+extension TrainingNowCard {
+    private var progressText: String {
+        if isSkipped { return String(localized: "Skipped") }
+        if TrainingSessionModel.isExerciseDone(exercise) { return String(localized: "Done") }
+        guard let progress = TrainingSessionModel.setProgress(for: exercise) else {
+            return String(localized: "No sets yet")
+        }
+        return String(localized: "Set \(progress.current) of \(progress.total)")
+    }
+
+    private var header: some View {
+        Menu {
+            ExerciseOptionsMenuItems(
+                exercise: exercise, model: model, actions: confirmingActions, includesUndoDelete: true
+            )
+        } label: {
+            headerLabel
+                .frame(minHeight: CapyTheme.minTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.capyPress)
+        .accessibilityLabel(Text("\(name), \(progressText)"))
+        .accessibilityHint(Text("Exercise options"))
+        .confirmationDialog(Text("Skip \(name)?"), isPresented: $asksSkip, titleVisibility: .visible) {
+            Button("Skip", role: .destructive) { actions.skip() }
+        } message: {
+            Text("Logged sets are kept; undo it from this menu.")
+        }
+        .confirmationDialog(
+            Text("Remove \(removalName ?? name)?"),
+            isPresented: Binding(get: { removalName != nil }, set: { if !$0 { removalName = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                // The name stays until the dialog has closed: it re-renders after the exercise is gone.
+                CapyHaptics.play(.deleteConfirmed)
+                actions.remove()
+            }
+        } message: {
+            Text("It was added in this session and has no logged sets.")
+        }
+    }
+
+    /// Name and "Set 1 of 3" side by side; at the accessibility sizes the name wraps and the set
+    /// stands under it, so neither is cut to "Bench…" or "Set 1 of…" (issue #1095).
+    @ViewBuilder
+    private var headerLabel: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                VStack(alignment: .leading, spacing: CapyTheme.space4) {
+                    HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                        onNameLine(ExerciseAccentDot(accent: accent, glows: true))
+                        headerName
+                    }
+                    headerProgress
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                onNameLine(headerMenuMark)
+            }
+        } else {
+            HStack(spacing: CapyTheme.space8) {
+                ExerciseAccentDot(accent: accent, glows: true)
+                headerName
+                Spacer(minLength: CapyTheme.space8)
+                headerProgress
+                headerMenuMark
+            }
+        }
+    }
+
+    /// Puts a mark on the middle of the name's first line, however many lines the name takes.
+    private func onNameLine(_ mark: some View) -> some View {
+        let lift = capMiddle
+        return mark.alignmentGuide(.firstTextBaseline) { dimension in dimension[VerticalAlignment.center] + lift }
+    }
+
+    private var headerName: some View {
+        Text(name)
+            .font(.capyCardTitle)
+            .foregroundStyle(CapyTheme.ink)
+            .capySingleLine(wrapsTo: 3)
+            .multilineTextAlignment(.leading)
+    }
+
+    private var headerProgress: some View {
+        Text(progressText)
+            .font(.capyRowSubtitle)
+            .foregroundStyle(CapyTheme.muted)
+            .capySingleLine(wrapsTo: 2)
+    }
+
+    private var headerMenuMark: some View {
+        Image(systemName: "ellipsis")
+            .font(.capyCaption.weight(.semibold))
+            .foregroundStyle(CapyTheme.muted)
+    }
+
+    /// The host's actions, with skip, remove and a set's delete asked first, here (issue #1095).
+    private var confirmingActions: ExerciseCardActions {
+        ExerciseCardActions(
+            openLog: actions.openLog,
+            reopen: actions.reopen,
+            deleteSet: { set, _ in
+                let number = (exercise.sortedLoggedSets.firstIndex { $0.id == set.id } ?? 0) + 1
+                setToDelete = (set, number)
+            },
+            addSet: actions.addSet,
+            undoDelete: actions.undoDelete,
+            substitute: actions.substitute,
+            startHoldAndLog: actions.startHoldAndLog,
+            skip: { asksSkip = true },
+            unskip: actions.unskip,
+            showStatistics: actions.showStatistics,
+            remove: { removalName = name },
+            quickLog: actions.quickLog,
+            edit: actions.edit
+        )
+    }
+}
+
+// The last-week line, outside the struct so its body stays within the lint limit.
+extension TrainingNowCard {
+    /// "Last week 120 kg × 5 · RPE 8", "Last week 12 reps", "Last week 0:45 · RPE 9": the same
+    /// set on the same day of the week before, a quiet reference (SR-115378); nil in a block's
+    /// first week, for a set added this week or one skipped last week.
+    private func lastWeekLine(_ set: LoggedSet) -> String? {
+        guard let last = model.previousWeekSet(for: set, exercise: exercise) else { return nil }
+        var parts: [String] = []
+        if target == .time {
+            if let seconds = last.durationSeconds { parts.append(IOSFormat.hold(seconds)) }
+        } else if let reps = last.reps {
+            if load.recordsWeight, let weight = last.weight {
+                let shown = load.isAddedWeight
+                    ? IOSFormat.addedWeight(weight, unit: unit)
+                    : IOSFormat.weight(weight, unit: unit)
+                parts.append("\(shown) \(unit.unitLabel) × \(reps)")
+            } else {
+                parts.append(CountText.reps(reps))
+            }
+        }
+        if let rpe = last.rpe, rpe > 0 {
+            parts.append(String(localized: "RPE \(IOSFormat.rpe(rpe))"))
+        }
+        guard !parts.isEmpty else { return nil }
+        return String(localized: "Last week \(parts.joined(separator: " · "))")
     }
 }

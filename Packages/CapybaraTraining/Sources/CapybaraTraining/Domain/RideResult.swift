@@ -200,7 +200,7 @@ nonisolated public struct RideResult: Codable, Equatable, Sendable {
     /// where the recording has none.
     public mutating func applyMeasurements(
         _ samples: RideSamples, spans: [RideMetrics.Span], planned: [RideSegment],
-        brakeSteps: [RideFormChange] = []
+        brakeSteps: [RideFormChange] = [], effortShifts: [RideMetrics.EffortShift] = []
     ) {
         guard samples.hasValues else { return }
         let totals = RideMetrics.totals(samples)
@@ -215,8 +215,9 @@ nonisolated public struct RideResult: Codable, Equatable, Sendable {
         avgCadence = totals.avgCadence
         maxHeartRate = totals.maxHeartRate
         let figures = Dictionary(
-            RideMetrics.segments(samples, spans: spans, planned: planned, brakeSteps: brakeSteps)
-                .map { ($0.index, $0) },
+            RideMetrics.segments(
+                samples, spans: spans, planned: planned, brakeSteps: brakeSteps, effortShifts: effortShifts
+            ).map { ($0.index, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         segments = segments.map { segment in
@@ -231,21 +232,24 @@ nonisolated public struct RideResult: Codable, Equatable, Sendable {
         }
     }
 
-    /// Issue #847: works out each segment's time in target again from the ride's recording with
+    /// Issue #847 (and #1059): works out each segment's time in target again from the ride's recording with
     /// today's rule (`RideMetrics.share`), on the segments as stored back to back. A skipped
     /// segment's stored length is rounded, so the segments after the first skip could sit a
     /// second off the recording; they keep their share. Changes nothing else, and nothing on a
     /// manual log or without a recording; safe to repeat. Returns whether a share changed.
     @discardableResult
     public mutating func reworkTimeInTarget(
-        _ samples: RideSamples, planned: [RideSegment], brakeSteps: [RideFormChange] = []
+        _ samples: RideSamples, planned: [RideSegment], brakeSteps: [RideFormChange] = [],
+        effortShifts: [RideMetrics.EffortShift] = []
     ) -> Bool {
         guard source == .trainer, samples.hasValues, !segments.isEmpty else { return false }
         let firstSkip = segments.firstIndex { $0.skipped } ?? segments.count
         let exact = Set(segments.prefix(through: min(firstSkip, segments.count - 1)).map(\.index))
         let figures = Dictionary(
-            RideMetrics.segments(samples, spans: RideAnalysis.spans(self), planned: planned, brakeSteps: brakeSteps)
-                .map { ($0.index, $0) },
+            RideMetrics.segments(
+                samples, spans: RideAnalysis.spans(self), planned: planned, brakeSteps: brakeSteps,
+                effortShifts: effortShifts
+            ).map { ($0.index, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         var changed = false

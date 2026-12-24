@@ -16,31 +16,34 @@ struct PlanExerciseCardActions {
     /// Opens the wheel sheet for every set (the collapsed one-line row, which also owns the set
     /// count) or for one single set.
     let edit: (PlanWheelEdit.Scope) -> Void
-    /// Flips a row's AMRAP flag (issue #408) — `.reps`-measured exercises only.
-    let toggleAMRAP: (Int) -> Void
     let addSet: () -> Void
+    /// Drops one of several sets; for the last one the card asks to remove the exercise instead.
     let removeSet: (Int) -> Void
-    let substitute: () -> Void
-    let remove: () -> Void
+    /// Replaces the exercise; nil once a set of it is logged (issue #1114).
+    let substitute: (() -> Void)?
+    /// Removes the exercise, after the card has asked; nil once a set of it is logged.
+    let remove: (() -> Void)?
     /// Moves the exercise one place up or down (issue #806); nil when it is already first or last.
     var moveUp: (() -> Void)?
     var moveDown: (() -> Void)?
 }
 
-/// One exercise card in the day plan editor: header (name), then — while every set is the same —
-/// one line "sets × reps @ RPE" for all sets (issue #516), with the single sets one tap away.
-/// Once the sets differ, the card stays expanded.
+/// One exercise card in the day plan editor: the head of the reading card (`SetTableCard`: the
+/// strength mark and the name) with a ⋯ menu that moves the exercise up or down, replaces or
+/// removes it (issue #1096), then — while every set is the same — one line "sets × reps @ RPE" for
+/// all sets (issue #516), with the single sets one tap away. Once the sets differ, the card stays
+/// expanded. The column captions are the reading card's, so editing looks like reading with the
+/// values in the accent on a quiet tint.
 ///
-/// The card only shows values until the day is in edit mode ("Edit plan" in the toolbar menu), so
-/// a thumb scrolling the plan can't change it by accident. In edit mode a tap on a row opens the
-/// wheel sheet (`PlanSetWheelSheet`): the one line edits every set and the set count, a single set
-/// only itself (per-set plan, see `SetPlan`). Swipe-left removes a row, the ghost row adds one
-/// (copying the last row's targets), and touch-and-hold on the name moves the exercise up or
-/// down, replaces or removes it.
+/// The card only shows values until the day is in edit mode ("Edit" in the toolbar), so a thumb
+/// scrolling the plan can't change it by accident. In edit mode a tap on a row opens the wheel
+/// sheet (`PlanSetWheelSheet`, which also switches AMRAP): the one line edits every set and the
+/// set count, a single set only itself (per-set plan, see `SetPlan`). Swipe-left removes a row, and
+/// on the last one the exercise, after a question; "Add set" adds one (copying the last row's targets).
 struct PlanExerciseCardView: View {
     let exercise: PlannedExercise
     let rows: [PlanSetRow]
-    /// The athlete's preferred display/entry unit — see `SetRowView.unit`.
+    /// The athlete's preferred display and entry unit.
     let unit: UnitSystem
     /// The day is in edit mode: rows open the wheel sheet, sets can be added and removed.
     let isEditing: Bool
@@ -48,6 +51,11 @@ struct PlanExerciseCardView: View {
 
     /// The athlete's choice to show the single sets of a uniform plan; nil = one line.
     @State private var showsSets: Bool?
+    /// "Remove exercise" in the ⋯ menu, asked at the menu (issue #1096). The name is kept up
+    /// front: the dialog re-renders while it closes, after the exercise is already gone.
+    @State private var removalName: String?
+    /// The same question for the last set swiped away, asked at its row (issue #1098).
+    @State private var lastSetRemovalName: String?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -76,9 +84,8 @@ struct PlanExerciseCardView: View {
         exercise.effectiveExercise?.load ?? .loaded
     }
 
-    /// The effective exercise's `ExerciseKind` — drives the header icon and tint.
-    private var kind: ExerciseKind {
-        exercise.effectiveExercise?.kind ?? .mainLift
+    private var name: String {
+        exercise.displayName ?? String(localized: "Choose exercise")
     }
 
     /// Whether the standalone Reps column is shown — see `SetTarget.showsRepsColumn`. Bodyweight
@@ -100,11 +107,11 @@ struct PlanExerciseCardView: View {
                             SwipeableRow(rightTint: .clear, leftActionLabel: String(localized: "Remove set")) {
                                 // No complete-action while planning.
                             } onSwipeLeft: { _ in
-                                actions.removeSet(row.index)
+                                swipedAway(row)
                             } content: {
                                 planRow(row)
-                                    .accessibilityActions { amrapMenu(row) }
                             }
+                            .exerciseRemovalQuestion($lastSetRemovalName, remove: actions.remove)
                         } else {
                             planRow(row)
                         }
@@ -125,43 +132,75 @@ struct PlanExerciseCardView: View {
 
     private var header: some View {
         HStack(spacing: CapyTheme.space8) {
-            CapyIconBadge(systemImage: kind.symbolName)
-                .accessibilityHidden(true)
-            Text(exercise.displayName ?? String(localized: "Choose exercise"))
+            ExerciseAccentDot(accent: ExerciseAccent(exercise.effectiveExercise?.kind))
+            Text(name)
                 .font(.capyCardTitle)
-                .editingContextMenu(isEditing) {
-                    if let moveUp = actions.moveUp {
-                        Button(action: moveUp) {
-                            Label("Move up", systemImage: "arrow.up")
-                        }
-                    }
-                    if let moveDown = actions.moveDown {
-                        Button(action: moveDown) {
-                            Label("Move down", systemImage: "arrow.down")
-                        }
-                    }
-                    Button {
-                        actions.substitute()
-                    } label: {
-                        Label("Replace exercise…", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    Button(role: .destructive) {
-                        actions.remove()
-                    } label: {
-                        Label("Remove exercise", systemImage: "trash")
-                    }
-                }
-            Spacer(minLength: 0)
+                .foregroundStyle(CapyTheme.ink)
+                .lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: CapyTheme.space8)
+            if isEditing, hasOptions { optionsMenu }
         }
     }
 
-    /// "Suggestion" when a computed range exists, else the editable target caption for the
-    /// measurement — same captions and column metrics as the training log (`SetColumnWidth`).
+    /// Whether the ⋯ menu has an entry: a day's only exercise with a logged set has none.
+    private var hasOptions: Bool {
+        actions.moveUp != nil || actions.moveDown != nil || actions.substitute != nil || actions.remove != nil
+    }
+
+    /// The exercise's own actions in sight (issue #1096), instead of a touch-and-hold on the name.
+    private var optionsMenu: some View {
+        Menu {
+            if let moveUp = actions.moveUp {
+                Button(action: moveUp) {
+                    Label("Move up", systemImage: "arrow.up")
+                }
+            }
+            if let moveDown = actions.moveDown {
+                Button(action: moveDown) {
+                    Label("Move down", systemImage: "arrow.down")
+                }
+            }
+            if let substitute = actions.substitute {
+                Button(action: substitute) {
+                    Label("Replace exercise…", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+            if actions.remove != nil {
+                Button(role: .destructive) {
+                    removalName = name
+                } label: {
+                    Label("Remove exercise", systemImage: "trash")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.capyLabel.weight(.semibold))
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.capyPress)
+        .accessibilityLabel(Text("Options for \(name)"))
+        .exerciseRemovalQuestion($removalName, remove: actions.remove)
+    }
+
+    /// Swipe-left drops just that set. An exercise always keeps one, so swiping the last away means
+    /// the exercise, which asks first; nothing once a set of it is logged.
+    private func swipedAway(_ row: PlanSetRow) {
+        if rows.count > 1 {
+            actions.removeSet(row.index)
+        } else if actions.remove != nil {
+            lastSetRemovalName = name
+        }
+    }
+
+    /// The reading card's caption for the first column (issue #1096): "Weight" for a planned
+    /// weight or a computed range, "Time" for a hold, "Reps" where the reps are the target.
     private var targetCaption: LocalizedStringKey {
-        if rows.contains(where: { $0.range != nil }) { return "Suggestion" }
-        if load.recordsWeight { return "Target weight" }
-        if target == .time { return "Target time" }
-        return "Target reps"
+        if rows.contains(where: { $0.range != nil }) || load.recordsWeight { return "Weight" }
+        if target == .time { return "Time" }
+        return "Reps"
     }
 
     private var columnCaptions: some View {
@@ -200,11 +239,17 @@ struct PlanExerciseCardView: View {
         .padding(.horizontal, CapyTheme.space12)
     }
 
-    /// The first set's values stand for all of them (the plan is uniform); in edit mode a tap
-    /// opens the wheels for every set and the set count.
+    /// The first set's values stand for all of them (the plan is uniform), except the weight:
+    /// later sets at the same RPE are planned lighter (issue #1091), so the line then reads from
+    /// the first set's weight to the last's. In edit mode a tap opens the wheels for every set
+    /// and the set count.
     private func summaryRow(_ first: PlanSetRow) -> some View {
         rowLayout(edits: .allSets) {
-            targetCell(first)
+            if let from = first.range?.mid, let to = rows.last?.range?.mid, to != from {
+                computedWeight("\(IOSFormat.weight(from, unit: unit)) → \(IOSFormat.weight(to, unit: unit))")
+            } else {
+                targetCell(first)
+            }
         } cells: {
             named("Sets") {
                 valueCell("\(rows.count)")
@@ -219,7 +264,7 @@ struct PlanExerciseCardView: View {
 
     private var setsToggle: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) { showsSets = !isExpanded }
+            withAnimation(CapyTheme.Motion.move) { showsSets = !isExpanded }
         } label: {
             Label(
                 isExpanded ? String(localized: "One line for all sets") : String(localized: "Show single sets"),
@@ -233,7 +278,7 @@ struct PlanExerciseCardView: View {
             .contentShape(Rectangle())
             .padding(.vertical, -CapyTheme.space8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 
     // MARK: - Rows
@@ -250,18 +295,19 @@ struct PlanExerciseCardView: View {
     }
 
     /// A value as the card shows it; in edit mode in the accent weight, as the row opens the wheels.
-    private func valueCell(_ text: String, detail: String? = nil, unit: String? = nil) -> some View {
+    private func valueCell(
+        _ text: String, detail: String? = nil, unit: String? = nil, alignment: Alignment = .center
+    ) -> some View {
         ReadOnlyValueLabel(
             text: text, unit: unit, detail: detail, isHighlighted: isEditing, hidesUnitForEmptyValue: false
         )
-        .frame(minWidth: 56, minHeight: 40)
+        .frame(minWidth: 56, minHeight: 40, alignment: alignment)
     }
 
     private func repsCell(_ row: PlanSetRow) -> some View {
         let reps = repsCellText(row)
         return valueCell(reps.text, detail: reps.detail)
             .frame(width: stacksRows ? nil : SetColumnWidth.reps)
-            .editingContextMenu(isEditing) { amrapMenu(row) }
     }
 
     private func rpeCell(_ row: PlanSetRow) -> some View {
@@ -276,25 +322,6 @@ struct PlanExerciseCardView: View {
         return ("\(row.plan.reps)", nil)
     }
 
-    private func amrapActionName(_ row: PlanSetRow) -> String {
-        row.plan.isAMRAP ? String(localized: "Remove AMRAP") : String(localized: "Mark as AMRAP")
-    }
-
-    /// Touch-and-hold menu of a row's reps cell (and the matching VoiceOver action on the row):
-    /// toggles AMRAP, offered for `.reps` targets only. Scoped to the reps cell, not the whole row,
-    /// so holding anywhere else on a set row still lifts the card for hold-and-drag reorder (#267) —
-    /// a context menu steals the touch from that long-press.
-    @ViewBuilder
-    private func amrapMenu(_ row: PlanSetRow) -> some View {
-        if target == .reps {
-            Button {
-                actions.toggleAMRAP(row.index)
-            } label: {
-                Label(amrapActionName(row), systemImage: "infinity")
-            }
-        }
-    }
-
     /// The leading target column: a computed 1RM range for `.load` main lifts/variations, the
     /// mm:ss hold for `.time`, the reps for bodyweight `.reps` (its reps ARE the target, so
     /// `planRow` drops the standalone reps column for it), or the planned weight otherwise.
@@ -303,28 +330,32 @@ struct PlanExerciseCardView: View {
         if let range = row.range {
             let min = IOSFormat.weight(range.min, unit: unit)
             let max = IOSFormat.weight(range.max, unit: unit)
-            Text(verbatim: "\(min)–\(max)")
-                .font(.capyRowValue)
-                .foregroundStyle(CapyTheme.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            computedWeight("\(min)–\(max)")
         } else if target == .time {
-            valueCell(IOSFormat.hold(row.plan.durationSeconds ?? 0))
-                .frame(width: stacksRows ? nil : 84)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            leadingCell(IOSFormat.hold(row.plan.durationSeconds ?? 0))
         } else if load == .bodyweight && target == .reps {
             let reps = repsCellText(row)
-            valueCell(reps.text, detail: reps.detail)
-                .frame(width: stacksRows ? nil : 84)
-                .editingContextMenu(isEditing) { amrapMenu(row) }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            leadingCell(reps.text, detail: reps.detail)
         } else {
-            valueCell(
+            leadingCell(
                 weightCellText(row.plan.weight),
                 unit: showsWeightUnit(row.plan.weight) ? unit.unitLabel : nil
             )
-            .frame(width: stacksRows ? nil : 84)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// A weight that comes from the 1RM: not set here, so it stays quiet in edit mode too.
+    private func computedWeight(_ text: String) -> some View {
+        ValueUnitText(text, unit: unit.unitLabel, emphasis: .planned)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The first column's value, at the column's left edge under its caption.
+    private func leadingCell(_ text: String, detail: String? = nil, unit: String? = nil) -> some View {
+        valueCell(text, detail: detail, unit: unit, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The planned weight cell: "+10" / "BW" (0 or unset) for bodyweight + weight, the plain
@@ -354,7 +385,7 @@ struct PlanExerciseCardView: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 }
 
@@ -421,13 +452,18 @@ extension PlanExerciseCardView {
 }
 
 private extension View {
-    /// A context menu only in edit mode; outside it the long-press does nothing at all.
-    @ViewBuilder
-    func editingContextMenu(_ isEditing: Bool, @ViewBuilder menuItems: () -> some View) -> some View {
-        if isEditing {
-            contextMenu(menuItems: menuItems)
-        } else {
-            self
+    /// "Remove …?" on the control that asked, the ⋯ menu or the last set's row, while `name` holds
+    /// the exercise's.
+    func exerciseRemovalQuestion(_ name: Binding<String?>, remove: (() -> Void)?) -> some View {
+        confirmationDialog(
+            Text("Remove \(name.wrappedValue ?? "")?"),
+            isPresented: Binding(get: { name.wrappedValue != nil }, set: { if !$0 { name.wrappedValue = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                remove?()
+            }
         }
     }
 }

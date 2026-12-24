@@ -195,32 +195,51 @@ nonisolated public struct IndoorBikeData: Equatable, Sendable {
 
 /// Cadence from consecutive crank readings (Cycling Power Service). Pedals report the same crank
 /// event again until the next revolution, so a reading without a new event keeps the last
-/// cadence — until `stopAfter` seconds pass without one, which means the rider stopped pedaling.
+/// cadence — until such readings have come for `stopAfter` seconds, which means the rider
+/// stopped pedaling.
+///
+/// Issue #1056: only time in which readings kept coming counts towards that stop. The Bluetooth
+/// callbacks run on the main queue, so while the app is busy or in the background (a
+/// screenshot, the switch to another app) the readings arrive late and bunched together; a
+/// repeated event right after such a pause said nothing about the crank standing still, but it
+/// used to read as 0 rpm, which pulled the shown 3-second mean down to about half for a moment.
 nonisolated public struct CrankCadenceCalculator: Equatable, Sendable {
-    /// No crank event for this long reads as 0 rpm.
+    /// Readings without a new crank event for this long read as 0 rpm.
     public static let stopAfter: TimeInterval = 3
+    /// The most one pause between two readings adds to the time without a new event: a longer
+    /// pause is a delay in delivery, not a crank standing still.
+    public static let deliveryGap: TimeInterval = 1.5
+    /// The crank event time (1/1024 s, UInt16) wraps after 64 s; across a pause about that long
+    /// the pair of readings can't tell the time between them.
+    static let wrapGap: TimeInterval = 60
 
     private var last: CrankRevolutions?
-    /// When `last` last changed (the reading's own receive time).
-    private var lastEventAt: TimeInterval?
+    /// When the previous reading came (any monotonic seconds).
+    private var lastReadingAt: TimeInterval?
+    /// Seconds of readings without a new crank event, each pause counted up to `deliveryGap`.
+    private var quiet: TimeInterval = 0
     private var cadence: Double?
 
     public init() {}
 
     /// The cadence after a reading received at `now` (any monotonic seconds).
     public mutating func update(_ reading: CrankRevolutions, at now: TimeInterval) -> Double? {
-        defer { last = reading }
-        guard let previous = last, let eventAt = lastEventAt else {
-            lastEventAt = now
-            return nil
+        defer {
+            last = reading
+            lastReadingAt = now
         }
+        guard let previous = last, let readAt = lastReadingAt else { return nil }
+        let pause = max(now - readAt, 0)
         let revolutions = reading.cumulative &- previous.cumulative
         let ticks = reading.lastEventTime &- previous.lastEventTime
         if revolutions == 0 || ticks == 0 {
-            if now - eventAt >= Self.stopAfter { cadence = 0 }
+            quiet += min(pause, Self.deliveryGap)
+            if quiet >= Self.stopAfter { cadence = 0 }
             return cadence
         }
-        lastEventAt = now
+        quiet = 0
+        // After a pause the event time may have wrapped: this pair can't give a cadence.
+        guard pause < Self.wrapGap else { return cadence }
         let seconds = Double(ticks) / 1024
         let rpm = Double(revolutions) / seconds * 60
         // A reading after a long gap (reconnect) spans many revolutions; drop implausible values.

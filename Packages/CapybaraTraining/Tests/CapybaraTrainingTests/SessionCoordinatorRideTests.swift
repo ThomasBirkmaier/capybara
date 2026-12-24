@@ -103,20 +103,98 @@ struct SessionCoordinatorRideTests {
         let stopwatch = bench.slots.workoutRaw
         let timeline = bench.slots.rideRaw
 
-        #expect(!bench.flow.startRide(second, freeRide: nil, profile: nil, now: Self.after(60)))
+        #expect(!bench.flow.startRide(second, freeRide: nil, profile: nil, now: Self.after(30)))
         #expect(bench.slots.workoutRaw == stopwatch)
         #expect(bench.slots.rideRaw == timeline)
         #expect(second.startedAt == nil)
 
-        bench.flow.takeOverAndStartRide(second, freeRide: nil, profile: nil, now: Self.after(60))
+        // Under a minute: the prompt doesn't promise to save it.
+        #expect(!RideDayActions.takeOverSavesRide(of: first, stopwatch: bench.slots.workout, now: Self.after(30)))
+        #expect(bench.flow.takeOverAndStartRide(second, freeRide: nil, profile: nil, now: Self.after(30)) == .displaced)
         #expect(bench.slots.workout?.dayId == second.id)
-        #expect(bench.elapsed(at: 70) == 10)
+        #expect(bench.elapsed(at: 40) == 10)
         #expect(bench.slots.ride == ActiveRideState(dayId: second.id))
-        #expect(second.startedAt == Self.after(60))
-        // The displaced ride is back to planned, as the prompt said, and its file is gone.
+        #expect(second.startedAt == Self.after(30))
+        // The displaced ride ran under a minute: back to planned, and its file is gone.
         #expect(first.startedAt == nil)
         #expect(first.status == .planned)
         #expect(bench.recordings.files.isEmpty)
+    }
+
+    @Test("Issue #1058: a ride left open after the app was ended is saved as ridden when another ride takes over")
+    func sr_4a61786b_ak_fhjw_takeOverSavesInterruptedRide() throws {
+        let container = try TestSchema.makeContainer()
+        let bench = Bench(context: container.mainContext)
+        let recordings = SampleRecordings()
+        let flow = SessionCoordinator(slots: bench.slots, recordings: recordings, context: bench.context)
+        let first = bench.ride([300, 600])
+        let second = bench.ride()
+        #expect(flow.startRide(first, freeRide: nil, profile: nil, now: Self.start))
+        // Ten minutes ridden, then the app was ended: the launch stopped the stopwatch at the
+        // ride's last sign of life, and the file holds what was recorded.
+        bench.slots.workoutRaw = try #require(bench.slots.workout).paused(at: Self.after(600)).encoded()
+        recordings.samples[first.id] = Self.recorded(seconds: 600, watts: 180)
+
+        // The next day the athlete starts another ride; the prompt says the open one is saved.
+        let next = Self.after(86_400)
+        #expect(!flow.startRide(second, freeRide: nil, profile: nil, now: next))
+        #expect(RideDayActions.takeOverSavesRide(of: first, stopwatch: bench.slots.workout, now: next))
+        #expect(flow.takeOverAndStartRide(second, freeRide: nil, profile: nil, now: next) == .savedRide)
+
+        #expect(first.status == .completed)
+        #expect(first.durationSeconds == 600)
+        let result = try #require(first.rideResult)
+        #expect(result.startedAt == Self.start)
+        #expect(result.finishedAt == Self.after(600))
+        #expect(result.durationSeconds == 600)
+        #expect(first.rideSamples?.count == 600)
+        #expect(recordings.samples[first.id] == nil)
+        // The new ride runs on a fresh stopwatch of its own.
+        #expect(bench.slots.workout?.dayId == second.id)
+        #expect(bench.slots.workout?.isRunning == true)
+        #expect(bench.slots.ride == ActiveRideState(dayId: second.id))
+        #expect(second.startedAt == next)
+    }
+
+    @Test("Issue #1058: the Ride tab's take-over saves an interrupted ride as ridden too")
+    func sr_4a61786b_ak_fhjw_rideTabTakeOverSavesInterruptedRide() throws {
+        let container = try TestSchema.makeContainer()
+        let bench = Bench(context: container.mainContext)
+        let day = bench.ride()
+        #expect(bench.flow.startRide(day, freeRide: nil, profile: nil, now: Self.start))
+        bench.recordings.files = [day.id]
+
+        // Still running when the take-over comes (picked up at launch and ridden on).
+        #expect(bench.flow.displaceForNewRide(now: Self.after(90)) == .savedRide)
+        #expect(day.status == .completed)
+        #expect(day.durationSeconds == 90)
+        #expect(day.rideResult?.finishedAt == Self.after(90))
+        #expect(bench.slots.workoutRaw.isEmpty)
+        #expect(bench.slots.rideRaw.isEmpty)
+        #expect(bench.recordings.files.isEmpty)
+    }
+
+    @Test("Issue #1058: a ride saved by a take-over keeps its pauses and ends where it stopped")
+    func sr_4a61786b_ak_fhjw_savedRideKeepsItsPauses() throws {
+        let container = try TestSchema.makeContainer()
+        let bench = Bench(context: container.mainContext)
+        let first = bench.ride([1_200])
+        let second = bench.ride()
+        #expect(bench.flow.startRide(first, freeRide: nil, profile: nil, now: Self.start))
+        bench.flow.toggleRidePause(dayID: first.id, now: Self.after(300))
+        bench.flow.toggleRidePause(dayID: first.id, now: Self.after(360))
+        bench.flow.toggleRidePause(dayID: first.id, now: Self.after(500))
+
+        let stopwatch = bench.slots.workout
+        #expect(RideDayActions.takeOverSavesRide(of: first, stopwatch: stopwatch, now: Self.after(4_000)))
+        // Another day's stopwatch says nothing about this ride.
+        #expect(!RideDayActions.takeOverSavesRide(of: second, stopwatch: stopwatch, now: Self.after(4_000)))
+        bench.flow.takeOverAndStartRide(second, freeRide: nil, profile: nil, now: Self.after(4_000))
+        #expect(first.status == .completed)
+        #expect(first.durationSeconds == 440)
+        let result = try #require(first.rideResult)
+        #expect(result.finishedAt == Self.after(500))
+        #expect(result.pauses == [RideResult.Pause(start: 300, seconds: 60)])
     }
 
     @Test("A strength day whose stopwatch a ride takes over keeps its time on the day")
@@ -300,5 +378,30 @@ struct SessionCoordinatorRideTests {
         #expect(bench.slots.workoutRaw.isEmpty)
         #expect(bench.slots.rideRaw.isEmpty)
         #expect(bench.recordings.files.isEmpty)
+    }
+}
+
+// MARK: - Recordings with values (issue #1058)
+
+extension SessionCoordinatorRideTests {
+    /// `seconds` of recording at `watts`.
+    static func recorded(seconds: Int, watts: Double) -> RideSamples {
+        var samples = RideSamples()
+        for second in 0..<seconds {
+            samples.record(
+                second: second, power: RideLiveReadings.Value(value: watts, source: .pedals),
+                cadence: nil, heartRate: nil
+            )
+        }
+        return samples
+    }
+
+    /// Recordings that hold samples, as the sensor hub's files do.
+    final class SampleRecordings: RideRecordings {
+        var samples: [UUID: RideSamples] = [:]
+
+        func recording(for dayID: UUID) -> RideSamples { samples[dayID] ?? RideSamples() }
+        func startFreshRecording(dayID: UUID) { samples[dayID] = nil }
+        func clearRecording(dayID: UUID) { samples[dayID] = nil }
     }
 }

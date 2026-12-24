@@ -12,8 +12,6 @@ struct SessionStatsStrip: View {
     /// Issue #526: the header's clock already shows the duration on a live screen, so the strip
     /// drops its own; History (no header clock) keeps it.
     var showsDuration = true
-    /// Issue #1030: false inside a page that already keeps the screen margin.
-    var insetsHorizontally = true
 
     private struct Entry: Identifiable {
         let id: String
@@ -59,7 +57,6 @@ struct SessionStatsStrip: View {
                     .capyTagBackground()
                 }
             }
-            .padding(.horizontal, insetsHorizontally ? CapyTheme.screenMargin : 0)
             .accessibilityElement(children: .combine)
         }
     }

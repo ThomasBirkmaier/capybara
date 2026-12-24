@@ -36,9 +36,8 @@ struct PowerProfileScreen: View {
             Section {
                 ForEach(PowerProfile.Reference.allCases, id: \.self) { reference in
                     valueRow(reference)
+                        .capyListRow()
                 }
-            } header: {
-                Text("Power profile")
             } footer: {
                 Text("Enter the values from a power test, for example from your training app.")
             }
@@ -48,11 +47,15 @@ struct PowerProfileScreen: View {
                     "Maximum heart rate", explanation: "Optional · heart-rate zones without an LTHR",
                     text: $maxHeartRateText
                 )
+                .capyListRow()
                 heartRateRow(
                     "Lactate threshold heart rate (LTHR)", explanation: "Optional · heart-rate zones from it",
                     text: $thresholdHeartRateText
                 )
+                .capyListRow()
                 DatePicker("Test date", selection: $testedAt, in: ...Date(), displayedComponents: .date)
+                    .tint(CapyTheme.controlTint)
+                    .capyListRow()
             } footer: {
                 Text("Saved values apply from the test date. Rides before it keep the values of their time.")
             }
@@ -61,6 +64,7 @@ struct PowerProfileScreen: View {
                 Section {
                     ForEach(table.rows, id: \.zone.number) { row in
                         heartRateZoneRow(row, table: table)
+                            .capyListRow()
                     }
                 } header: {
                     Text("Heart-rate zones")
@@ -82,6 +86,7 @@ struct PowerProfileScreen: View {
                 } label: {
                     Text("History")
                 }
+                .capyListRow()
             } footer: {
                 Text("Your values over time, and values you knew earlier.")
             }
@@ -89,15 +94,15 @@ struct PowerProfileScreen: View {
             if let draft = draftProfile {
                 Section {
                     examples(draft)
+                        .capyListRow()
                 } header: {
                     Text("How it works")
                 }
             }
         }
         .textCase(nil)
-        .scrollContentBackground(.hidden)
+        .capyListBackground()
         .scrollDismissesKeyboard(.interactively)
-        .background(CapyTheme.background)
         .navigationTitle("Power profile")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -116,20 +121,18 @@ struct PowerProfileScreen: View {
     // MARK: - Rows
 
     private func valueRow(_ reference: PowerProfile.Reference) -> some View {
-        HStack {
+        CapyNumberFieldRow(unit: TargetCorridor.Metric.power.unit) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(reference.title)
                 Text(reference.explanation)
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }
-            Spacer(minLength: CapyTheme.space8)
+        } field: {
             numberField(text: Binding(
                 get: { wattsText[reference] ?? "" },
                 set: { wattsText[reference] = $0 }
             ))
-            Text(TargetCorridor.Metric.power.unit)
-                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -137,17 +140,15 @@ struct PowerProfileScreen: View {
     private func heartRateRow(
         _ title: LocalizedStringKey, explanation: LocalizedStringKey, text: Binding<String>
     ) -> some View {
-        HStack {
+        CapyNumberFieldRow(unit: TargetCorridor.Metric.heartRate.unit) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 Text(explanation)
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }
-            Spacer(minLength: CapyTheme.space8)
+        } field: {
             numberField(text: text)
-            Text(TargetCorridor.Metric.heartRate.unit)
-                .foregroundStyle(CapyTheme.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -175,24 +176,22 @@ struct PowerProfileScreen: View {
                 .fill(RideZoneStyle.color(row.zone.number))
                 .frame(width: 10, height: 10)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: RideZoneStyle.chipText(row.zone))
-                Text(verbatim: share)
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
+            CapyAdaptiveStack(spacing: CapyTheme.space8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: RideZoneStyle.chipText(row.zone))
+                    Text(verbatim: share)
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ValueUnitText(formatted: bpm, size: .rowValue)
             }
-            Spacer(minLength: CapyTheme.space8)
-            ValueUnitText(formatted: bpm, size: .rowValue)
         }
         .accessibilityElement(children: .combine)
     }
 
     private func numberField(text: Binding<String>) -> some View {
         TextField(String(localized: "–"), text: text)
-            .keyboardType(.numberPad)
-            .multilineTextAlignment(.trailing)
-            .font(.capyNum)
-            .frame(maxWidth: 72)
             .focused($focusedField)
             .onChange(of: text.wrappedValue) { valueEdited() }
     }

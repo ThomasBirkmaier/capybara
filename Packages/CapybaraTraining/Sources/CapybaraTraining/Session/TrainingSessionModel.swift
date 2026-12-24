@@ -42,11 +42,6 @@ public final class TrainingSessionModel {
     /// plan-level duration always wins (see `defaults(for:exercise:suggestion:plannedWeight:)`).
     public var defaultHoldSeconds: Double = Exercise.fallbackHoldSeconds
 
-    /// Planned exercises (`PlannedExercise.id`) whose day-form suggestion (issue #511) is settled
-    /// for this screen: answered now, or restored from `PlannedExercise.dailyFormDecision`
-    /// after a relaunch (issue #543).
-    public var dailyFormResolved: Set<UUID> = []
-
     public init() {}
 
     // MARK: - Display rules
@@ -92,18 +87,6 @@ public final class TrainingSessionModel {
         return (current: index + 1, total: sets.count)
     }
 
-    /// Completed/total set counts for the compact card's progress chip (issue #298). Distinct from
-    /// `setProgress`, whose `current` is the NEXT open row (completed + 1, clamped) — the chip wants
-    /// how many are actually done. Falls back to `0/plannedSets` when no `LoggedSet`s are
-    /// materialized yet (e.g. a card first shown before Start), so the chip reads "0/n" from the
-    /// plan rather than vanishing. A gym-added exercise with no plan and no sets reads "0/0".
-    public static func completedSetProgress(for exercise: PlannedExercise) -> (completed: Int, total: Int) {
-        let sets = exercise.sortedLoggedSets
-        guard !sets.isEmpty else { return (completed: 0, total: max(exercise.plannedSets, 0)) }
-        let completed = sets.count { isCompleted($0) }
-        return (completed: completed, total: sets.count)
-    }
-
     /// True when any of the day's exercises still has an open (not completed) set — gates the
     /// "Finish workout?" confirmation vs. finishing straight away. Issue #415: a skipped
     /// exercise's own rows never count as open — skipping it takes it out of the way of session
@@ -113,6 +96,20 @@ public final class TrainingSessionModel {
             exercise.status != .skipped
                 && exercise.sortedLoggedSets.contains { !isCompleted($0) }
         }
+    }
+
+    /// How many open sets the day has, counted as `hasOpenSets` sees them (a skipped exercise's
+    /// rows never count): "Finish with 3 open sets?" (issue #1095).
+    public static func openSetCount(_ day: TrainingDay) -> Int {
+        day.sortedExercises
+            .filter { $0.status != .skipped }
+            .reduce(0) { total, exercise in total + exercise.sortedLoggedSets.filter { !isCompleted($0) }.count }
+    }
+
+    /// How many sets of the day are logged, on every exercise, skipped ones included: what a
+    /// reset throws away (issue #1095).
+    public static func loggedSetCount(_ day: TrainingDay) -> Int {
+        day.sortedExercises.flatMap(\.sortedLoggedSets).filter { isCompleted($0) }.count
     }
 
     /// True when the day has no open sets left (per `hasOpenSets`, so a skipped exercise's open
@@ -143,7 +140,8 @@ public final class TrainingSessionModel {
 
     /// Weight = this row's target weight (an explicit target always beats the computed range,
     /// else mid of the target range), reps = planned reps, RPE = target RPE clamped into the
-    /// RPE table's range (8 when the plan has none) — all read from THIS row's set plan. Duration
+    /// RPE table's range (8 when the plan has none; none, 0, for a lighter row, issue #1117:
+    /// `isLighterRow`) — all read from THIS row's set plan. Duration
     /// falls back to the exercise's last hold, else `defaultHoldSeconds`, only for `.time`-targeted
     /// exercises whose plan carries no duration — never for `.reps` (that would pollute reps sets, since `complete` writes
     /// `set.durationSeconds = values.durationSeconds` unconditionally).
@@ -151,17 +149,24 @@ public final class TrainingSessionModel {
         for set: LoggedSet, exercise: PlannedExercise, suggestion: WeightSuggestion.Range?,
         plannedWeight: Double?
     ) -> PendingSet {
-        let plan = exercise.plan(forSet: set.setIndex)
+        let plan = exercise.plan(for: set)
         let isTimeTargeted = (exercise.effectiveExercise?.target ?? .reps) == .time
         return PendingSet(
             weight: plannedWeight ?? suggestion?.mid,
             reps: set.reps > 0 ? set.reps : plan.reps,
             rpe: plan.rpe > 0
                 ? min(max(plan.rpe, RPETable.minRPE), RPETable.maxRPE)
-                : 8,
+                : (Self.isLighterRow(plan, of: exercise) ? 0 : 8),
             durationSeconds: plan.durationSeconds
                 ?? (isTimeTargeted ? lastHold(for: exercise) ?? defaultHoldSeconds : nil)
         )
+    }
+
+    /// Issue #1117: a main lift's or variation's row planned with a weight and without RPE, such
+    /// as a ramp-up before the work sets. Its set starts without RPE and is logged without one
+    /// unless the athlete picks one, so it tires nothing and measures nothing.
+    public static func isLighterRow(_ plan: SetPlan, of exercise: PlannedExercise) -> Bool {
+        plan.rpe == 0 && (plan.weight ?? 0) > 0 && OneRepMax.treatAsMainLift(exercise.effectiveExercise)
     }
 
     /// Memo of `Exercise.lastHoldSeconds(excludingDay:)` per planned exercise, together with the
@@ -189,65 +194,61 @@ public final class TrainingSessionModel {
     }
 
     /// Sets the pending weight to an exact value — the touch-and-hold keypad path for machines
-    /// whose increments don't match the configured step. Clamped ≥ 0 and rounded to 2 decimals.
+    /// whose increments don't match the configured step. Clamped ≥ 0 and rounded like the wheel
+    /// (`SetWheelOptions.rounded`), so a weight in pounds stays the one picked (review 24).
     public func setWeight(
         _ weight: Double, set: LoggedSet, exercise: PlannedExercise,
         suggestion: WeightSuggestion.Range?
     ) {
         var values = pendingValues(for: set, exercise: exercise, suggestion: suggestion)
-        values.weight = max(0, (weight * 100).rounded() / 100)
+        values.weight = max(0, SetWheelOptions.rounded(weight))
         pending[set.id] = values
         touched.insert(set.id)
     }
 
-    /// Takes a day-form suggestion (issue #511): stages its weight on every still-open set it
-    /// covers — the session's pending values only, never the plan — retires the hint and records
-    /// the answer on the exercise (issue #543; the caller saves). Sets the athlete adjusted by
-    /// hand (`touched`) keep their own value.
+    /// Takes a day-form suggestion (issues #511, #1091): stages its weight on every still-open set
+    /// it covers — the session's pending values only, never the plan — and records the answer on
+    /// the exercise (issue #543; the caller saves). Sets the athlete adjusted by hand (`touched`)
+    /// keep their own value. A staged weight doesn't count as adjusted by hand, so a later
+    /// suggestion of the same exercise may move it again; the session draft keeps it over a
+    /// relaunch like any pending value, so the hint stays quiet once taken.
     /// `suggestion` resolves each set's own planned range, as for any other pending edit.
     public func applyDailyForm(
         _ dailyForm: DailyForm.Suggestion, exercise: PlannedExercise,
         suggestion: (LoggedSet) -> WeightSuggestion.Range?
     ) {
-        stageDailyForm(dailyForm, exercise: exercise, suggestion: suggestion)
+        for set in exercise.sortedLoggedSets where !Self.isCompleted(set) && !touched.contains(set.id) {
+            guard let weight = dailyForm.weights[set.id] else { continue }
+            var values = pendingValues(for: set, exercise: exercise, suggestion: suggestion(set))
+            values.weight = max(0, SetWheelOptions.rounded(weight))
+            pending[set.id] = values
+        }
         exercise.dailyFormDecision = .accepted
     }
 
-    /// Dismisses the day-form hint for `exercise` and records it (issue #543; the caller saves).
+    /// Dismisses the day-form hints for the rest of `exercise` and records it (issue #543; the
+    /// caller saves). A taken suggestion keeps hinting after later sets; a dismissed one doesn't.
     public func dismissDailyForm(for exercise: PlannedExercise) {
-        dailyFormResolved.insert(exercise.id)
         exercise.dailyFormDecision = .dismissed
     }
 
-    /// Issue #543: after a relaunch, brings back an answer given earlier — pending values live
-    /// only in memory, so a taken suggestion is re-derived from the logged first set (the same
-    /// inputs give the same weights) and staged again; a dismissed one just stays hidden.
-    /// Runs once per exercise per screen; does nothing while the suggestion is unanswered.
-    public func restoreDailyForm(
-        for exercise: PlannedExercise, stepKg: Double, curves: LoadCurves = .standard,
-        plannedWeight: (LoggedSet) -> Double?,
-        suggestion: (LoggedSet) -> WeightSuggestion.Range?
-    ) {
-        guard let decision = exercise.dailyFormDecision,
-              !dailyFormResolved.contains(exercise.id) else { return }
-        dailyFormResolved.insert(exercise.id)
-        guard decision == .accepted,
-              let dailyForm = DailyForm.suggestion(
-                  for: exercise, stepKg: stepKg, excluding: touched, curves: curves, plannedWeight: plannedWeight
-              )
-        else { return }
-        stageDailyForm(dailyForm, exercise: exercise, suggestion: suggestion)
-    }
-
-    private func stageDailyForm(
-        _ dailyForm: DailyForm.Suggestion, exercise: PlannedExercise,
-        suggestion: (LoggedSet) -> WeightSuggestion.Range?
-    ) {
-        for set in exercise.sortedLoggedSets where !Self.isCompleted(set) && !touched.contains(set.id) {
-            guard let weight = dailyForm.weights[set.id] else { continue }
-            setWeight(weight, set: set, exercise: exercise, suggestion: suggestion(set))
+    /// The day-form suggestion for `exercise` right now (issue #1091), or nil: none after the
+    /// athlete dismissed the hints for this exercise, else `DailyForm.suggestion` with each set's
+    /// `plannedWeight` (never a staged one) against what each open set shows (a staged weight,
+    /// else the planned one).
+    public func dailyForm(
+        for exercise: PlannedExercise, oneRM: Double?, stepKg: Double, curves: LoadCurves = .standard,
+        plannedWeight: (LoggedSet) -> Double?
+    ) -> DailyForm.Suggestion? {
+        guard exercise.status != .skipped, exercise.dailyFormDecision != .dismissed else { return nil }
+        var staged: [UUID: Double] = [:]
+        for set in exercise.sortedLoggedSets where !touched.contains(set.id) {
+            if let weight = pending[set.id]?.weight { staged[set.id] = weight }
         }
-        dailyFormResolved.insert(exercise.id)
+        return DailyForm.suggestion(
+            for: exercise, oneRM: oneRM, stepKg: stepKg, excluding: touched, staged: staged, curves: curves,
+            plannedWeight: plannedWeight
+        )
     }
 
     /// Issue #606: the reps wheel in the log sheet sets the value directly. Clamped ≥ 0.
@@ -318,7 +319,7 @@ public final class TrainingSessionModel {
         let effective = exercise.effectiveExercise
         let target = effective?.target ?? .reps
         if target == .time { return false }
-        if exercise.plannedSets > 0 && exercise.plan(forSet: set.setIndex).isAMRAP(for: target) { return false }
+        if exercise.plannedSets > 0 && exercise.plan(for: set).isAMRAP(for: target) { return false }
         let values = pendingValues(for: set, exercise: exercise, suggestion: suggestion)
         if effective?.isLoaded ?? true, (values.weight ?? 0) <= 0 { return false }
         return values.reps > 0
@@ -330,7 +331,7 @@ public final class TrainingSessionModel {
         pending[set.id] = PendingSet(
             weight: set.weight > 0 ? set.weight : nil,
             reps: set.reps,
-            rpe: set.rpe ?? exercise.plan(forSet: set.setIndex).rpe,
+            rpe: set.rpe ?? exercise.plan(for: set).rpe,
             durationSeconds: set.durationSeconds
         )
         touched.insert(set.id)
@@ -351,7 +352,7 @@ public final class TrainingSessionModel {
     /// Resolved target for one set row; nil when none is set. The per-set plan weight (base:
     /// `plannedWeightManual`) seeds unset rows.
     public func targetWeight(for set: LoggedSet, exercise: PlannedExercise) -> Double? {
-        let planned = exercise.planWeightsApply ? exercise.plan(forSet: set.setIndex).weight : nil
+        let planned = exercise.planWeightsApply ? exercise.plan(for: set).weight : nil
         let value = targetWeights[set.id] ?? planned ?? 0
         return value > 0 ? value : nil
     }
@@ -380,12 +381,15 @@ public final class TrainingSessionModel {
         public var wasTouched: Bool
         public var targetWeight: Double?
         public var durationSeconds: Double?
+        /// The row's place in the plan (`LoggedSet.planSetIndex`); nil = its `setIndex`.
+        public var planSetIndex: Int?
 
         public init(
             setIndex: Int, reps: Int, weight: Double, rpe: Double?, completedAt: Date?,
             pending: PendingSet?, wasTouched: Bool, targetWeight: Double?,
-            durationSeconds: Double? = nil
+            durationSeconds: Double? = nil, planSetIndex: Int? = nil
         ) {
+            self.planSetIndex = planSetIndex
             self.setIndex = setIndex
             self.reps = reps
             self.weight = weight
@@ -411,7 +415,8 @@ public final class TrainingSessionModel {
             pending: pending[set.id],
             wasTouched: touched.contains(set.id),
             targetWeight: targetWeights[set.id],
-            durationSeconds: set.durationSeconds
+            durationSeconds: set.durationSeconds,
+            planSetIndex: set.planIndex
         ))
     }
 
@@ -422,7 +427,7 @@ public final class TrainingSessionModel {
     /// Issue #422: a deleted set that was logged still waits on the undo stack — Replace/Remove
     /// would discard it for good, so they aren't offered meanwhile.
     public func hasDeletedLoggedSet(exerciseID: UUID) -> Bool {
-        deleted[exerciseID]?.contains { $0.completedAt != nil || $0.weight > 0 } ?? false
+        draft.hasDeletedLoggedSet(exerciseID: exerciseID)
     }
 
     public func popDeleted(exerciseID: UUID) -> DeletedSet? {
@@ -514,6 +519,11 @@ extension TrainingSessionModel {
 
         public var isEmpty: Bool {
             pending.isEmpty && touched.isEmpty && targetWeights.isEmpty && deleted.isEmpty
+        }
+
+        /// Whether a deleted set of `exerciseID` that was logged can still be brought back.
+        public func hasDeletedLoggedSet(exerciseID: UUID) -> Bool {
+            deleted[exerciseID]?.contains { $0.completedAt != nil || $0.weight > 0 } ?? false
         }
     }
 

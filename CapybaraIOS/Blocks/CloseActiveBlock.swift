@@ -3,7 +3,8 @@ import SwiftData
 import CapybaraTraining
 
 /// "Close block" for an open block (issues #461, #515): it moves to the Plan tab's earlier blocks.
-/// Every day keeps its status; "Reopen" there brings it back to the
+/// Every day keeps its status, the entries of its sessions still to come leave the calendar
+/// (review 57); "Reopen" there brings it back to the
 /// Today tab. Refused while a workout or ride of this block holds the stopwatch slot, so no
 /// running time or recording is ever stranded (`BlockLifecycle.closeAvailability`).
 struct CloseBlockMenuButton: View {
@@ -41,6 +42,7 @@ struct CloseActiveBlockDialog: ViewModifier {
     let onClosed: (TrainingBlock) -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(CalendarSync.self) private var calendarSync
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
     @AppStorage(ActiveRideState.storageKey) private var rideStateRaw = ""
 
@@ -56,7 +58,8 @@ struct CloseActiveBlockDialog: ViewModifier {
         ) { block in
             Button("Close block") { close(block) }
         } message: { _ in
-            Text("It moves to Earlier blocks on the Plan tab. You can reopen it there later.")
+            // One sentence (issue #1098); the dialog hangs on the block menu that asked.
+            Text("It moves to Earlier blocks, where it can be reopened, and its sessions to come leave your calendar.")
         }
     }
 
@@ -64,8 +67,7 @@ struct CloseActiveBlockDialog: ViewModifier {
         defer { block = nil }
         guard target.closeAvailability(workoutStateRaw: workoutStateRaw, rideStateRaw: rideStateRaw)
                 == .allowed else { return }
-        target.isClosed = true
-        modelContext.saveChanges()
+        BlockPlanner.close(target, context: modelContext).forEach { calendarSync.removeEvent(identifier: $0) }
         onClosed(target)
     }
 }

@@ -89,13 +89,20 @@ import CapybaraTraining
 
     // MARK: - Writing
 
-    /// "Add week to calendar": one event per day without one yet, all committed together, then
-    /// linked in one save. Returns how many were added; on a failure nothing is added.
+    /// Whether the calendar still holds the event `identifier` names (review 57: after a restore
+    /// on another iPhone, or once deleted in the Calendar app, it doesn't).
+    func eventExists(_ identifier: String) -> Bool {
+        Self.hasFullAccess && store.event(withIdentifier: identifier) != nil
+    }
+
+    /// "Add week to calendar": one event per day without one the calendar still holds, all
+    /// committed together, then linked in one save. Returns how many were added; on a failure
+    /// nothing is added.
     @discardableResult
     func add(_ days: [TrainingDay], to calendar: EKCalendar, times: CalendarSessionSync.Times) throws -> Int {
         var added: [(day: TrainingDay, event: EKEvent)] = []
         do {
-            for day in days where day.calendarEventIdentifier == nil {
+            for day in days where !(day.calendarEventIdentifier.map(eventExists) ?? false) {
                 let event = EKEvent(eventStore: store)
                 event.calendar = calendar
                 event.apply(CalendarSessionSync.newEvent(for: session(day), times: times))
@@ -164,24 +171,17 @@ import CapybaraTraining
             descriptor = FetchDescriptor(predicate: #Predicate { $0.calendarEventIdentifier != nil })
         }
         guard let days = try? container.mainContext.fetch(descriptor), !days.isEmpty else { return }
-        var changed = false
         for day in days {
             guard let id = day.calendarEventIdentifier, let event = store.event(withIdentifier: id) else { continue }
             guard let next = CalendarSessionSync.updated(event.syncContent, for: session(day)) else { continue }
             event.apply(next)
+            // Review 60: each entry on its own, so one that can't be saved (its calendar became
+            // read-only) is left as it is and the others still follow their sessions.
             do {
-                try store.save(event, span: .thisEvent, commit: false)
-                changed = true
+                try store.save(event, span: .thisEvent, commit: true)
             } catch {
                 store.reset()
-                return
             }
-        }
-        guard changed else { return }
-        do {
-            try store.commit()
-        } catch {
-            store.reset()
         }
     }
 

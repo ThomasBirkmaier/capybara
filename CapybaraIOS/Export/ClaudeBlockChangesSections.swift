@@ -66,9 +66,11 @@ struct ClaudeBlockChangesSections: View {
                 Text(verbatim: weekTitle(week))
                     .font(.capyCardTitle)
                 Spacer(minLength: 0)
-                Text(changeLabel(week.change))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(changeColor(week.change))
+                if let label = changeLabel(week.change) {
+                    Text(label)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(changeColor(week.change))
+                }
             }
             ForEach(Array(week.changedDays.enumerated()), id: \.offset) { _, day in
                 dayRow(day)
@@ -93,9 +95,11 @@ struct ClaudeBlockChangesSections: View {
                 }
                 Text(verbatim: dateText(day))
                     .font(.subheadline.weight(.semibold))
-                Text(changeLabel(day.change))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(changeColor(day.change))
+                if let label = changeLabel(day.change) {
+                    Text(label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(changeColor(day.change))
+                }
             }
             if day.rideChanged || (day.isRide && day.change != .changed) {
                 rideLine(day)
@@ -103,7 +107,7 @@ struct ClaudeBlockChangesSections: View {
             if day.change == .removed {
                 // A day that goes is one line: its exercises all go with it.
                 if !day.exercises.isEmpty {
-                    Text("\(day.exercises.count) exercises")
+                    Text(verbatim: CountText.exercises(day.exercises.count))
                         .font(.caption)
                         .foregroundStyle(CapyTheme.muted)
                 }
@@ -112,10 +116,14 @@ struct ClaudeBlockChangesSections: View {
                     exerciseRow(exercise)
                 }
             }
-            if day.noteChanged {
-                Text("Note changed")
+            if day.orderChanged {
+                Text("Order changed")
                     .font(.caption)
                     .foregroundStyle(CapyTheme.muted)
+            }
+            // Review import 3: the note the day gets, not only that it changes; a new day's too.
+            if day.noteChanged || (day.change == .added && !(day.newNote ?? "").isEmpty) {
+                noteLine(day.newNote ?? "")
             }
             if day.startChanged {
                 startLine(day.newStartMinute)
@@ -145,24 +153,30 @@ struct ClaudeBlockChangesSections: View {
         return "\(old.formatted(format)) → \(day.date.formatted(format))"
     }
 
+    /// Review import 3: name, length and peak watts old → new (`InterchangeBlockDiff.rideChangeText`),
+    /// so an eased or harder ride never reads like an unchanged one.
     private func rideLine(_ day: InterchangeBlockDiff.DayChange) -> some View {
-        let old = day.oldRide.map(rideText)
-        let new = day.newRide.map(rideText)
-        let text = switch (old, new) {
-        case let (old?, new?): "\(old) → \(new)"
-        case let (old?, nil): old
-        case let (nil, new?): new
-        case (nil, nil): ""
-        }
+        let text = InterchangeBlockDiff.rideChangeText(
+            old: day.oldRide, new: day.newRide, unnamed: String(localized: "Ride"),
+            minutes: { RideFormat.minutes($0) }
+        )
         return Text(verbatim: text)
             .font(.caption)
             .monospacedDigit()
             .foregroundStyle(CapyTheme.muted)
     }
 
-    private func rideText(_ ride: InterchangePlanSummary.RideLine) -> String {
-        let name = ride.name.isEmpty ? String(localized: "Ride") : ride.name
-        return "\(name) · \(RideFormat.minutes(ride.totalSeconds))"
+    /// The day's new note, or that it goes.
+    private func noteLine(_ note: String) -> some View {
+        Group {
+            if note.isEmpty {
+                Text("Note removed")
+            } else {
+                Text("Note: \(note)")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(CapyTheme.muted)
     }
 
     private func exerciseRow(_ exercise: InterchangeBlockDiff.ExerciseChange) -> some View {
@@ -170,9 +184,11 @@ struct ClaudeBlockChangesSections: View {
             HStack(spacing: CapyTheme.space4) {
                 Text(verbatim: exercise.name)
                     .font(.callout)
-                Text(changeLabel(exercise.change))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(changeColor(exercise.change))
+                if let label = changeLabel(exercise.change) {
+                    Text(label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(changeColor(exercise.change))
+                }
             }
             if let old = exercise.old, exercise.change != .added {
                 Text(verbatim: setsText(old))
@@ -189,19 +205,19 @@ struct ClaudeBlockChangesSections: View {
             }
             if exercise.change == .changed, let old = exercise.old, let new = exercise.new,
                old.note != new.note {
-                Text("Note changed")
-                    .font(.caption)
-                    .foregroundStyle(CapyTheme.muted)
+                noteLine(new.note)
             }
         }
     }
 
-    private func changeLabel(_ change: InterchangeBlockDiff.Change) -> LocalizedStringKey {
+    /// Issue #1099: only what comes or goes is labelled. Everything listed under "Changes" has
+    /// changed, so "Changed" on every row said nothing and hid the "New" and "Removed" among them;
+    /// a changed value shows as "→ new" anyway.
+    private func changeLabel(_ change: InterchangeBlockDiff.Change) -> LocalizedStringKey? {
         switch change {
         case .added: "New"
         case .removed: "Removed"
-        case .changed: "Changed"
-        case .unchanged: "Unchanged"
+        case .changed, .unchanged: nil
         }
     }
 

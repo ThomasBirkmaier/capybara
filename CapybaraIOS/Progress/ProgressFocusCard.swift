@@ -2,17 +2,23 @@ import SwiftUI
 import CapybaraTraining
 
 /// "Where you stand" (issue #658): the top card of Progress once the athlete has set a focus with
-/// Claude. Issue #978 (variant F1): almost no text. Claude's note is the title (else "Where you
-/// stand"); when it was set and how the figures are read sit behind the info button. Per weekly
-/// goal the last 12 weeks met or not and "6/12"; per lift and for the bike its stance as a dot,
-/// now, and one bar (now filled, best pale, floor and goal as ticks with their numbers below);
-/// one legend at the foot. A limited entry is grey and carries no verdict; a value below its floor
-/// reads in the caution colour with a mark, one not recent with a clock. VoiceOver reads each row
-/// as one sentence with everything the bar shows. Only displays; the focus is set through Claude
-/// (a `kind: "focus"` plan file). Lifts the focus leaves out, and the bike when it has rides, follow
-/// under "Not in the focus" with their six-week light. Every row opens its page.
+/// Claude. Issue #978 (variant F1): almost no text. Issue #1146: the title is just "Focus"; Claude's
+/// note, when it was set, when it begins, the weekly goals' tally over 12 weeks and how the figures
+/// are read sit behind the info button. A focus that hasn't begun yet carries its start day as a
+/// tag; one in force with a newer one waiting names that one's start under the title. Per lift and
+/// for the bike its stance as a dot, now, and one bar (now filled, best pale, floor and goal as
+/// ticks with their numbers below); one legend at the foot. A limited entry is grey and carries no
+/// verdict; a value below its floor reads in the caution colour with a mark, one not recent with a
+/// clock. VoiceOver reads each row as one sentence with everything the bar shows. Only displays;
+/// the focus is set through Claude (a `kind: "focus"` plan file). Lifts the focus leaves out, and
+/// the bike when it has rides, follow under "Not in the focus" with their six-week light. Every
+/// row opens its page.
 struct ProgressFocusCard: View {
     let version: AthleteFocusHistory.Version
+    /// Issue #1146: the shown focus's start day while it hasn't begun (no focus is in force yet).
+    var startsOn: Date?
+    /// Issue #1146: the start day of a newer focus waiting while `version` is in force.
+    var nextStartsOn: Date?
     let standing: FocusStanding
     /// The six-week light of every main lift.
     let lifts: [ProgressTrend.LiftTrend]
@@ -28,20 +34,11 @@ struct ProgressFocusCard: View {
 
     @State private var showsInfo = false
 
-    private var title: String {
-        let note = version.focus.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return note.isEmpty ? String(localized: "Where you stand") : note
-    }
-
     var body: some View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
                 HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
-                    Text(verbatim: title)
-                        .font(.capyCardTitle)
-                        .foregroundStyle(CapyTheme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                        .fixedSize(horizontal: false, vertical: true)
+                    header
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         showsInfo = true
@@ -53,30 +50,64 @@ struct ProgressFocusCard: View {
                             .contentShape(Rectangle())
                             .padding(.vertical, -CapyTheme.space12)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
                     .accessibilityLabel(Text("About this focus"))
-                }
-                ForEach(standing.weekly) { row in
-                    FocusWeeklyRow(row: row)
                 }
                 ForEach(standing.items) { item in
                     FocusHairline()
                     itemRow(item)
+                }
+                if standing.items.isEmpty {
+                    // A focus of weekly goals only: their tally stays on the card, else it'd look empty.
+                    ForEach(standing.weekly) { row in
+                        Text(verbatim: FocusText.weeklyTally(row))
+                            .font(.capyLabel)
+                            .foregroundStyle(CapyTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 others
                 FocusLegend(goalDate: goalDate)
             }
         }
         .sheet(isPresented: $showsInfo) {
-            FocusInfoSheet(applied: FocusText.applied(version))
-                .presentationDetents([.medium, .large])
+            FocusInfoSheet(
+                note: version.focus.note, applied: FocusText.applied(version),
+                weekly: standing.weekly.map(FocusText.weeklyTally)
+            )
+            .presentationDetents([.medium, .large])
         }
     }
 
+    /// "Focus", with the start day as a tag while it hasn't begun, and under it the start of a newer
+    /// focus waiting (#1146).
+    private var header: some View {
+        VStack(alignment: .leading, spacing: CapyTheme.space4) {
+            HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                Text("Focus")
+                    .font(.capyCardTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                if let startsOn {
+                    CapyTag(label: String(localized: "from \(FocusText.day(startsOn))"))
+                }
+            }
+            if let nextStartsOn {
+                Text("Next focus from \(FocusText.day(nextStartsOn))")
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
     /// The deadline shown in the legend: the one all goals share, else none.
+    /// Review CR28: a goal without a date means no date is shared.
     private var goalDate: Date? {
-        let dates = Set(standing.items.compactMap { $0.entry.goal?.by })
-        return dates.count == 1 ? dates.first : nil
+        let dates = standing.items.compactMap { $0.entry.goal }.map(\.by)
+        guard !dates.contains(where: { $0 == nil }) else { return nil }
+        let distinct = Set(dates.compactMap { $0 })
+        return distinct.count == 1 ? distinct.first : nil
     }
 
     @ViewBuilder
@@ -90,13 +121,13 @@ struct ProgressFocusCard: View {
                     item: item, name: liftNames[id] ?? lifts.first { $0.id == id }?.name ?? "", unit: unit
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         case .ride:
             if let openBike {
                 Button(action: openBike) {
                     FocusItemRow(item: item, name: String(localized: "Bike"), unit: unit)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             } else {
                 FocusItemRow(item: item, name: String(localized: "Bike"), unit: unit, opensPage: false)
             }
@@ -123,7 +154,7 @@ struct ProgressFocusCard: View {
                         trend: lift.trend, isLift: true
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
             if let otherRide, let openBike {
                 Button(action: openBike) {
@@ -132,7 +163,7 @@ struct ProgressFocusCard: View {
                         trend: otherRide.ftp, isLift: false
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
         }
     }
@@ -221,7 +252,6 @@ private struct FocusItemRow: View {
             }
             if item.scale != nil {
                 FocusBar(item: item, tint: tint)
-                    .frame(height: 10)
                 FocusTickLabels(item: item, isRide: isRide, unit: unit)
             }
         }
@@ -262,6 +292,10 @@ private struct FocusBar: View {
     }
 
     var body: some View {
+        // Issue #1146: the bars all share one height. The ticks are taller than the track and used to
+        // sit in the same ZStack, which then grew to their height and stretched the flexible track
+        // shapes with it, so a bar with a floor or goal drew thicker. Now the track has a fixed
+        // height and the ticks lie over it without taking part in its size.
         GeometryReader { proxy in
             let width = proxy.size.width
             ZStack(alignment: .leading) {
@@ -277,23 +311,33 @@ private struct FocusBar: View {
                         .fill(tint)
                         .frame(width: max(6, width * item.position(of: current.value)))
                 }
-                if let floor = item.entry.floor {
-                    let color = item.isLimited ? CapyTheme.muted : CapyTheme.caution
-                    tick(at: width * item.position(of: floor), color: color)
+            }
+            .frame(width: width, height: Self.height, alignment: .leading)
+            .overlay(alignment: .leading) {
+                ZStack(alignment: .leading) {
+                    if let floor = item.entry.floor {
+                        let color = item.isLimited ? CapyTheme.muted : CapyTheme.caution
+                        tick(at: width * item.position(of: floor), color: color)
+                    }
+                    if let goal = item.entry.goal?.value {
+                        let color = item.isLimited ? CapyTheme.muted : CapyTheme.success
+                        tick(at: width * item.position(of: goal), color: color)
+                    }
                 }
-                if let goal = item.entry.goal?.value {
-                    let color = item.isLimited ? CapyTheme.muted : CapyTheme.success
-                    tick(at: width * item.position(of: goal), color: color)
-                }
+                .frame(width: width, height: Self.height, alignment: .leading)
             }
         }
+        .frame(height: Self.height)
         .accessibilityHidden(true)
     }
+
+    /// The track's height; every bar has it.
+    static let height: CGFloat = 10
 
     private func tick(at x: CGFloat, color: Color) -> some View {
         RoundedRectangle(cornerRadius: 1)
             .fill(color)
-            .frame(width: 3, height: 14)
+            .frame(width: 3, height: Self.height + 4)
             .offset(x: max(0, x - 1.5))
     }
 }
@@ -394,27 +438,52 @@ private struct FocusLegend: View {
     }
 }
 
-/// When the focus was set and how its figures are read, behind the card's info button (#978).
+/// Behind the card's info button (#978, #1146): Claude's note, when the focus was set and when it
+/// begins, each weekly goal's tally over the last 12 weeks, and how the figures are read.
 private struct FocusInfoSheet: View {
+    let note: String?
     let applied: String
+    let weekly: [String]
     @Environment(\.dismiss) private var dismiss
+
+    private var trimmedNote: String? {
+        guard let text = note?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
+                    if let trimmedNote {
+                        Text(verbatim: trimmedNote)
+                            .font(.capyCardTitle)
+                            .foregroundStyle(CapyTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(verbatim: applied)
                         .font(.capyRowSubtitle)
                         .foregroundStyle(CapyTheme.muted)
+                    if !weekly.isEmpty {
+                        VStack(alignment: .leading, spacing: CapyTheme.space4) {
+                            ForEach(weekly, id: \.self) { line in
+                                Text(verbatim: line)
+                                    .font(.capyLabel)
+                                    .foregroundStyle(CapyTheme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
                     Text("""
                         The bar shows now filled, your best so far pale, your floor and your goal \
                         as ticks. Now is the running 1RM estimate from your rated sets. For the \
                         bike, now is the FTP estimate from your heart rate as 20 minutes (without \
                         one, the best 20 minutes of the last 6 weeks). A clock marks a value whose \
-                        last session is a while ago. Claude sets the focus; ask it to change it.
+                        last session is a while ago. A weekly goal counts the sessions done. Claude \
+                        sets the focus and when it begins; ask it to change it.
                         """)
                         .font(.capyLabel)
-                        .foregroundStyle(CapyTheme.ink)
+                        .foregroundStyle(CapyTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -428,58 +497,6 @@ private struct FocusInfoSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-        }
-    }
-}
-
-// MARK: - Weekly goal
-
-/// "Strength ≥ 3 / week · 6/12": the weeks met of the last 12 and the weeks as small squares,
-/// this week outlined.
-private struct FocusWeeklyRow: View {
-    let row: FocusStanding.WeeklyRow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space8) {
-            HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
-                Text(FocusText.weeklyShortTitle(row.goal))
-                    .font(.capyRowTitle)
-                    .foregroundStyle(CapyTheme.ink)
-                Spacer(minLength: CapyTheme.space8)
-                ValueUnitText(formatted: "\(row.metCount)/\(row.weeks.count)")
-            }
-            HStack(spacing: 4) {
-                ForEach(row.weeks, id: \.start) { week in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(color(week.state))
-                        .overlay {
-                            if week.state == .open {
-                                RoundedRectangle(cornerRadius: 3)
-                                    .strokeBorder(CapyTheme.success.opacity(0.6), lineWidth: 1.5)
-                            }
-                        }
-                        .frame(height: 14)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(FocusText.weeklyTitle(row.goal)))
-        .accessibilityValue(Text(spokenValue))
-    }
-
-    private var spokenValue: String {
-        let reached = String(localized: "Reached in \(row.metCount) of the last \(row.weeks.count) weeks")
-        guard let current = row.weeks.last else { return reached }
-        return reached + ", " + String(localized: "\(FocusText.weeklyValue(current.value, row.goal.measure)) this week")
-    }
-
-    private func color(_ state: FocusStanding.WeekState) -> Color {
-        switch state {
-        case .met: return CapyTheme.success
-        case .missed: return CapyTheme.surfaceRaised
-        case .open: return .clear
         }
     }
 }

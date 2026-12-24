@@ -15,6 +15,12 @@ nonisolated public enum IOSFormat {
         weight(unit.fromKg(kilograms), locale: locale)
     }
 
+    /// `weight(_:unit:)` without grouping ("1050", not "1,050"), for a field the athlete edits:
+    /// a typed comma reads as the decimal separator (`SetWheelOptions.typedWeight`, review 24).
+    public static func editableWeight(_ kilograms: Double, unit: UnitSystem, locale: Locale = .current) -> String {
+        unit.fromKg(kilograms).formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(locale))
+    }
+
     /// "+10", "+2.5" — an added weight (issue #430, `SetLoad.bodyweightPlus`): `weight(_:unit:)`
     /// with an explicit "+" so it reads as extra load rather than a barbell weight. Zero renders
     /// "+0"; callers show "BW" for a bodyweight-only set instead.
@@ -102,6 +108,19 @@ nonisolated public enum IOSFormat {
             return "±0"
         }
         return "\(sign)\(magnitude)"
+    }
+
+    /// A change with an always explicit sign and exactly `fractionDigits` digits: 0.02 → "+0.02",
+    /// -1 → "−1", and anything that rounds to 0 → "±0". Same sign glyphs as `signedPercent`.
+    public static func signedChange(
+        _ value: Double, fractionDigits: Int = 0, locale: Locale = .current
+    ) -> String {
+        let scale = pow(10, Double(fractionDigits))
+        let rounded = (value * scale).rounded() / scale
+        guard rounded != 0 else { return "±0" }
+        let magnitude = abs(rounded)
+            .formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))
+        return (rounded > 0 ? "+" : "\u{2212}") + magnitude
     }
 
     /// "4.5" — hard sets per week (issue #506), at most one fraction digit.

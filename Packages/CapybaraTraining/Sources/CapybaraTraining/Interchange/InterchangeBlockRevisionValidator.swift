@@ -244,11 +244,11 @@ extension InterchangeBlockRevisionValidator {
                 }) {
                     error(.revisionInvalidNewWeek, path, "The key \"\(key)\" is the id of an existing week.")
                 }
-                if let percent = week.rideScalePercent, !InterchangeRidePlan.scalePercentRange.contains(percent) {
-                    let range = InterchangeRidePlan.scalePercentRange
+                // Issue #1062: a ride carries its own percentage; a week scales none.
+                if let percent = week.rideScalePercent, percent != 0 {
                     error(
-                        .invalidRide, InterchangePlanPath.join(path, "rideScalePercent"),
-                        "rideScalePercent must be between \(range.lowerBound) and \(range.upperBound)."
+                        .weekRideScaleRetired, InterchangePlanPath.join(path, "rideScalePercent"),
+                        InterchangePlanValidator.Run.weekRideScaleMessage
                     )
                 }
                 names.append(name)
@@ -274,11 +274,10 @@ extension InterchangeBlockRevisionValidator {
             return block.weeks.count + index
         }
 
+        /// The percentage an existing week still holds in an older store (issue #1062: the app
+        /// folds it into the week's rides at launch); a new week holds none.
         func weekPercent(_ index: Int, block: InterchangeWeekPlanState.Block) -> Int? {
-            if index < block.weeks.count { return block.weeks[index].rideScalePercent }
-            let new = plan.newWeeks ?? []
-            let offset = index - block.weeks.count
-            return new.indices.contains(offset) ? new[offset].rideScalePercent : nil
+            index < block.weeks.count ? block.weeks[index].rideScalePercent : nil
         }
     }
 }

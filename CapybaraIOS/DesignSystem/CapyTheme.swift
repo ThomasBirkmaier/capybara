@@ -38,6 +38,9 @@ enum CapyTheme {
     static let strength = ThemeColorResolver.role { $0.strength }
     /// Data color of rides; light/medium/hard are this color at 38/68/100 %.
     static let ride = ThemeColorResolver.role { $0.ride }
+    /// The `.tint` of a system control that draws white on it: every toggle and date picker sets it
+    /// itself, since the root's tint is a text color (issue #1131).
+    static let controlTint = ThemeColorResolver.role { $0.controlTint }
 
     // MARK: - Fixed colors (the same in every scheme)
 
@@ -82,26 +85,16 @@ enum CapyTheme {
         ThemeColorResolver.role(of: theme, role)
     }
 
-    /// The system tint (`.tint`) of `theme`: its accent text, so toolbar buttons, links and
-    /// checkmarks read on every ground. System controls draw white on their tint (a toggle's
-    /// knob, a date picker's chosen day), so a scheme whose accent needs dark text on it
-    /// (Graphite dark, a white accent) tints them in its `strength` color instead. Built once per
-    /// scheme, so the root's `.tint` gets the same color on every body run.
+    /// The root's `.tint` of `theme`, so toolbar buttons, links, checkmarks and the chosen tab read
+    /// as text on every ground (`ThemePalette.systemTint`). Built once per scheme, so the root gets
+    /// the same color on every body run.
     static func systemTint(for theme: AppearanceTheme) -> Color {
         systemTints[theme] ?? accentText
     }
 
-    /// The applied scheme's `systemTint`, for a control drawn outside the root's `.tint` (a
-    /// popover's graphical date picker).
-    static var controlTint: Color {
-        systemTint(for: ThemeRuntime.theme)
-    }
-
     private static let systemTints: [AppearanceTheme: Color] = Dictionary(
         uniqueKeysWithValues: AppearanceTheme.allCases.map { theme in
-            (theme, ThemeColorResolver.role(of: theme) { palette in
-                palette.onAccent == ThemeColor(0xFFFFFF) ? palette.accentText : palette.strength
-            })
+            (theme, ThemeColorResolver.role(of: theme) { $0.systemTint })
         }
     )
 
@@ -173,6 +166,11 @@ enum CapyTheme {
     /// Hard floor for anything tappable (44×44 pt).
     static let minTarget: CGFloat = 44
 
+    /// Issue #1092: how far a pressed control draws back, like a key under the finger.
+    static let pressScale: CGFloat = 0.97
+    /// Issue #1092: a disabled control drawn with `.capyPress` greys out as `.plain` did.
+    static let disabledOpacity = 0.4
+
     // MARK: - Motion (§2.5)
 
     enum Motion {
@@ -182,20 +180,13 @@ enum CapyTheme {
         static let move = Animation.spring(response: 0.35, dampingFraction: 0.85)
         /// PR overlay **only** — one gentle spring, no bounce (issue #212).
         static let celebrate = Animation.spring(response: 0.4, dampingFraction: 0.85)
+        /// Issue #1092: something that follows the finger (a swiped row, the pulled resume bar)
+        /// keeps up with it closely; letting go hands over to `move`.
+        static let follow = Animation.interactiveSpring(response: 0.22, dampingFraction: 0.86, blendDuration: 0.1)
 
-        // Ambient motion (issue #525), the timings the ride view already uses. Every modifier in
-        // `CapyMotion.swift` drops to its static end state under Reduce Motion.
-
-        /// Half a breath: the current item fades out and back in over 3.2 s.
-        static let breathe = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: true)
-        /// The live dot's expanding ring.
+        /// The live dot's expanding ring, the one ambient motion (design language §8). It drops
+        /// out under Reduce Motion.
         static let pulse = Animation.easeOut(duration: 2).repeatForever(autoreverses: false)
-        /// A chart line drawing itself in from the leading edge.
-        static let drawIn = Animation.easeOut(duration: 1.4)
-        /// Bars growing to their height when they appear; `index` staggers siblings.
-        static func growIn(index: Int = 0) -> Animation {
-            .spring(response: 0.7, dampingFraction: 0.85).delay(Double(index) * 0.05)
-        }
 
         // Launch intro "Line" (issue #641): the icon's line draws itself on a cold start, the bars
         // grow, the mark dissolves and Today rises. Thomas chose half the designed speed, so
@@ -328,17 +319,6 @@ extension View {
     func capyListRow() -> some View {
         listRowBackground(CapyTheme.surface)
     }
-
-    /// The raised-chip background shared by the muscle-group rows (`MuscleGroupListView`) and the
-    /// per-muscle contribution rows (`MuscleGroupDetailSheet`), first also the former statistics
-    /// screen's total-tonnage chip — issue #337: a `radiusChip` (10 pt, #956) rounded
-    /// rectangle filled with `surfaceRaised`, at 14pt horizontal / `space12` vertical padding.
-    /// Unifies three hand-copied recipes whose vertical padding had drifted to 12/12/10pt: 12
-    /// was picked as the one true value since it's both the majority of the three AND already a
-    /// named spacing token, so the total-tonnage chip is the one that moves (10 → 12).
-    func capyRaisedChipBackground() -> some View {
-        modifier(CapyRaisedChipBackground())
-    }
 }
 
 private struct CapyRimSurface: ViewModifier {
@@ -353,17 +333,5 @@ private struct CapyRimSurface: ViewModifier {
                 .fill(CapyTheme.surface)
                 .overlay(shape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
         )
-    }
-}
-
-private struct CapyRaisedChipBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 14)
-            .padding(.vertical, CapyTheme.space12)
-            .background(
-                RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-                    .fill(CapyTheme.surfaceRaised)
-            )
     }
 }

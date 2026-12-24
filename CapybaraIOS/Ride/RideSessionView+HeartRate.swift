@@ -14,10 +14,10 @@ extension RideSessionView {
 
     /// Whether the brake works in segment `index` as the ride runs it now.
     func brakeWorks(in index: Int) -> Bool {
-        let planned = day.rideSegmentsBeforeBrake
+        let planned = day.rideSegmentsAsPlanned
         guard planned.indices.contains(index) else { return false }
-        return HeartRateBrake.applies(
-            to: planned[index], mode: mode(planned, index: index), profile: zoneProfile, memory: brakeMemory
+        return RideDayActions.brakeWorks(
+            in: index, mode: mode(planned, index: index), profile: zoneProfile, on: day, memory: brakeMemory
         )
     }
 
@@ -27,14 +27,14 @@ extension RideSessionView {
         guard !position.isFinished, brakeWorks(in: position.index) else { return nil }
         let cut = HeartRateBrake.cut(in: day.rideFormChanges, segment: position.index)
         guard cut < 0 else { return nil }
-        let planned = day.rideSegmentsBeforeBrake[position.index]
+        let planned = day.rideSegmentsAsPlanned[position.index]
         return (cut, brakeMemory.floorNoticeShown && cut <= HeartRateBrake.floorWatts(of: planned))
     }
 
     /// Once a second: the brake takes a step when one is due, and the trainer follows at once.
     func checkHeartRateBrake(position: RideTimeline.Position) {
         guard !isReady, !isPaused, !position.isFinished else { return }
-        let planned = day.rideSegmentsBeforeBrake
+        let planned = day.rideSegmentsAsPlanned
         guard planned.indices.contains(position.index) else { return }
         let recording = sensors.recording(for: day.id)
         let brakePosition = HeartRateBrake.Position(
@@ -141,10 +141,10 @@ extension RideSessionView {
         flow.updateRideState(dayID: day.id) { $0.heartRateHold = memory }
     }
 
-    /// The power card's suffix while the hold steers `segment` (the running one at `index`, with
-    /// its steps): the target the heart rate set; nil otherwise. The heart-rate card then "leads".
-    func holdPowerSuffix(_ segment: RideSegment, index: Int) -> String? {
+    /// The power card's target while the hold steers `segment` (the running one at `index`, with
+    /// its steps): the watts the heart rate set, "♥ 125"; nil otherwise.
+    func holdPowerTarget(_ segment: RideSegment, index: Int) -> String? {
         guard holdSteers(index) else { return nil }
-        return segment.ergTarget.map { String(localized: "♥ ERG \($0)") }
+        return segment.ergTarget.map { "♥ \($0)" }
     }
 }

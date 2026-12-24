@@ -84,7 +84,7 @@ struct OneRepMaxEstimateOffers: View {
                 .capyCardBackground(CapyTheme.caution.opacity(0.10))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
             .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
             if isExpanded {
                 ForEach(offers) { offer in

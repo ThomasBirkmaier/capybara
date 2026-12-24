@@ -271,7 +271,7 @@ struct ExerciseEditScreen: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .capyListRow()
             } footer: {
                 Text("Exact muscle shares for the muscle distribution.")

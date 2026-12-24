@@ -27,6 +27,14 @@ struct BlockPlannerTests {
 
     // MARK: - Block creation
 
+    @Test("The block form suggests the next free \"Block n\" as the new block's name")
+    func sr_06b84e3e_ak_k9f5_suggestedName() {
+        #expect(BlockPlanner.suggestedName(existing: []) == "Block 1")
+        #expect(BlockPlanner.suggestedName(existing: ["Block 1", "Block 3"]) == "Block 4")
+        #expect(BlockPlanner.suggestedName(existing: ["Hypertrophy", "Strength"]) == "Block 3")
+        #expect(BlockPlanner.suggestedName(existing: ["Hypertrophy", " block 2 "]) == "Block 3")
+    }
+
     @Test("createBlock seeds W1 with one empty day per default weekday")
     func sr_06b84e3e_ak_bg0h_createBlockDefaultDays() throws {
         let (container, profile) = try makeStore()
@@ -524,7 +532,7 @@ struct BlockPlannerTests {
         #expect(block.sortedCycles.last?.id == trailing.id)
     }
 
-    @Test("holdsTrainingData ignores pre-created sets that were never completed")
+    @Test("hasTrainingRecord ignores pre-created sets that were never completed")
     func sr_18c324ef_ak_hn2c_holdsTrainingDataIgnoresOpenSets() throws {
         let (container, profile) = try makeStore()
         let context = container.mainContext
@@ -535,13 +543,13 @@ struct BlockPlannerTests {
         let set = try completeSet(on: day, context: context)
         set.completedAt = nil
         set.weight = 0
-        #expect(!BlockPlanner.holdsTrainingData(day))
+        #expect(!day.hasTrainingRecord)
         // A weight without a stamp (rows from before `completedAt`) still counts.
         set.weight = 100
-        #expect(BlockPlanner.holdsTrainingData(day))
+        #expect(day.hasTrainingRecord)
         set.weight = 0
         set.completedAt = day.date
-        #expect(BlockPlanner.holdsTrainingData(day))
+        #expect(day.hasTrainingRecord)
     }
 
     // MARK: - Pending iterations at finish planning (#499)
@@ -787,6 +795,83 @@ struct BlockPlannerTests {
         #expect(try context.fetch(FetchDescriptor<TrainingDay>()).isEmpty)
     }
 
+    @Test("Creating the weeks again hands back the replaced weeks' calendar entries (review 57)")
+    func sr_db136c7f_ak_tmmx_rematerializeReturnsCalendarEntries() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = TrainingBlock()
+        block.name = "Test"
+        block.startDate = monday
+        block.profile = profile
+        context.insert(block)
+        let root = TrainingCycle()
+        root.isRoot = true
+        root.name = "W1"
+        root.iterations = 3
+        root.block = block
+        context.insert(root)
+        let day = TrainingDay()
+        day.date = monday
+        day.cycle = root
+        context.insert(day)
+        let squat = Exercise()
+        squat.name = "Squat"
+        context.insert(squat)
+        let planned = PlannedExercise()
+        planned.exercise = squat
+        planned.plannedSets = 3
+        planned.plannedReps = 5
+        planned.day = day
+        context.insert(planned)
+        BlockPlanner.materialize(root, in: block, context: context, calendar: calendar)
+        for (index, day) in block.allDays.enumerated() { day.calendarEventIdentifier = "event-\(index)" }
+        let generated = block.sortedCycles.dropFirst().flatMap(\.sortedDays).compactMap(\.calendarEventIdentifier)
+        #expect(generated.count == 2)
+
+        let again = BlockPlanner.materialize(root, in: block, context: context, calendar: calendar)
+        #expect(Set(again.removedEventIdentifiers) == Set(generated))
+        #expect(again.createdCount == 2)
+    }
+
+    @Test("Fewer training weekdays hand back the dropped day's calendar entry (review 57)")
+    func sr_db136c7f_ak_hksy_rescheduleReturnsCalendarEntries() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(name: "Three days", startDate: monday, weekdays: [2, 4, 6], iterations: 1),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let days = block.allDays.sorted { $0.date < $1.date }
+        for (index, day) in days.enumerated() { day.calendarEventIdentifier = "event-\(index)" }
+
+        let removed = BlockPlanner.rescheduleRootCycle(
+            of: block, weekdays: [2, 4], startDate: monday, context: context, calendar: calendar
+        )
+        #expect(removed == ["event-2"])
+        #expect(block.allDays.count == 2)
+    }
+
+    @Test("Closing a block hands back the entries of its planned days from today on (review 57)")
+    func sr_db136c7f_ak_pz4t_closeReturnsUpcomingCalendarEntries() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(name: "Four days", startDate: monday, weekdays: [2, 3, 5, 6], iterations: 1),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let days = block.allDays.sorted { $0.date < $1.date }
+        #expect(days.count == 4)
+        for (index, day) in days.enumerated() { day.calendarEventIdentifier = "event-\(index)" }
+        days[0].status = .completed
+        let today = try #require(calendar.date(byAdding: .hour, value: 15, to: days[2].date))
+
+        let removed = BlockPlanner.close(block, today: today, context: context, calendar: calendar)
+        #expect(removed == ["event-2", "event-3"])
+        #expect(days.map(\.calendarEventIdentifier) == ["event-0", "event-1", nil, nil])
+        #expect(block.isClosed == true)
+        #expect(days.map(\.status) == [.completed, .planned, .planned, .planned])
+    }
+
     @Test("addCycle after deleting an iteration progresses from the latest remaining cycle")
     func sr_bafdec6c_ak_hndh_addCycleAfterDeleteReusesNextName() throws {
         let (container, profile) = try makeStore()
@@ -873,6 +958,82 @@ struct BlockPlannerTests {
         #expect(BlockPlanner.offersDeleteWeek(second, in: block) == false)
         // Imports keep the plain rule.
         #expect(BlockPlanner.canDeleteCycle(second, in: block) == true)
+    }
+
+    @Test("Delete week is not offered with a ride under way or a reopened one")
+    func sr_650d6f41_ak_m1pk_deleteWeekKeepsOpenRide() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(name: "Hypertrophy", startDate: monday, weekdays: [2], iterations: 1),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let second = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
+        let ride = TrainingDay()
+        ride.sessionType = .cycling
+        ride.cycle = second
+        context.insert(ride)
+        #expect(BlockPlanner.offersDeleteWeek(second, in: block))
+        ride.startedAt = monday
+        #expect(!BlockPlanner.offersDeleteWeek(second, in: block))
+        ride.startedAt = nil
+        ride.rideResult = RideResult(
+            source: .trainer, startedAt: monday, finishedAt: monday.addingTimeInterval(3_600),
+            durationSeconds: 3_600, avgPower: 200, avgHeartRate: nil
+        )
+        #expect(ride.status == .planned)
+        #expect(!BlockPlanner.offersDeleteWeek(second, in: block))
+    }
+
+    @Test("Deleting a block names its sets and rides and keeps the rides from the Ride tab, by date")
+    func sr_8b1213d5_ak_n38r_deleteBlockKeepsRideTabRides() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(name: "Hypertrophy", startDate: monday, weekdays: [2, 4], iterations: 1),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        #expect(BlockPlanner.deletionLoss(of: block).isEmpty)
+        let week = try #require(block.sortedCycles.first)
+        let strength = try #require(week.sortedDays.first)
+        let slot = PlannedExercise()
+        slot.day = strength
+        context.insert(slot)
+        for weight in [100.0, 0] {
+            let set = LoggedSet()
+            set.weight = weight
+            set.exercise = slot
+            context.insert(set)
+        }
+        func ride(_ offset: Int, origin: RideOrigin?) throws -> TrainingDay {
+            let day = TrainingDay()
+            day.sessionType = .cycling
+            day.rideOrigin = origin
+            day.date = try #require(calendar.date(byAdding: .day, value: offset, to: monday))
+            day.status = .completed
+            day.cycle = week
+            context.insert(day)
+            return day
+        }
+        _ = try ride(1, origin: nil)
+        let late = try ride(5, origin: .free)
+        let early = try ride(3, origin: .library)
+        try context.save()
+        let kept = [early.id, late.id]
+
+        #expect(BlockPlanner.deletionLoss(of: block) == TrainingLoss(sets: 1, rides: 1))
+        #expect(Set(RideTabStart.ridesToKeep(of: block).map(\.id)) == Set(kept))
+        _ = BlockPlanner.deleteBlock(block, context: context)
+
+        let days = try context.fetch(FetchDescriptor<TrainingDay>())
+        #expect(Set(days.map(\.id)) == Set(kept))
+        let holder = try #require(try context.fetch(FetchDescriptor<TrainingBlock>()).first)
+        #expect(holder.holdsFreeRides && holder.isClosed == true)
+        #expect(holder.allDays.map(\.id) == kept)
+        #expect(holder.startDate == early.date)
+
+        // The container itself keeps nothing back.
+        #expect(RideTabStart.ridesToKeep(of: holder).isEmpty)
     }
 
     // MARK: - Reschedule root cycle
@@ -1018,9 +1179,13 @@ struct BlockPlannerTests {
         let removedExerciseId = try #require(before[2].exercises.first?.id)
 
         // Purely additive: [2,4,6] -> [2,4,6,7] never discards anything.
-        #expect(!BlockPlanner.rescheduleWouldDiscardPlannedContent(of: block, weekdays: [2, 4, 6, 7]))
+        #expect(!BlockPlanner.rescheduleWouldDiscardPlannedContent(
+            of: block, weekdays: [2, 4, 6, 7], startDate: monday, calendar: calendar
+        ))
         // Dropping the 3rd (Fri) day, which carries an exercise, is lossy.
-        #expect(BlockPlanner.rescheduleWouldDiscardPlannedContent(of: block, weekdays: [2, 4]))
+        #expect(BlockPlanner.rescheduleWouldDiscardPlannedContent(
+            of: block, weekdays: [2, 4], startDate: monday, calendar: calendar
+        ))
 
         BlockPlanner.rescheduleRootCycle(
             of: block, weekdays: [2, 4], startDate: monday, context: context, calendar: calendar
@@ -1035,6 +1200,58 @@ struct BlockPlannerTests {
         #expect(!remainingExercises.contains { $0.id == removedExerciseId })
         let remainingDays = try context.fetch(FetchDescriptor<TrainingDay>())
         #expect(!remainingDays.contains { $0.id == removedDayId })
+    }
+
+    @Test("Saving the block form without a new schedule moves no day, also a moved one")
+    func sr_c27824c8_ak_h789_unchangedScheduleMovesNothing() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(name: "B", startDate: monday, weekdays: [2, 4], iterations: 1),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let root = try #require(block.sortedCycles.first)
+        let first = try #require(root.sortedDays.first)
+        first.date = try #require(calendar.date(byAdding: .day, value: 1, to: monday))
+        let dates = root.sortedDays.map(\.date)
+
+        BlockPlanner.rescheduleRootCycle(
+            of: block, weekdays: [4, 2], startDate: monday, context: context, calendar: calendar
+        )
+        #expect(root.sortedDays.map(\.date) == dates)
+        #expect(!BlockPlanner.rescheduleWouldDiscardPlannedContent(
+            of: block, weekdays: [4, 2], startDate: monday, calendar: calendar
+        ))
+    }
+
+    @Test("Once a strength day of week 1 is trained, the schedule is fixed; a ridden ride doesn't fix it")
+    func sr_c27824c8_ak_dzp7_trainedDayFixesSchedule() throws {
+        let (container, profile) = try makeStore()
+        let context = container.mainContext
+        let block = BlockPlanner.createBlock(
+            BlockPlanner.NewBlockSpec(name: "B", startDate: monday, weekdays: [2, 4], iterations: 1),
+            profile: profile, context: context, snapshots: [], calendar: calendar
+        )
+        let root = try #require(block.sortedCycles.first)
+        let ride = TrainingDay()
+        ride.sessionType = .cycling
+        ride.date = monday
+        ride.status = .completed
+        ride.cycle = root
+        context.insert(ride)
+        #expect(BlockPlanner.canChangeSchedule(block))
+
+        let trained = try #require(root.sortedDays.first { !$0.isCycling })
+        trained.status = .completed
+        #expect(!BlockPlanner.canChangeSchedule(block))
+        let dates = root.sortedDays.map(\.date)
+        let nextMonday = try #require(calendar.date(byAdding: .day, value: 7, to: monday))
+        BlockPlanner.rescheduleRootCycle(
+            of: block, weekdays: [3], startDate: nextMonday, context: context, calendar: calendar
+        )
+        #expect(root.sortedDays.map(\.date) == dates)
+        #expect(block.startDate == calendar.startOfDay(for: monday))
+        #expect(block.defaultTrainingWeekdays == [2, 4])
     }
 
     @Test("canRescheduleRootCycle guards extended and materialized blocks, and reschedule no-ops then")

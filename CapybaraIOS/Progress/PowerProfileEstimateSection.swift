@@ -16,6 +16,7 @@ struct PowerProfileEstimateSection: View {
                 Text("Reading your imported rides. The estimate shows once that is done.")
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
+                    .capyListRow()
             } header: {
                 Text("From your rides")
             }
@@ -34,6 +35,7 @@ struct PowerProfileEstimateSection: View {
                     } label: {
                         Text("Use \(proposal.proposed) W as FTP")
                     }
+                    .capyListRow()
                 }
             } header: {
                 Text("From your rides")
@@ -55,6 +57,7 @@ struct PowerProfileEstimateSection: View {
             ValueUnitText("\(value)", unit: "W", size: .rowValue)
         }
         .accessibilityElement(children: .combine)
+        .capyListRow()
     }
 
     private func caption(_ current: ThresholdEstimate.Current) -> String {

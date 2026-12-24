@@ -23,10 +23,11 @@ struct PlanWheelRequest: Identifiable {
     }
 }
 
-/// The plan day's wheel sheet, the planning twin of the set-logging sheet (#606): sets, weight or
-/// hold time, reps and RPE on `SnapWheel`s, with a haptic tick per row, and nothing written until
-/// "Apply". The card underneath stays where it is while the wheels turn; the change lands in one
-/// write once the sheet closes.
+/// The plan day's wheel sheet, the planning twin of the set-logging sheet (#606) and drawn like
+/// it (issue #1096): the scope centred on top, sets, weight or hold time, reps and RPE on
+/// `SnapWheel`s on one card, with a haptic tick per row, the AMRAP switch under them for a reps
+/// target, and nothing written until "Apply". The card underneath stays where it is while the
+/// wheels turn; the change lands in one write once the sheet closes.
 struct PlanSetWheelSheet: View {
     let request: PlanWheelRequest
     let unit: UnitSystem
@@ -55,10 +56,13 @@ struct PlanSetWheelSheet: View {
         NavigationStack {
             VStack(spacing: CapyTheme.space24) {
                 Text(scopeTitle)
-                    .font(.capyLabel.weight(.semibold))
+                    .font(.capyRowSubtitle)
                     .foregroundStyle(CapyTheme.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                wheels
+                    .frame(maxWidth: .infinity, alignment: .center)
+                VStack(spacing: CapyTheme.space12) {
+                    wheels
+                    if values.isAMRAP != nil { amrapSwitch }
+                }
                 Spacer(minLength: 0)
                 applyButton
             }
@@ -73,7 +77,7 @@ struct PlanSetWheelSheet: View {
                 }
             }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.55), .large])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.65), .large])
         .presentationDragIndicator(.visible)
         // Issue #909: a wheel resting on its first row is a scroll view at its top edge, and by
         // default iOS hands an upward drag there to the sheet (resize), so the wheel stuck. Drags
@@ -91,7 +95,8 @@ struct PlanSetWheelSheet: View {
     // MARK: - Wheels
 
     private var wheels: some View {
-        HStack(alignment: .top, spacing: CapyTheme.space8) {
+        // From the bottom: a caption shrunk to fit is lower than its neighbours (issue #1133).
+        HStack(alignment: .bottom, spacing: CapyTheme.space8) {
             if editsAllSets {
                 wheel(String(localized: "Sets")) {
                     SnapWheel(
@@ -132,7 +137,33 @@ struct PlanSetWheelSheet: View {
             }
             wheel(String(localized: "RPE")) { rpeWheel }
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, CapyTheme.space8)
+        .padding(.vertical, CapyTheme.space12)
+        .capyRimSurface()
+    }
+
+    /// AMRAP for the sets in scope (issue #1096, formerly a touch-and-hold on the reps cell): on,
+    /// the reps above are the minimum ("8+").
+    private var amrapSwitch: some View {
+        Toggle(isOn: Binding(
+            get: { values.isAMRAP ?? false },
+            set: { values.isAMRAP = $0 }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("AMRAP")
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.ink)
+                Text(editsAllSets
+                     ? String(localized: "As many reps as possible on every set")
+                     : String(localized: "As many reps as possible on this set"))
+                    .font(.capyRowSubtitle)
+                    .foregroundStyle(CapyTheme.muted)
+            }
+        }
+        .tint(CapyTheme.controlTint)
+        .padding(.horizontal, CapyTheme.space16)
+        .padding(.vertical, CapyTheme.space12)
+        .capyRimSurface()
     }
 
     private var weightWheel: some View {

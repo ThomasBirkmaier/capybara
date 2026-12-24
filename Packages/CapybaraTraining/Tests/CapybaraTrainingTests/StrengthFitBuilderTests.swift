@@ -213,7 +213,7 @@ struct StrengthFitBuilderTests {
         #expect(set.category == .plank)
     }
 
-    @Test("Skipped sets, unlogged sets and skipped exercises are left out")
+    @Test("Skipped and unlogged sets are left out, done sets of a skipped exercise are written")
     func sr_bd4fafa3_ak_xxym_skippedWorkIsLeftOut() throws {
         let fixture = try makeFixture()
         let squat = addExercise(fixture, slug: "squat", sortOrder: 0)
@@ -221,11 +221,12 @@ struct StrengthFitBuilderTests {
         logSet(fixture, squat, index: 0, reps: 5, weight: 100, at: 300)
         logSet(fixture, squat, index: 1, reps: 5, weight: 0, at: 400)     // skipped: no weight
         logSet(fixture, squat, index: 2, reps: 5, weight: 100, at: nil)   // never checked off
-        logSet(fixture, bench, index: 0, reps: 5, weight: 80, at: 500)
+        logSet(fixture, bench, index: 0, reps: 5, weight: 80, at: 500)    // done, then skipped
+        logSet(fixture, bench, index: 1, reps: 5, weight: 0, at: 600)
         bench.status = .skipped
         let sets = activeSets(try #require(StrengthFitBuilder.workout(for: fixture.day)))
-        #expect(sets.count == 1)
-        #expect(sets.first?.category == .squat)
+        #expect(sets.map(\.category) == [.squat, .benchPress])
+        #expect(sets.map(\.weightKg) == [100, 80])
     }
 
     @Test("A swapped exercise exports as the exercise actually trained")
@@ -298,16 +299,17 @@ struct StrengthFitBuilderTests {
                 == "capybara-strength-2026-11-22.fit")
     }
 
-    @Test("Sets of a skipped exercise don't stretch the workout's end")
+    @Test("A skipped set doesn't stretch the workout's end, a done set of a skipped exercise does")
     func sr_94d4b415_ak_hrzc_skippedExerciseDoesNotExtendEnd() throws {
         let fixture = try makeFixture()
         let squat = addExercise(fixture, slug: "squat", sortOrder: 0)
         let bench = addExercise(fixture, slug: "bench", sortOrder: 1)
         logSet(fixture, squat, index: 0, reps: 5, weight: 100, at: 300)
-        logSet(fixture, bench, index: 0, reps: 5, weight: 80, at: 1_500)
+        logSet(fixture, bench, index: 0, reps: 5, weight: 80, at: 900)
+        logSet(fixture, bench, index: 1, reps: 5, weight: 0, at: 1_500)   // skipped set
         bench.status = .skipped
         let workout = try #require(StrengthFitBuilder.workout(for: fixture.day))
-        #expect(workout.end == start.addingTimeInterval(300))
+        #expect(workout.end == start.addingTimeInterval(900))
     }
 
     @Test("A completed day with nothing logged and no duration can't be exported")

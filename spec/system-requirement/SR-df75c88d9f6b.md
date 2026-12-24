@@ -13,6 +13,12 @@ acceptance-criteria:
     text: Given both files, when they are written, then they round-trip without line breaks and much smaller than before, unchanged data gives identical bytes, and the history is kept only when the folder holds exactly the last one written.
   - key: s5gx
     text: Given the weekly series, when it is exported, then its rows equal the statistics, two lifts in a week keep their own hard sets, ride rows equal the exported results, and deload weeks are found by name and by volume against the true median.
+  - key: wbkn
+    text: Given a finished block and, after it, a free ride from the Bike tab, when the context is written, then it carries the finished block as the latest closed one and not the free-rides container.
+  - key: kywm
+    text: Given free rides from the Bike tab in two calendar weeks, when the weekly series is exported, then it has one ride row per calendar week, each starting on its first ride.
+  - key: fwtj
+    text: Given a block whose plan marks a short first week as no deload and its last week as a deload, when the weekly series is exported, then only the last week is a deload, the first is not guessed by its light volume, and both marks are written.
 packages:
   - { id: 4ca9eacb-7fa8-4088-917b-0b7512b2baa7, version: n2:2d935f91a2a82b07, title: Claude exchange - export }
 verification-method: test

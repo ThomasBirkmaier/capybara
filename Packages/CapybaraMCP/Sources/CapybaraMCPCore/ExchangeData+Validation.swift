@@ -36,7 +36,48 @@ extension ExchangeData {
                     .filter { Self.isRide($0) && $0.status == .planned && $0.startedAt == nil }
                     .compactMap { $0.cycling?.templateId }
             ),
-            existingBlocks: existingBlocks
+            existingBlocks: existingBlocks,
+            lastRiddenTargets: lastRiddenTargets
+        )
+    }
+
+    /// Issue #1062: the newest ridden target per workout (the export's comparison code), from
+    /// both files, as `InterchangePlanLibrary.lastRiddenTargets` builds it on the phone.
+    public var lastRiddenTargets: [String: RideTargetCheck.Ridden] {
+        RideTargetCheck.lastRidden(riddenTargets)
+    }
+
+    /// Every ride trained in Capybara with a result and a comparison code: code, when it was
+    /// ridden, and its segments as ridden with the day's form taken out.
+    var riddenTargets: [RideTargetCheck.RiddenRide] {
+        blocks.flatMap(\.cycles).flatMap(\.days).compactMap { day in
+            guard Self.isRide(day), day.status == .completed, let session = day.cycling,
+                  let result = session.result, session.origin != .free,
+                  let code = session.unitKey, !code.isEmpty else { return nil }
+            return RideTargetCheck.RiddenRide(
+                code: code, date: result.startedAt,
+                segments: Self.segmentsWithoutForm(session, templates: context.rideTemplates)
+            )
+        }
+    }
+
+    /// A ridden ride's segments with the day's form (`result.scaling`) taken out of their ERG
+    /// targets (issue #1062); a planned ride's as written.
+    static func segmentsWithoutForm(
+        _ session: InterchangeCyclingSession, templates: [RideTemplate]
+    ) -> [RideSegment] {
+        let references = session.templateId
+            .flatMap { RideLibrary.template(id: $0, custom: templates) }?
+            .segments.map { $0.power?.reference } ?? []
+        let form = session.result?.scaling.map {
+            DailyScaling(
+                overallPercent: $0.overallPercent, sprintPercent: $0.sprintPercent,
+                anaerobicPercent: $0.anaerobicPercent, mapPercent: $0.mapPercent,
+                thresholdPercent: $0.thresholdPercent
+            )
+        }
+        return RideTargetCheck.withoutForm(
+            InterchangeRidePlan.segments(from: session), references: references, scaling: form
         )
     }
 
@@ -68,7 +109,17 @@ extension ExchangeData {
     public var blockSpans: [InterchangePlanLibrary.BlockSpan] {
         trainingBlocks.compactMap { block in
             let days = block.cycles.flatMap(\.days).filter { !Self.isRide($0) }
-            return InterchangePlanLibrary.BlockSpan.of(name: block.name, dates: days.map(\.date), id: block.id)
+            // Review import 4: a closed block holds only its trained days' dates, as on the phone.
+            return InterchangePlanLibrary.BlockSpan.of(
+                name: block.name, dates: days.map(\.date), id: block.id,
+                closedWithTrainedDates: block.status == .closed
+                    ? days.filter { day in
+                        day.status != .planned || day.startedAt != nil
+                            || (day.exercises ?? []).contains { slot in
+                                loggedSets(slot).contains { Self.holdsRecordedValue($0) }
+                            }
+                    }.map(\.date) : nil
+            )
         }
     }
 

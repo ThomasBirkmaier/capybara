@@ -578,13 +578,17 @@ extension TrainingBackupController {
         guard canRestore else { return false }
         let backup = loaded.backup
         let context = container.mainContext
+        let appliedBefore = OneTimeDataFixes.applied()
         // Issue #899: the order (keep the current data, then validate and replace) is the package's.
         do {
             try TrainingBackupRestorer.restoreKeepingCurrent(
                 backup, series: loaded.series, into: context,
                 current: { try buildBackup() },
                 keep: { try TrainingBackupFiles.writeSafetyCopy($0, series: $1) },
-                willReplaceData: { willReplaceData?() }
+                willReplaceData: {
+                    willReplaceData?()
+                    OneTimeDataFixes.adoptFlags(applied: backup.appliedDataFixes, clearingOnly: true)
+                }
             )
         } catch TrainingBackupRestorer.Stop.currentNotKept(let error) {
             lastError = String(
@@ -594,6 +598,7 @@ extension TrainingBackupController {
         } catch {
             var cause: any Error = error
             if case .notRestored(let inner)? = error as? TrainingBackupRestorer.Stop { cause = inner }
+            OneTimeDataFixes.adoptFlags(applied: appliedBefore)
             lastError = String(localized: "Restore failed, nothing was changed: \(cause.localizedDescription)")
             return false
         }
@@ -603,7 +608,8 @@ extension TrainingBackupController {
         }
         // An older backup may lack catalog exercises added since; `seedDefaults` is additive.
         ExerciseCatalog.seedDefaults(context: context)
-        OneTimeDataFixes.adoptRestored(applied: backup.appliedDataFixes, context: context)
+        OneTimeDataFixes.adoptFlags(applied: backup.appliedDataFixes)
+        OneTimeDataFixes.runPending(context: context)
         lastError = nil
         restoreCount += 1
         setHeld(false)

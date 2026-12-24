@@ -5,9 +5,12 @@ import Foundation
 /// sure the figure is. Only computed, never stored.
 ///
 /// - **Measurement.** A rated set implies a 1RM: weight ÷ the share its lift's `LoadCurve` gives
-///   (the chart until the lift has a personal curve, issue #734), the same reading as
-///   `OneRepMax.estimated`. The estimate therefore stays in the unit of the working 1RM: the 1RM
-///   with which the curve matches the recent sets.
+///   (the chart until the lift has a personal curve, issue #734) for a set after so many sets of
+///   the lift that day (issue #1091: a later set at the same RPE carries less). The estimate
+///   therefore stays in the unit of the working 1RM: the 1RM with which the curve matches the
+///   recent sets. On a day rated set by set every rated set is a measurement; the day's
+///   measurements together count about as much as one set (each one's variance × their number),
+///   since the sets of one day share the day's form.
 /// - **Weight of a measurement.** Not every set says as much. Its relative error is
 ///   `baseError` + `errorPerRepInReserve` for every rep left in the tank + `errorPerExtraRep` for
 ///   every rep beyond the first + `errorPerLaterGroup` for every group of sets done before it
@@ -59,13 +62,24 @@ nonisolated public enum OneRepMaxEstimate {
         public var weight: Double
         public var reps: Int
         public var rpe: Double
-        /// How many measured groups of sets came before it that day (0 = the day's first).
+        /// How many measurements came before it that day (0 = the day's first).
         public var group: Int
         /// The lift's curve the set is read with (issue #734).
         public var curve: LoadCurve
+        /// How many sets of the lift rated at `minimumRPE` or harder came before it that day
+        /// (issue #1091): the set is read as the set after them, so a tired set implies the 1RM
+        /// of a fresh one.
+        public var priorSets: Int
+        /// Whether its day carries a rating per set (logged in the app) rather than one per row
+        /// (an imported record, a scanned weekly sheet). Only such a day teaches the fatigue.
+        public var ratedPerSet: Bool
+        /// How many measurements its day gave (`ratedPerSet` days; 1 otherwise): its variance is
+        /// multiplied by it, so the day counts about as much as one set.
+        public var sharedWith: Int
 
         public init(
-            date: Date, weight: Double, reps: Int, rpe: Double, group: Int = 0, curve: LoadCurve = .standard
+            date: Date, weight: Double, reps: Int, rpe: Double, group: Int = 0, curve: LoadCurve = .standard,
+            priorSets: Int = 0, ratedPerSet: Bool = false, sharedWith: Int = 1
         ) {
             self.date = date
             self.weight = weight
@@ -73,6 +87,9 @@ nonisolated public enum OneRepMaxEstimate {
             self.rpe = rpe
             self.group = group
             self.curve = curve
+            self.priorSets = priorSets
+            self.ratedPerSet = ratedPerSet
+            self.sharedWith = sharedWith
         }
 
         /// Whether the set says anything about the max: a weight, 1 to `maximumReps` reps, an
@@ -84,16 +101,20 @@ nonisolated public enum OneRepMaxEstimate {
         }
 
         /// The natural logarithm of the 1RM the set implies.
-        var logValue: Double { log(weight / curve.fraction(reps: reps, rpe: rpe)) }
+        var logValue: Double { log(weight / curve.fraction(reps: reps, rpe: rpe, priorSets: priorSets)) }
 
-        /// The relative error of that reading.
-        var error: Double {
+        /// The relative error of that reading as a set of its own.
+        var setError: Double {
             OneRepMaxEstimate.baseError
                 + OneRepMaxEstimate.errorPerRepInReserve * (RPETable.maxRPE - rpe)
                 + OneRepMaxEstimate.errorPerExtraRep * Double(reps - 1)
                 + OneRepMaxEstimate.errorPerLaterGroup
                     * Double(min(max(group, 0), OneRepMaxEstimate.maximumCountedGroups))
         }
+
+        /// The relative error the filters read: `setError`, widened by the square root of
+        /// `sharedWith` so the measurements of one day together weigh about one set.
+        var error: Double { setError * Double(max(sharedWith, 1)).squareRoot() }
     }
 
     /// The estimate after one measured day.
@@ -342,61 +363,188 @@ nonisolated public enum OneRepMaxEstimate {
     }
 }
 
-// MARK: - From the models
+// MARK: - From done sets
 
-@MainActor public extension OneRepMaxEstimate {
+nonisolated public extension OneRepMaxEstimate {
 
-    /// The measurements of `exercise` over its whole history: the same completed days and slots
-    /// the all-time history reads (`Exercise.effectiveHistorySlots`). Sets done one after the
-    /// other with the same weight and reps form one group and give one measurement, read from
-    /// the first of them with a usable rating: later sets of a group measure fatigue, and old
-    /// records often hold one rating for the whole group. A group without such a set (an unrated
-    /// ramp-up) gives none and doesn't count as fatigue for the groups after it. Empty for
-    /// anything but loaded reps. Each is read with `curve` (the lift's, issue #734).
-    static func measurements(
-        for exercise: Exercise, curve: LoadCurve = .standard, calendar: Calendar = .current
-    ) -> [Measurement] {
-        guard exercise.isLoaded, exercise.target == .reps else { return [] }
-        var byDay: [Date: [LoggedSet]] = [:]
-        for slot in exercise.effectiveHistorySlots {
-            guard let day = slot.day, day.status == .completed else { continue }
-            byDay[calendar.startOfDay(for: day.date), default: []] += slot.performedSets
+    /// One performed (not skipped) set of a lift, where it stood: what the measurements are read
+    /// from, by the app from its models and by the MCP server from the exported sets (issue #1074).
+    nonisolated struct DoneSet: Equatable, Sendable {
+        /// The training day's date (with its time), its slot's position in the day and the set's.
+        public var dayDate: Date
+        public var slotOrder: Int
+        public var setIndex: Int
+        public var weight: Double
+        public var reps: Int
+        public var rpe: Double?
+        /// Whether the set's day carries a rating per set (`TrainingDay.isRatedPerSet`, the
+        /// export's `ratedPerSet`); false reads it as a row of an old record (issue #1091).
+        public var ratedPerSet: Bool
+        /// When the day's session was started (nil for a day logged without the stopwatch) and
+        /// the day's id: two sessions on one calendar day keep their own sets together, the
+        /// earlier first, and the order never depends on how the store hands them out (code
+        /// review E4).
+        public var dayStartedAt: Date?
+        public var dayID: String
+
+        public init(
+            dayDate: Date, slotOrder: Int, setIndex: Int, weight: Double, reps: Int, rpe: Double?,
+            ratedPerSet: Bool = false, dayStartedAt: Date? = nil, dayID: String = ""
+        ) {
+            self.dayDate = dayDate
+            self.slotOrder = slotOrder
+            self.setIndex = setIndex
+            self.weight = weight
+            self.reps = reps
+            self.rpe = rpe
+            self.ratedPerSet = ratedPerSet
+            self.dayStartedAt = dayStartedAt
+            self.dayID = dayID
         }
+
+        /// The order of the sets within a calendar day: day date, start of its session (a day
+        /// without one at its date), day id, slot, set.
+        nonisolated static func inOrder(_ lhs: DoneSet, _ rhs: DoneSet) -> Bool {
+            if lhs.dayDate != rhs.dayDate { return lhs.dayDate < rhs.dayDate }
+            let lhsStart = lhs.dayStartedAt ?? lhs.dayDate, rhsStart = rhs.dayStartedAt ?? rhs.dayDate
+            if lhsStart != rhsStart { return lhsStart < rhsStart }
+            if lhs.dayID != rhs.dayID { return lhs.dayID < rhs.dayID }
+            return (lhs.slotOrder, lhs.setIndex) < (rhs.slotOrder, rhs.setIndex)
+        }
+    }
+
+    /// How a lift's done sets become measurements.
+    nonisolated enum Reading: Sendable {
+        /// Since issue #1091: a day rated set by set gives a measurement per rated set, each read
+        /// after the sets before it; a day rated per row gives one per group of equal sets, read
+        /// after the sets before the group.
+        case perSet
+        /// Before issue #1091: one measurement per group of equal sets, every one read as a fresh
+        /// set. What the record test reads, so a celebration, a ★ and a weekly sheet's offers
+        /// don't change for sets already logged, and what an export of older rules reads.
+        case groups
+    }
+
+    /// The measurements of a lift's done sets, oldest first. Per calendar day the sets in the
+    /// order day, slot, set (`DoneSet.inOrder`). With `.groups` (and on a day rated per row with `.perSet`), sets done
+    /// one after the other with the same weight and reps form one group and give one measurement,
+    /// read from the first of them with a usable rating: old records often hold one rating for
+    /// the whole group. A group without such a set (an unrated ramp-up) gives none. With
+    /// `.perSet`, a day rated set by set gives one measurement per set with a usable rating, and
+    /// each measurement carries the sets before it that day rated at `minimumRPE` or harder
+    /// (`priorSets`: an unrated ramp-up tires nothing). Each is read
+    /// with `curve`.
+    static func measurements(
+        _ sets: [DoneSet], curve: LoadCurve = .standard, reading: Reading = .perSet, calendar: Calendar = .current
+    ) -> [Measurement] {
+        let byDay = Dictionary(grouping: sets) { calendar.startOfDay(for: $0.dayDate) }
         var result: [Measurement] = []
         for (date, pooled) in byDay {
-            let sets = pooled.sorted { lhs, rhs in
-                (lhs.exercise?.day?.date ?? date, lhs.exercise?.sortOrder ?? 0, lhs.setIndex)
-                    < (rhs.exercise?.day?.date ?? date, rhs.exercise?.sortOrder ?? 0, rhs.setIndex)
-            }
-            var measuredGroups = 0
-            var groupWeight = -1.0
-            var groupReps = -1
-            var groupMeasured = false
-            for set in sets {
-                if set.weight != groupWeight || set.reps != groupReps {
-                    groupWeight = set.weight
-                    groupReps = set.reps
-                    groupMeasured = false
-                }
-                guard !groupMeasured, let rpe = set.rpe else { continue }
-                let measurement = Measurement(
-                    date: date, weight: set.weight, reps: set.reps, rpe: rpe, group: measuredGroups, curve: curve
-                )
-                guard measurement.isUsable else { continue }
-                groupMeasured = true
-                measuredGroups += 1
-                result.append(measurement)
+            let ordered = pooled.sorted(by: DoneSet.inOrder)
+            if reading == .perSet, ordered.allSatisfy(\.ratedPerSet) {
+                result += perSetMeasurements(ordered, date: date, curve: curve)
+            } else {
+                result += groupMeasurements(ordered, date: date, curve: curve, countsBefore: reading == .perSet)
             }
         }
         return result.sorted { ($0.date, $0.group) < ($1.date, $1.group) }
     }
 
-    /// The history the record test reads for `exercise`, with its curve from `curves`.
+    /// Whether a done set counts among the sets before a later one (issue #1091): only a set
+    /// rated at `minimumRPE` or harder; an unrated or easier ramp-up set tires nothing.
+    private static func tires(_ set: DoneSet) -> Bool {
+        (set.rpe ?? 0) >= minimumRPE
+    }
+
+    /// One day rated set by set: a measurement per usable rated set, sharing the day.
+    private static func perSetMeasurements(_ ordered: [DoneSet], date: Date, curve: LoadCurve) -> [Measurement] {
+        var day: [Measurement] = []
+        var before = 0
+        for set in ordered {
+            defer { if tires(set) { before += 1 } }
+            guard let rpe = set.rpe else { continue }
+            let measurement = Measurement(
+                date: date, weight: set.weight, reps: set.reps, rpe: rpe, group: day.count, curve: curve,
+                priorSets: before, ratedPerSet: true
+            )
+            guard measurement.isUsable else { continue }
+            day.append(measurement)
+        }
+        return day.map { measurement in
+            var shared = measurement
+            shared.sharedWith = day.count
+            return shared
+        }
+    }
+
+    /// One day as groups of equal sets: a measurement per group, from its first usable rated set,
+    /// read after the sets before it when `countsBefore`.
+    private static func groupMeasurements(
+        _ ordered: [DoneSet], date: Date, curve: LoadCurve, countsBefore: Bool
+    ) -> [Measurement] {
+        var day: [Measurement] = []
+        var groupWeight = -1.0
+        var groupReps = -1
+        var groupMeasured = false
+        var before = 0
+        for set in ordered {
+            defer { if tires(set) { before += 1 } }
+            if set.weight != groupWeight || set.reps != groupReps {
+                groupWeight = set.weight
+                groupReps = set.reps
+                groupMeasured = false
+            }
+            guard !groupMeasured, let rpe = set.rpe else { continue }
+            let measurement = Measurement(
+                date: date, weight: set.weight, reps: set.reps, rpe: rpe, group: day.count, curve: curve,
+                priorSets: countsBefore ? before : 0
+            )
+            guard measurement.isUsable else { continue }
+            groupMeasured = true
+            day.append(measurement)
+        }
+        return day
+    }
+}
+
+// MARK: - From the models
+
+@MainActor public extension OneRepMaxEstimate {
+
+    /// The measurements of `exercise` over its whole history: the same completed days and slots
+    /// the all-time history reads (`Exercise.effectiveHistorySlots`), read by
+    /// `measurements(_:curve:reading:calendar:)`, each day rated per set or per row as
+    /// `TrainingDay.isRatedPerSet` tells. Empty for anything but loaded reps. Each is read with
+    /// `curve` (the lift's, issue #734).
+    static func measurements(
+        for exercise: Exercise, curve: LoadCurve = .standard, reading: Reading = .perSet,
+        calendar: Calendar = .current
+    ) -> [Measurement] {
+        guard exercise.isLoaded, exercise.target == .reps else { return [] }
+        var sets: [DoneSet] = []
+        var ratedPerSet: [UUID: Bool] = [:]
+        for slot in exercise.effectiveHistorySlots {
+            guard let day = slot.day, day.status == .completed else { continue }
+            let perSet = ratedPerSet[day.id] ?? day.isRatedPerSet(calendar: calendar)
+            ratedPerSet[day.id] = perSet
+            sets += slot.performedSets.map { set in
+                DoneSet(
+                    dayDate: day.date, slotOrder: slot.sortOrder, setIndex: set.setIndex,
+                    weight: set.weight, reps: set.reps, rpe: set.rpe, ratedPerSet: perSet,
+                    dayStartedAt: day.startedAt, dayID: day.id.uuidString
+                )
+            }
+        }
+        return measurements(sets, curve: curve, reading: reading, calendar: calendar)
+    }
+
+    /// The history the record test reads for `exercise`, with its curve from `curves`: its sets
+    /// read as before issue #1091 (`Reading.groups`), so what was a record stays one.
     static func recordHistory(
         for exercise: Exercise, curves: LoadCurves = .standard, calendar: Calendar = .current
     ) -> RecordHistory {
         RecordHistory(
-            measurements: measurements(for: exercise, calendar: calendar),
+            measurements: measurements(for: exercise, reading: .groups, calendar: calendar),
             curve: curves.curve(for: exercise), calendar: calendar
         )
     }

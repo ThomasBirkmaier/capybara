@@ -102,14 +102,15 @@ nonisolated public enum RideFormAdvisor {
     ///
     /// Issue #852: none in a segment the heart-rate brake works in (`brakeWorks`), which already
     /// answers a heart rate running high there. Issue #936: none in a segment marked to hold the
-    /// heart rate, whose watts follow the heart rate already.
+    /// heart rate, whose watts follow the heart rate already. Issue #1144: none once the rider
+    /// has moved the efforts by hand (`movedByHand`); they have said how hard they want it.
     public static func advice(
         at position: Position, second: Int, samples: RideSamples, profile: PowerProfile?, memory: Memory,
-        brakeWorks: Bool = false
+        brakeWorks: Bool = false, movedByHand: Bool = false
     ) -> Advice? {
         let segment = position.segment, index = position.index, mode = position.mode
         let intoSegment = position.intoSegment
-        guard !brakeWorks, !segment.holdsHeartRate, mode == .erg,
+        guard !brakeWorks, !movedByHand, !segment.holdsHeartRate, mode == .erg,
               segment.seconds >= minimumSegmentSeconds, intoSegment >= settleSeconds,
               !memory.hintedSegments.contains(index), memory.pending == nil,
               profile?.watts(for: .threshold) != nil, !TrainingZones.heartRateZones(profile: profile).isEmpty
@@ -145,30 +146,52 @@ nonisolated public enum RideFormAdvisor {
 /// Issue #852: a step of the heart-rate brake (`HeartRateBrake`) carries `watts` instead (and
 /// `percent` 0): it moves the targets of segment `segment` alone by that many watts. nil for a
 /// form change, and in data from before #852.
+///
+/// Issue #1144: the rider moving the efforts by hand carries `effortPercent` and `effortSegments`
+/// instead (and `percent` 0, so a reader that doesn't know them shows the plan rather than a cut
+/// of the recoveries): from this second on, the targets of those segments stand at
+/// `effortPercent` of the plan. The last change naming a segment counts, they don't add up.
 nonisolated public struct RideFormChange: Codable, Equatable, Sendable {
     public var segment: Int
     public var second: Int
     public var percent: Int
     public var watts: Int?
+    public var effortPercent: Int?
+    public var effortSegments: [Int]?
 
-    public init(segment: Int, second: Int, percent: Int, watts: Int? = nil) {
+    public init(
+        segment: Int, second: Int, percent: Int, watts: Int? = nil, effortPercent: Int? = nil,
+        effortSegments: [Int]? = nil
+    ) {
         self.segment = segment
         self.second = second
         self.percent = percent
         self.watts = watts
+        self.effortPercent = effortPercent
+        self.effortSegments = effortSegments
     }
 
     /// Whether this is a step of the heart-rate brake (issue #852).
     public var isBrakeStep: Bool { watts != nil }
 
-    /// `segments` with every form change applied from its segment on, power and ERG watts rounded
-    /// to 5 W, and then each brake step's watts added to its own segment (issue #852); unchanged
-    /// without changes.
+    /// Whether the rider moved the efforts by hand (issue #1144).
+    public var isEffortChange: Bool { effortPercent != nil }
+
+    /// Issue #1144: how far segment `index` stands from the plan by hand, in percent; 0 when no
+    /// change names it.
+    public static func effortPercent(in changes: [RideFormChange], segment index: Int) -> Int {
+        changes.last { $0.isEffortChange && $0.effortSegments?.contains(index) == true }?.effortPercent ?? 0
+    }
+
+    /// `segments` with every form change applied from its segment on and the efforts moved by hand
+    /// (issue #1144), power and ERG watts rounded to 5 W once, and then each brake step's watts added
+    /// to its own segment (issue #852); unchanged without changes.
     public static func apply(_ changes: [RideFormChange], to segments: [RideSegment]) -> [RideSegment] {
         guard !changes.isEmpty else { return segments }
         return segments.enumerated().map { index, segment in
-            let factor = changes.filter { !$0.isBrakeStep && $0.segment <= index }
+            let form = changes.filter { !$0.isBrakeStep && $0.segment <= index }
                 .reduce(1.0) { $0 * (1 + Double($1.percent) / 100) }
+            let factor = form * (1 + Double(effortPercent(in: changes, segment: index)) / 100)
             let brake = HeartRateBrake.cut(in: changes, segment: index)
             guard factor != 1 || brake != 0 else { return segment }
             var scaled = segment

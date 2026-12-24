@@ -87,6 +87,48 @@ public enum SetTable {
         return abs(actual - plan.rpe) >= rpeTolerance
     }
 
+    // MARK: - One plan line for all sets
+
+    /// A done set's plan as its card shows it under the set: the plan and the range it was
+    /// judged by.
+    nonisolated public struct ShownPlan: Equatable, Sendable {
+        public var plan: SetPlan
+        public var range: WeightSuggestion.Range?
+
+        public init(plan: SetPlan, range: WeightSuggestion.Range?) {
+            self.plan = plan
+            self.range = range
+        }
+    }
+
+    /// The one plan line of `sharedPlan`: the plan, and the range of its first and its last set,
+    /// which differ where later sets are planned lighter (issue #1091).
+    nonisolated public struct SharedPlan: Equatable, Sendable {
+        public var plan: SetPlan
+        public var firstRange: WeightSuggestion.Range?
+        public var lastRange: WeightSuggestion.Range?
+
+        public init(plan: SetPlan, firstRange: WeightSuggestion.Range?, lastRange: WeightSuggestion.Range?) {
+            self.plan = plan
+            self.firstRange = firstRange
+            self.lastRange = lastRange
+        }
+    }
+
+    /// Issue #1095: when every set of an exercise shows its plan (`showsPlan`) and it is the same
+    /// plan for all of them, the card says it once above the sets instead of under each one.
+    /// Only the plan (reps, RPE, weight, hold, AMRAP) is compared, not the computed range, so a
+    /// main lift whose later sets come out lighter still gets one line, from the first set's
+    /// range to the last one's. `shown` holds each set's plan in order, nil where none shows (a
+    /// set done as planned, not done, or without a plan). Nil for fewer than two sets, or when
+    /// any plan differs.
+    public static func sharedPlan(_ shown: [ShownPlan?]) -> SharedPlan? {
+        guard shown.count >= 2, case let .some(.some(first)) = shown.first,
+              case let .some(.some(last)) = shown.last,
+              shown.allSatisfy({ $0?.plan == first.plan }) else { return nil }
+        return SharedPlan(plan: first.plan, firstRange: first.range, lastRange: last.range)
+    }
+
     // MARK: - Short form in the heading
 
     /// The sets in a few characters, right in the card's heading.
@@ -116,6 +158,21 @@ public enum SetTable {
             return .setsReps(sets: plans.count, reps: first.reps)
         }
         return .sets(plans.count)
+    }
+
+    /// How a set of a trained day shows: logged, behind a check with its values, or not logged,
+    /// with its number and a dash in each column.
+    nonisolated public enum TrainedRow: Equatable, Sendable {
+        case done
+        case notDone(number: Int)
+    }
+
+    /// A trained exercise's set rows in order (`TrainingSessionModel.isCompleted` decides which
+    /// are logged): a set not logged never shows values, so leftovers from the plan stay hidden.
+    public static func trainedRows(of slot: PlannedExercise) -> [TrainedRow] {
+        slot.sortedLoggedSets.enumerated().map { index, set in
+            TrainingSessionModel.isCompleted(set) ? .done : .notDone(number: index + 1)
+        }
     }
 
     /// A trained exercise's short form: its top set when it is loaded (the summary's rule, see

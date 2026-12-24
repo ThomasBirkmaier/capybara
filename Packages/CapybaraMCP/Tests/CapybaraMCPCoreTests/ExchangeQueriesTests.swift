@@ -205,6 +205,28 @@ struct ExchangeQueriesTests {
         #expect(review["strengthSessions"]?["averageMinutes"]?.doubleValue == 62)
     }
 
+    @Test("A running block's review counts what was due by today apart from what lies ahead")
+    func sr_65393363_ak_sgj5_blockSoFar() throws {
+        let queries = try queries()
+        let review = queries.blockReview(try queries.resolveBlock(nil))
+        let soFar = try #require(review["soFar"])
+        #expect(soFar["dueSessions"]?.intValue == 1)
+        #expect(soFar["done"]?.intValue == 1)
+        #expect(soFar["plannedSetsDue"]?.intValue == 4)
+        #expect(soFar["performedSets"]?.intValue == 3)
+        #expect(soFar["setsDonePercent"]?.intValue == 75)
+        #expect(soFar["sessionsAhead"]?.intValue == 1)
+        #expect(soFar["plannedSetsAhead"]?.intValue == 2)
+        guard case .array(let exercises)? = review["exercises"] else {
+            Issue.record("no exercises")
+            return
+        }
+        let squat = try #require(exercises.first { $0["name"]?.stringValue == "Squat" })
+        #expect(squat["plannedSetsDue"]?.intValue == 2)
+        // A closed block has nothing ahead.
+        #expect(queries.blockReview(try queries.resolveBlock("summer"))["soFar"] == nil)
+    }
+
     @Test("Issue #603: block review shows a variation's factor next to the one its sets imply")
     func sr_65393363_ak_b3j4_variationFactor() throws {
         let folder = try ExchangeFixture.makeFolder()

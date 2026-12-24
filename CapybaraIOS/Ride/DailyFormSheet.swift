@@ -34,7 +34,7 @@ struct DailyFormButton: View {
             .background(CapyTheme.surfaceRaised, in: shape)
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Form today"))
         .accessibilityValue(Text(verbatim: accessibilityValue(state)))
@@ -218,7 +218,7 @@ struct RideStepper: View {
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
     }

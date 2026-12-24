@@ -83,6 +83,7 @@ struct ExerciseHistoryView: View {
                     )
                 case .maxReps: maxRepsCard(points)
                 case .longestHold: longestHoldCard(points)
+                case .addedWeight: addedWeightCard(points)
                 }
             }
         }

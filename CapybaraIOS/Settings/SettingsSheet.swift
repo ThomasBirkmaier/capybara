@@ -27,11 +27,13 @@ struct SettingsHeaderButton: View {
         } label: {
             Image(systemName: "gearshape")
                 .font(.capyRowTitle.weight(.semibold))
+                // The circle keeps its size, so the gear stops growing before it leaves it.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(CapyTheme.ink)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .glassEffect(.regular.interactive(), in: Circle())
         .accessibilityLabel(Text("Settings"))
     }

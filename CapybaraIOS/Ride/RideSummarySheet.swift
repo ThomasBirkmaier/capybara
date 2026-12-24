@@ -2,7 +2,7 @@ import SwiftUI
 import CapybaraTraining
 
 /// The end of a ride (issue #448): the rider confirms the duration and types in average power,
-/// average heart rate and RPE. Every value but the duration is optional. Also serves "Log ride"
+/// average heart rate and RPE (a row of 1 to 10, issue #1094). Every value but the duration is optional. Also serves "Log ride"
 /// for a ride done without the app. Issue #449: what the devices measured is shown instead of
 /// its input field; only RPE stays manual then.
 struct RideSummarySheet: View {
@@ -15,6 +15,8 @@ struct RideSummarySheet: View {
     /// Issue #828: the segments the rider skipped on the live ride, with their names, so a skip
     /// shows before the ride is saved and not only later in the review.
     var skipped: [SkippedSegment] = []
+    /// Opened with "Log ride", for a ride done without the app: the title says the same.
+    var isLogged = false
     let onSave: (RideDayActions.Entry) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -57,12 +59,21 @@ struct RideSummarySheet: View {
                             text: $heartRateText
                         )
                     }
-                    Picker("RPE", selection: $rpe) {
-                        Text(verbatim: "–").tag(Int?.none)
-                        ForEach(1...10, id: \.self) { value in
-                            Text(verbatim: "\(value)").tag(Int?.some(value))
+                    // Issue #1094: the scale in one tap instead of a menu to open first.
+                    VStack(alignment: .leading, spacing: CapyTheme.space8) {
+                        HStack {
+                            Text("RPE")
+                            Spacer(minLength: CapyTheme.space8)
+                            if let rpe {
+                                Text(verbatim: RideSummaryText.rpeWord(rpe))
+                                    .foregroundStyle(CapyTheme.muted)
+                            }
                         }
+                        .accessibilityElement(children: .combine)
+                        RideRPEScale(value: rpe) { rpe = $0 }
                     }
+                    .padding(.vertical, CapyTheme.space4)
+                    .capyListRow()
                 } footer: {
                     if measured == nil {
                         Text("Average power and heart rate are optional. Leave them empty if you don't know them.")
@@ -75,10 +86,9 @@ struct RideSummarySheet: View {
                 }
             }
             .textCase(nil)
-            .scrollContentBackground(.hidden)
+            .capyListBackground()
             .scrollDismissesKeyboard(.interactively)
-            .background(CapyTheme.background)
-            .navigationTitle("Finish ride")
+            .navigationTitle(isLogged ? Text("Log ride") : Text("Finish ride"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -111,6 +121,7 @@ struct RideSummarySheet: View {
                     Text(segment.name)
                     Text("Skipped at \(IOSFormat.stopwatch(segment.skip.skippedAt))")
                 }
+                .capyListRow()
             }
         } header: {
             Text("Skipped")
@@ -118,18 +129,13 @@ struct RideSummarySheet: View {
     }
 
     private func field(_ title: String, unit: String, text: Binding<String>) -> some View {
-        HStack {
+        CapyNumberFieldRow(unit: unit, fieldWidth: 96) {
             Text(title)
-            Spacer(minLength: CapyTheme.space8)
+        } field: {
             TextField(String(localized: "–"), text: text)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .font(.capyNum)
-                .frame(maxWidth: 96)
                 .focused($focusedField)
-            Text(unit)
-                .foregroundStyle(CapyTheme.muted)
         }
+        .capyListRow()
     }
 
     private func measuredRow(_ title: String, _ value: Double, unit: String) -> some View {
@@ -138,6 +144,7 @@ struct RideSummarySheet: View {
         } label: {
             Text(title)
         }
+        .capyListRow()
     }
 
     private var prefilledMinutes: Int { Int(clampingRounded: duration / 60) }

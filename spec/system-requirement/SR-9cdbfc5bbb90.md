@@ -19,6 +19,8 @@ acceptance-criteria:
     text: Given week 1 ends exactly seven days before week 2 starts, when the weeks are created, then no two weeks share a date.
   - key: jst5
     text: Given a ride the athlete started freely from the Ride tab, when weeks are created, then that ride is not copied into the new weeks.
+  - key: v1cn
+    text: Given week 1's last session trained on the Monday after it, when the later weeks of a four-week block are created, then they are planned on the block's weekdays one week apart from where week 1's sessions were planned, and the block lasts four weeks.
 packages:
   - { id: 8ea18451-37a4-4b72-9cd8-50993d38861d, version: n2:7644c38d21cd484a, title: Block planning }
 verification-method: test

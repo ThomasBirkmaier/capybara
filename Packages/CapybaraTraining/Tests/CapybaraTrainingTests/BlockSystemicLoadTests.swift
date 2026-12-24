@@ -130,7 +130,7 @@ struct BlockSystemicLoadTests {
         done(raise, sets: 1, rpe: 6, day: today, store: store)
 
         let summary = try #require(BlockSystemicLoad.summary(
-            of: block, blocks: [block], allMetrics: [squat, bench, raise], snapshots: []
+            of: block, allMetrics: [squat, bench, raise], snapshots: []
         ))
         let week = try #require(summary.weeks.first)
         #expect(close(week.done, 3.12))
@@ -166,7 +166,7 @@ struct BlockSystemicLoadTests {
         log(running, index: 0, rpe: 10, store: store)               // open day: nothing done
 
         let summary = try #require(BlockSystemicLoad.summary(
-            of: block, blocks: [block], allMetrics: [rows, planned, performed, plank], snapshots: []
+            of: block, allMetrics: [rows, planned, performed, plank], snapshots: []
         ))
         let result = try #require(summary.weeks.first)
         #expect(close(result.doneByExercise[rows.id], 1.125))
@@ -191,7 +191,7 @@ struct BlockSystemicLoadTests {
         slot(rows, sets: 1, rpe: 10, day: day(store, cycle: week, cycling: true), store: store)
 
         let summary = try #require(BlockSystemicLoad.summary(
-            of: block, blocks: [block], allMetrics: [rows], snapshots: []
+            of: block, allMetrics: [rows], snapshots: []
         ))
         let result = try #require(summary.weeks.first)
         #expect(close(result.planned, 2 * 0.35 + 3 * 0.425))
@@ -227,7 +227,7 @@ struct BlockSystemicLoadTests {
         let store = try makeStore()
         let setup = fourWeeks(store)
         let summary = try #require(BlockSystemicLoad.summary(
-            of: setup.block, blocks: [setup.block], allMetrics: setup.metrics, snapshots: []
+            of: setup.block, allMetrics: setup.metrics, snapshots: []
         ))
         #expect(close(summary.perWeek, (0.7 + 1.4) / 2))
         let rows = try #require(summary.exercises.first { $0.id == setup.rows.id })
@@ -252,7 +252,7 @@ struct BlockSystemicLoadTests {
         slot(rows, sets: 3, rpe: 8, day: day(store, cycle: cycle(store, block: block, order: 1), status: .planned),
              store: store)
         let summary = try #require(BlockSystemicLoad.summary(
-            of: block, blocks: [block], allMetrics: [rows], snapshots: []
+            of: block, allMetrics: [rows], snapshots: []
         ))
         #expect(close(summary.perWeek, 0.35))
         _ = store.container
@@ -266,11 +266,11 @@ struct BlockSystemicLoadTests {
         let block = makeBlock(store)
         slot(rows, sets: 3, rpe: 8, day: day(store, cycle: cycle(store, block: block, order: 0), status: .planned),
              store: store)
-        #expect(BlockSystemicLoad.summary(of: block, blocks: [block], allMetrics: [rows], snapshots: []) == nil)
+        #expect(BlockSystemicLoad.summary(of: block, allMetrics: [rows], snapshots: []) == nil)
         // An easy set done is no hard set either.
         done(raise, sets: 1, rpe: 6, day: day(store, cycle: cycle(store, block: block, order: 1)), store: store)
         #expect(BlockSystemicLoad.summary(
-            of: block, blocks: [block], allMetrics: [rows, raise], snapshots: []
+            of: block, allMetrics: [rows, raise], snapshots: []
         ) == nil)
         _ = store.container
     }
@@ -289,7 +289,7 @@ struct BlockSystemicLoadTests {
         for metric in metrics.reversed() { done(metric, sets: 1, rpe: 10, day: today, store: store) }
 
         let summary = try #require(BlockSystemicLoad.summary(
-            of: block, blocks: [block], allMetrics: metrics, snapshots: []
+            of: block, allMetrics: metrics, snapshots: []
         ))
         let breakdown = summary.breakdown(leading: 3)
         #expect(breakdown.leading.map(\.name) == ["E1", "E2", "E3"])
@@ -303,63 +303,6 @@ struct BlockSystemicLoadTests {
         let segments = summary.segments(of: week, for: breakdown.leading.map(\.id))
         #expect(close(segments.named.first, 1))
         #expect(close(segments.rest, 0.6))
-        _ = store.container
-    }
-
-    private func oneWeekBlock(
-        _ store: Store, rows: Exercise, sets: Int, rpe: Double, date: Date, profile: AthleteProfile? = nil
-    ) -> TrainingBlock {
-        let block = makeBlock(store, profile: profile)
-        done(rows, sets: sets, rpe: rpe, day: day(store, cycle: cycle(store, block: block, order: 0), date: date),
-             store: store)
-        return block
-    }
-
-    @Test("The card compares with the athlete's previous block")
-    func sr_0b6dd19b16a3_ak_qmm6_previousBlock() throws {
-        let store = try makeStore()
-        let rows = exercise("Row", strain: 0.5, store: store)
-        let january = Date(timeIntervalSince1970: 1_767_600_000)
-        let previous = oneWeekBlock(store, rows: rows, sets: 2, rpe: 8, date: january)
-        let current = oneWeekBlock(store, rows: rows, sets: 3, rpe: 8, date: january.addingTimeInterval(28 * 86_400))
-        let summary = try #require(BlockSystemicLoad.summary(
-            of: current, blocks: [previous, current], allMetrics: [rows], snapshots: []
-        ))
-        #expect(close(summary.previousPerWeek, 0.7))
-        #expect(close(summary.change, 0.5))
-        _ = store.container
-    }
-
-    @Test("No comparison without an earlier block, with another athlete's, or one without RPE")
-    func sr_0b6dd19b16a3_ak_y1yx_noComparison() throws {
-        let store = try makeStore()
-        let rows = exercise("Row", strain: 0.5, store: store)
-        let january = Date(timeIntervalSince1970: 1_767_600_000)
-        let later = january.addingTimeInterval(28 * 86_400)
-        let current = oneWeekBlock(store, rows: rows, sets: 3, rpe: 8, date: later)
-        let alone = try #require(BlockSystemicLoad.summary(
-            of: current, blocks: [current], allMetrics: [rows], snapshots: []
-        ))
-        #expect(alone.previousPerWeek == nil)
-        #expect(alone.change == nil)
-
-        let anna = AthleteProfile(); anna.name = "Anna"
-        store.context.insert(anna)
-        let annas = oneWeekBlock(store, rows: rows, sets: 2, rpe: 8, date: january, profile: anna)
-        let other = try #require(BlockSystemicLoad.summary(
-            of: current, blocks: [annas, current], allMetrics: [rows], snapshots: []
-        ))
-        #expect(other.previousPerWeek == nil)
-
-        // Imported history: neither a logged nor a planned RPE.
-        let imported = oneWeekBlock(store, rows: rows, sets: 2, rpe: 0, date: january)
-        for slot in imported.allDays.flatMap(\.sortedExercises) {
-            for set in slot.sortedLoggedSets { set.rpe = nil }
-        }
-        let noRPE = try #require(BlockSystemicLoad.summary(
-            of: current, blocks: [imported, current], allMetrics: [rows], snapshots: []
-        ))
-        #expect(noRPE.previousPerWeek == nil)
         _ = store.container
     }
 
@@ -388,7 +331,7 @@ struct BlockSystemicLoadTests {
         let store = try makeStore()
         let setup = fourWeeks(store)
         let summary = try #require(BlockSystemicLoad.summary(
-            of: setup.block, blocks: [setup.block], allMetrics: setup.metrics, snapshots: []
+            of: setup.block, allMetrics: setup.metrics, snapshots: []
         ))
         #expect(summary.weeks.map(\.name) == ["W1", "W2", "W3", "W4"])
         #expect(summary.weeks.map(\.isDeload) == [false, false, true, false])

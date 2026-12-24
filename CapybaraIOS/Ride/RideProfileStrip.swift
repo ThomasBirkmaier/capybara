@@ -6,11 +6,10 @@ import CapybaraDesignTokens
 /// duration, height ∝ the segment's target power (its ERG target, else the power range's
 /// midpoint; free segments without a target draw at a low fixed height).
 ///
-/// Issue #957: `progress` (seconds into the ride) draws the live strip: every bar in the ride
-/// color at its intensity (easy / middle / hard = `ride` at 38 / 68 / 100 %), the ridden part
-/// veiled and a fine `ink` rule at the ridden second. `nil` draws the plan view: each bar in its
-/// power zone's color when the FTP is known (like the library's strips), else in the ride
-/// intensities.
+/// Each bar is drawn in its power zone's color when the FTP is known (like the library's strips),
+/// else in the ride color at its intensity (easy / middle / hard = `ride` at 38 / 68 / 100 %).
+/// `progress` (seconds into the ride) draws the live strip (issue #957): the ridden part veiled
+/// and a fine `ink` rule at the ridden second; since issue #1054 its bars keep their zone colors.
 struct RideProfileStrip: View {
     let segments: [RideSegment]
     var progress: Int?
@@ -66,19 +65,19 @@ struct RideProfileStrip: View {
             .overlay {
                 // Issue #936: a heart-rate hold segment is hatched in the heart-rate colour.
                 if segment.holdsHeartRate {
-                    RideHoldHatch(color: TargetCorridor.Metric.heartRate.tint.opacity(progress == nil ? 0.9 : 0.6))
+                    RideHoldHatch(color: TargetCorridor.Metric.heartRate.tint.opacity(0.9))
                         .clipShape(shape)
                 }
             }
     }
 
     private func fill(_ segment: RideSegment) -> Color {
-        if progress == nil, segment.holdsHeartRate {
+        if segment.holdsHeartRate {
             return TargetCorridor.Metric.heartRate.tint.opacity(0.25)
         }
-        if progress == nil, !powerZones.isEmpty {
-            guard let watts = target(segment) else { return RideZoneStyle.color(1) }
-            return RideZoneStyle.color(powerZones.last { watts >= $0.lower }?.number ?? 1)
+        // Issue #1054: the live strip too, so the ride screen matches the library and Today.
+        if let zone = TrainingZones.segmentPowerZone(segment, profile: profile) {
+            return RideZoneStyle.color(zone)
         }
         return CapyTheme.ride.opacity(RideIntensityStyle.opacity(intensity(segment)))
     }
@@ -97,10 +96,6 @@ struct RideProfileStrip: View {
             start += seconds
         }
         return x
-    }
-
-    private var powerZones: [TrainingZones.Zone] {
-        TrainingZones.powerZones(profile: profile)
     }
 
     /// Easy, middle or hard (0, 1, 2): from the FTP's intensity bands (issue #849) when known,
@@ -148,7 +143,7 @@ struct RideProfileStrip: View {
 
     private var accessibilitySummary: String {
         let minutes = Int((Double(segments.totalSeconds) / 60).rounded())
-        let profile = String(localized: "Ride profile, \(segments.count) segments, \(minutes) minutes")
+        let profile = String(localized: "Ride profile, \(CountText.segments(segments.count)), \(minutes) minutes")
         guard segments.contains(where: \.holdsHeartRate) else { return profile }
         return "\(profile), \(String(localized: "with heart-rate hold"))"
     }

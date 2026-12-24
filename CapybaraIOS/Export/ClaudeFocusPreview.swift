@@ -2,7 +2,7 @@ import SwiftUI
 import CapybaraTraining
 
 /// The preview of a focus from Claude (issue #658), inside `ClaudePlanImportSheet`: who set it,
-/// its note, the warnings, and per lift, the bike and each weekly goal what it was and what it
+/// when it begins (#1146), its note, the warnings, and per lift, the bike and each weekly goal what it was and what it
 /// becomes. "Apply" (the sheet's toolbar) stores it as the newest focus; nothing else changes.
 struct ClaudeFocusPreview: View {
     let focus: InterchangeValidatedFocus
@@ -19,6 +19,16 @@ struct ClaudeFocusPreview: View {
                     Text("Set by \(createdBy)")
                         .font(.caption)
                         .foregroundStyle(CapyTheme.muted)
+                }
+                // Issue #1146: when it begins; the earlier focus stays in force until then.
+                if let from = focus.focus.from {
+                    Text("Applies from \(FocusText.day(from))")
+                        .font(.caption.weight(focus.startChanged ? .semibold : .regular))
+                        .foregroundStyle(focus.startChanged ? CapyTheme.accentText : CapyTheme.muted)
+                } else if focus.startChanged {
+                    Text("Applies at once")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(CapyTheme.accentText)
                 }
             }
             .capyListRow()
@@ -39,12 +49,19 @@ struct ClaudeFocusPreview: View {
                 }
             }
         }
-        if focus.noteChanged, let note = focus.focus.note?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !note.isEmpty {
+        if focus.noteChanged {
             Section("Claude's note") {
-                Text(verbatim: note)
-                    .font(.callout)
-                    .capyListRow()
+                if let note = focus.focus.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                    Text(verbatim: note)
+                        .font(.callout)
+                        .capyListRow()
+                } else {
+                    // Review import 9: the new focus drops the note the current one has.
+                    Text("The current note is removed.")
+                        .font(.callout)
+                        .foregroundStyle(CapyTheme.muted)
+                        .capyListRow()
+                }
             }
         }
         if !focus.entries.isEmpty {

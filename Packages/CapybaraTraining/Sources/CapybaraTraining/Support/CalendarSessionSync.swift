@@ -198,6 +198,23 @@ extension CalendarSessionSync {
         )
     }
 
+    /// "Add week to calendar"'s split of a week (review 57): the planned sessions from `now`'s day
+    /// on that have no entry the calendar still holds, oldest first (strength before a ride on
+    /// the same day), and how many sessions are linked to one. An identifier whose event is gone
+    /// (deleted in the Calendar app, or a restore on another iPhone) counts as no entry, so the
+    /// session can be added again.
+    public static func weekToAdd(
+        _ days: [TrainingDay], now: Date, calendar: Calendar = .current, eventExists: (String) -> Bool
+    ) -> (pending: [TrainingDay], linkedCount: Int) {
+        let today = calendar.startOfDay(for: now)
+        let linked = days.filter { $0.calendarEventIdentifier.map(eventExists) ?? false }
+        let linkedIDs = Set(linked.map(\.id))
+        let pending = days
+            .filter { $0.status == .planned && !linkedIDs.contains($0.id) && $0.date >= today }
+            .sorted { ($0.date, $0.isCycling ? 1 : 0) < ($1.date, $1.isCycling ? 1 : 0) }
+        return (pending, linked.count)
+    }
+
     private static func doneNotes(_ day: TrainingDay, unit: UnitSystem) -> String {
         guard day.isCycling else { return CalendarEventContent.notes(for: day, unit: unit) }
         guard let result = day.rideResult else { return "" }

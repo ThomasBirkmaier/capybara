@@ -366,6 +366,8 @@ extension TrainingYearSimulation {
             let step = 2.5 * Double(index)
             var endurance: SimulatedClaude.JSON = ["name": "Endurance", "templateId": "endurance-60"]
             if index == 2 { endurance["scalePercent"] = 5 }
+            // A deload eases its ride by its own percentage (a week scales no rides, #1062).
+            if isDeload { endurance["scalePercent"] = -10 }
             let days: [Plan.JSON] = [
                 Plan.strengthDay(date(0), note: "Squat and bench", [
                     Plan.slot(exerciseID: squat.id.uuidString, Plan.sets(count, reps: 5, rpe: rpe)),
@@ -390,7 +392,6 @@ extension TrainingYearSimulation {
             var planWeek: SimulatedClaude.JSON = ["name": "Week \(index + 1)", "days": days]
             if isDeload {
                 planWeek["deload"] = true
-                planWeek["rideScalePercent"] = -10
             }
             weeks.append(planWeek)
         }

@@ -121,8 +121,9 @@ public enum InterchangeExportBuilder {
         now: Date
     ) -> InterchangeFocusSection {
         let lifts = exercises.filter { $0.kind == .mainLift }
+        let history = profile.focusHistory
         return InterchangeFocusSection.make(
-            current: profile.currentFocus,
+            current: history.current, inForce: history.inForce(on: now),
             mainLifts: lifts.map { (id: $0.id, name: $0.name) },
             liftSamples: ProgressTrend.liftSamples(
                 lifts: lifts, blocks: blocks, allMetrics: exercises, snapshots: snapshots, curves: curves
@@ -249,7 +250,7 @@ public enum InterchangeExportBuilder {
                 type: cycle.accessoryProgressionType, config: cycle.accessoryProgressionConfig
             ),
             rideScalePercent: cycle.rideScalePercent,
-            deload: cycle.isDeload == true ? true : nil,
+            deload: cycle.isDeload,
             days: cycle.days
                 .sorted { ($0.sortOrder, $0.id.uuidString) < ($1.sortOrder, $1.id.uuidString) }
                 .map { dayRecord($0) }
@@ -282,7 +283,8 @@ public enum InterchangeExportBuilder {
     }
 
     static func slotRecord(_ slot: PlannedExercise) -> InterchangeExport.ExerciseSlot {
-        let plannedId = slot.exercise?.id
+        // Issue #1114: sets of a deleted substitute go out under its name, not the plan's exercise.
+        let plannedId = slot.deletedExerciseMeasure == nil ? slot.exercise?.id : nil
         let loggedId = slot.loggedExercise?.id
         let target = slot.effectiveExercise?.target ?? .reps
         let plannedSets = slot.resolvedSetPlans.enumerated().map { index, plan in
@@ -317,7 +319,8 @@ public enum InterchangeExportBuilder {
             status: slot.status,
             note: slot.note,
             plannedSets: plannedSets,
-            loggedSets: loggedSets
+            loggedSets: loggedSets,
+            dailyForm: slot.dailyFormDecision?.rawValue
         )
     }
 }

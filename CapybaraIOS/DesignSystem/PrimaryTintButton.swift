@@ -7,7 +7,8 @@ import SwiftUI
 /// way) and a full-width `expands` variant for a screen's or sheet's single primary action
 /// (`SetLogSheet`'s Confirm). `systemImage` is optional — nil renders a bare title for
 /// primaries that read as one word like "Confirm". `role: .destructive` turns it red;
-/// disabled, it greys out.
+/// disabled, it greys out. `isFilled` gives it the full `accent` fill with `onAccent`, the rare
+/// spot that needs more weight (§6): the one button at the foot of a live strength session.
 struct PrimaryTintButton: View {
     let title: LocalizedStringKey
     /// Optional leading icon. nil renders just the title (a bare `Text`).
@@ -16,6 +17,8 @@ struct PrimaryTintButton: View {
     var expands = false
     /// `.destructive` draws the label in `destructive` on a red wash.
     var role: ButtonRole?
+    /// The full `accent` fill with `onAccent` instead of the `tint` wash (issue #1095).
+    var isFilled = false
     let action: () -> Void
 
     var body: some View {
@@ -23,7 +26,9 @@ struct PrimaryTintButton: View {
             content
                 .font(.callout.weight(.semibold))
         }
-        .buttonStyle(PrimaryTintButtonStyle(expands: expands, isDestructive: role == .destructive))
+        .buttonStyle(PrimaryTintButtonStyle(
+            expands: expands, isDestructive: role == .destructive, isFilled: isFilled
+        ))
     }
 
     @ViewBuilder
@@ -56,6 +61,8 @@ struct PrimaryTintButtonStyle: ButtonStyle {
     /// Fills its container's width instead of hugging the label.
     var expands = false
     var isDestructive = false
+    /// The full `accent` fill with `onAccent` (issue #1095).
+    var isFilled = false
     /// A corner radius other than the default 12 on the ground / 10 inside a card, for a button
     /// whose container has its own radius. nil keeps the default.
     var radius: CGFloat?
@@ -71,8 +78,8 @@ struct PrimaryTintButtonStyle: ButtonStyle {
             .frame(maxWidth: expands ? .infinity : nil, minHeight: CapyTheme.primaryButtonHeight)
             .background(fill, in: shape)
             .contentShape(shape)
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .animation(CapyTheme.Motion.tap, value: configuration.isPressed)
+            // Issue #1092: the button gives way like a key instead of only fading.
+            .capyPressed(configuration.isPressed)
     }
 
     /// Radius 12 on the ground, 10 inside a card, so its corners stay concentric with the card's.
@@ -85,11 +92,13 @@ struct PrimaryTintButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         if !isEnabled { return CapyTheme.muted }
-        return isDestructive ? CapyTheme.destructive : CapyTheme.accentText
+        if isDestructive { return CapyTheme.destructive }
+        return isFilled ? CapyTheme.onAccent : CapyTheme.accentText
     }
 
     private var fill: Color {
         if !isEnabled { return CapyTheme.surfaceRaised }
-        return isDestructive ? CapyTheme.destructive.opacity(0.12) : CapyTheme.tint
+        if isDestructive { return CapyTheme.destructive.opacity(0.12) }
+        return isFilled ? CapyTheme.accent : CapyTheme.tint
     }
 }

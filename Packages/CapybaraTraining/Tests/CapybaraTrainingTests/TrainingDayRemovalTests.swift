@@ -94,4 +94,41 @@ struct TrainingDayRemovalTests {
         days.ride.status = .completed
         #expect(TrainingDayRemoval.loss(of: days.ride) == .ride)
     }
+
+    private struct DiskFull: Error {}
+
+    @Test("With saves failing, a delete and an activity import change nothing and keep the sets that wait")
+    func sr_e7c60af8_ak_zn53_failedDeleteKeepsWaitingSets() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let day = TrainingDay()
+        let slot = PlannedExercise()
+        context.insert(day)
+        context.insert(slot)
+        slot.day = day
+        try context.save()
+        let set = LoggedSet()
+        set.weight = 100
+        set.exercise = slot
+        context.insert(set)
+
+        #expect(!TrainingDayRemoval.delete(day, context: context) { _ in throw DiskFull() })
+        #expect(slot.loggedSets.map(\.weight) == [100])
+        #expect(SaveHealth.isFailing(context))
+        #expect(throws: DiskFull.self) {
+            try ActivityImport.insert([], into: context) { _ in throw DiskFull() }
+        }
+        #expect(slot.loggedSets.map(\.weight) == [100])
+
+        // Space again: what waited is stored, and a delete that fails only then undoes just itself.
+        var saves = 0
+        #expect(!TrainingDayRemoval.delete(day, context: context) { context in
+            saves += 1
+            guard saves == 1 else { throw DiskFull() }
+            try context.save()
+        })
+        #expect(!SaveHealth.isFailing(context))
+        #expect(try context.fetch(FetchDescriptor<LoggedSet>()).map(\.weight) == [100])
+        #expect(try context.fetchCount(FetchDescriptor<TrainingDay>()) == 1)
+    }
 }

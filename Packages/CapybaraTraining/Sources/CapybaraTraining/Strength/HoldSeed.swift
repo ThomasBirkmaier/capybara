@@ -28,3 +28,32 @@ extension Exercise {
     /// `lastHoldSeconds()`, else `fallbackHoldSeconds` — the seed for a newly planned hold.
     public var holdSeedSeconds: Double { lastHoldSeconds() ?? Self.fallbackHoldSeconds }
 }
+
+extension PlannedExercise {
+    /// Gives the slot a starting target for `exercise` (issues #310, #337, #523), as adding and
+    /// replacing an exercise both do: a hold gets `holdSeedSeconds`, a reps exercise 8 reps, each
+    /// only where the slot has no usable value yet, so a value the athlete tuned stays. Review S13:
+    /// per-set plans get it too, since they win over the base — Plank 30/45/60 s replaced by Row
+    /// left 0 reps on every set, Row 8/8/6 replaced by Plank no hold time.
+    public func seedTargets(for exercise: Exercise) {
+        if SetTarget.needsHoldSeed(currentDuration: plannedDurationManual, target: exercise.target) {
+            plannedDurationManual = exercise.holdSeedSeconds
+        }
+        if SetTarget.needsRepsSeed(currentReps: plannedReps, target: exercise.target) {
+            plannedReps = 8
+        }
+        let overrides = setPlanOverrides
+        guard !overrides.isEmpty else { return }
+        let seeded = overrides.map { plan -> SetPlan in
+            var plan = plan
+            if SetTarget.needsHoldSeed(currentDuration: plan.durationSeconds, target: exercise.target) {
+                plan.durationSeconds = plannedDurationManual
+            }
+            if !plan.isAMRAP, SetTarget.needsRepsSeed(currentReps: plan.reps, target: exercise.target) {
+                plan.reps = plannedReps
+            }
+            return plan
+        }
+        if seeded != overrides { setPlanOverrides = seeded }
+    }
+}

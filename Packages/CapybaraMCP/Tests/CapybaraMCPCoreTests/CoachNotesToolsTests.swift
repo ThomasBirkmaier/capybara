@@ -131,7 +131,7 @@ struct CoachNotesToolsTests {
     func sr_9c3e8027_ak_d43w_refusesBrokenLimits() throws {
         let folder = try ExchangeFixture.makeFolder()
         let tools = ExchangeFixture.tools(folder: folder)
-        let long = String(repeating: "a", count: CoachNotesValidator.Limits.agreementText + 1)
+        let long = String(repeating: "a", count: CoachNotesValidator.Limits.text + 1)
         let result = try update(tools, [
             ["section": "issues", "id": "left-knee", "set": ["summary": "No title given."]],
             ["section": "agreements", "id": "long", "set": ["text": .string(long)]],
@@ -200,7 +200,7 @@ struct CoachNotesToolsTests {
         let file = notesFile(in: folder)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        let newer = Data(#"{"format":"capybara.notes","version":2,"updatedAt":"2026-11-01T10:00:00+01:00"}"#.utf8)
+        let newer = Data(#"{"format":"capybara.notes","version":3,"updatedAt":"2026-11-01T10:00:00+01:00"}"#.utf8)
         try newer.write(to: file)
         #expect(throws: ExchangeError.self) { _ = try tools.call("coach_notes", arguments: [:]) }
         #expect(throws: ExchangeError.self) { _ = try update(tools, [knee]) }
@@ -230,6 +230,17 @@ struct CoachNotesToolsTests {
         #expect(try tools.call("coach_notes", arguments: [:])["unreadableEntries"]?.intValue == 1)
         #expect(throws: ExchangeError.self) { _ = try update(tools, [knee]) }
         #expect(try Data(contentsOf: file) == halfBroken)
+
+        // Issue #1073: the same for a journal entry the reader leaves out.
+        let brokenJournal = Data(#"""
+            {"format":"capybara.notes","version":2,"updatedAt":"2026-11-01T10:00:00+01:00",
+             "journal":[{"id":"j1","date":"2026-11-01","text":"Kept.","updatedAt":"2026-11-01T10:00:00+01:00"},
+                        {"id":"j2","text":"No day.","updatedAt":"2026-11-01T10:00:00+01:00"}]}
+            """#.utf8)
+        try brokenJournal.write(to: file)
+        #expect(try tools.call("coach_notes", arguments: [:])["unreadableEntries"]?.intValue == 1)
+        #expect(throws: ExchangeError.self) { _ = try update(tools, [knee]) }
+        #expect(try Data(contentsOf: file) == brokenJournal)
     }
 
     @Test("Texts are stored trimmed, and a week or preferences that say nothing are not stored")
@@ -269,5 +280,37 @@ struct CoachNotesToolsTests {
         ])
         #expect(result["saved"]?.boolValue == false)
         #expect(try stored(in: folder).issues.first?.updatedAt == ExchangeFixture.now)
+    }
+
+    @Test("inPlan marks a decision as in the plan or not yet; null clears it, other values are refused (#1062)")
+    func sr_9c3e8027_ak_kmn2_inPlan() throws {
+        let folder = try ExchangeFixture.makeFolder()
+        let tools = ExchangeFixture.tools(folder: folder)
+        _ = try update(tools, [
+            ["section": "decisions", "id": "two-rides", "set": ["title": "Two rides a week."]],
+            ["section": "decisions", "id": "vo2-260", "set": ["title": "30/15 stays at 260 W.", "inPlan": false]]
+        ])
+        #expect(try stored(in: folder).decisions.map(\.inPlan) == [nil, false])
+
+        // coach_notes lists what isn't in the plan yet first.
+        let read = try tools.call("coach_notes", arguments: [:])
+        let firstID = read["decisions"].flatMap { value -> String? in
+            guard case .array(let entries) = value else { return nil }
+            return entries.first?["id"]?.stringValue
+        }
+        #expect(firstID == "vo2-260")
+
+        _ = try update(tools, [["section": "decisions", "id": "vo2-260", "set": ["inPlan": true]]])
+        #expect(try stored(in: folder).decisions.last?.inPlan == true)
+        #expect(try stored(in: folder).decisions.last?.title == "30/15 stays at 260 W.")
+        _ = try update(tools, [["section": "decisions", "id": "vo2-260", "set": ["inPlan": .null]]])
+        #expect(try stored(in: folder).decisions.last?.inPlan == nil)
+
+        #expect(throws: ExchangeError.self) {
+            _ = try update(tools, [["section": "decisions", "id": "vo2-260", "set": ["inPlan": "yes"]]])
+        }
+        #expect(throws: ExchangeError.self) {
+            _ = try update(tools, [["section": "agreements", "id": "sixty", "set": ["text": "Sixty.", "inPlan": true]]])
+        }
     }
 }

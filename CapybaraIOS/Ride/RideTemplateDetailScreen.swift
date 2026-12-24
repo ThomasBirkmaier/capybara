@@ -12,7 +12,7 @@ struct RideTemplateDetailScreen: View {
     let template: RideTemplate
     var onPlan: (() -> Void)?
     var onStart: ((DailyScaling) -> Void)?
-    /// Issue #474: links "All rides of this unit" (a `RideRoute.history` push) when set; issue
+    /// Issue #474: links "All rides of this session" (a `RideRoute.history` push) when set; issue
     /// #856: the unit is this version of the template, its other versions are listed below.
     var historyKey: String?
 
@@ -34,8 +34,15 @@ struct RideTemplateDetailScreen: View {
                     Text(template.name)
                         .font(.capyTabTitle)
                         .foregroundStyle(CapyTheme.ink)
+                        .capyLargeTitle()
                 }
                 .padding(.top, CapyTheme.space8)
+
+                // Issue #1094: at the accessibility sizes the segments are a long list, so form
+                // and Start come before it instead of after the whole list.
+                if hasActions, dynamicTypeSize.isAccessibilitySize {
+                    actions
+                }
 
                 CapyCard {
                     VStack(alignment: .leading, spacing: CapyTheme.space12) {
@@ -57,24 +64,17 @@ struct RideTemplateDetailScreen: View {
 
                 // Issue #999: form and Start right under the chart, in the page (as in the mockup),
                 // not pinned to the screen's bottom edge.
-                if onPlan != nil || onStart != nil || offersForm {
+                if hasActions, !dynamicTypeSize.isAccessibilitySize {
                     actions
                 }
 
                 if !resolution.unresolved.isEmpty {
-                    Label(
-                        "Some segments ride without a power target. Enter your power profile in Progress › Bike.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
+                    PowerProfileLink(RideHoldText.needsPowerProfile, systemImage: "info.circle")
                 }
 
                 // Issue #936: a hold needs the LTHR to turn its % into a heart-rate band.
                 if !resolution.unheld.isEmpty {
-                    Label(RideHoldText.needsThreshold, systemImage: "heart")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
+                    PowerProfileLink(RideHoldText.needsThreshold, systemImage: "heart")
                 }
 
                 if let historyKey {
@@ -82,7 +82,7 @@ struct RideTemplateDetailScreen: View {
                         // Issue #957: a list row, grey symbol, `ink` title, `faint` chevron.
                         HStack(spacing: CapyTheme.space12) {
                             CapyIconBadge(systemImage: "chart.line.uptrend.xyaxis")
-                            Text("All rides of this unit")
+                            Text("All rides of this session")
                                 .font(.capyRowTitle)
                                 .foregroundStyle(CapyTheme.ink)
                             Spacer()
@@ -90,7 +90,7 @@ struct RideTemplateDetailScreen: View {
                         }
                         .capyRowCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
                     // Issue #856: the template ridden with other segment lengths before.
                     RideOtherVersionsCard(key: historyKey)
                 }
@@ -99,9 +99,12 @@ struct RideTemplateDetailScreen: View {
             .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
-        .navigationTitle(template.name)
+        // Issue #1094: the name stands large at the top; the bar shows it once that has scrolled away.
+        .capyCollapsingTitle(template.name)
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private var hasActions: Bool { onPlan != nil || onStart != nil || offersForm }
 
     /// The day's form applies only to a ride with watts to scale.
     private var offersForm: Bool { template.segments.contains { $0.power != nil } }

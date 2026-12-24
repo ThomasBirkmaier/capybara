@@ -165,7 +165,7 @@ public enum BlockRepeater {
             for planned in day.sortedExercises {
                 guard let exercise = planned.exercise, firstPlanned[exercise.id] != nil else { continue }
                 // A swap at the gym logged another exercise; its weights say nothing here.
-                guard planned.loggedExercise == nil || planned.loggedExercise?.id == exercise.id,
+                guard planned.effectiveExercise?.id == exercise.id,
                       let top = topCompletedWeight(planned) else { continue }
                 weekTop[exercise.id] = max(weekTop[exercise.id] ?? 0, top)
             }
@@ -260,7 +260,6 @@ public enum BlockRepeater {
         cycle.accessoryProgressionRawValue = source.accessoryProgressionRawValue
         cycle.accessoryProgressionData = source.accessoryProgressionData
         cycle.isDeload = source.isDeload
-        cycle.rideScalePercent = source.rideScalePercent
         cycle.block = block
         block.cycles.append(cycle)
         context.insert(cycle)
@@ -269,6 +268,12 @@ public enum BlockRepeater {
             day.date = calendar.date(byAdding: .day, value: shift, to: template.date) ?? template.date
             day.note = template.note
             day.copyRidePlan(from: template)
+            // Issue #1062: a week scales no rides any more; a ride copied from an older week of a
+            // percentage carries the sum it was planned at as its own.
+            if template.rideTemplateId != nil {
+                let percent = template.effectiveRidePlanPercent
+                day.ridePlanPercent = percent == 0 ? nil : percent
+            }
             if !template.isCycling {
                 copyExercises(from: template, to: day, offsets: offsets, context: context)
             }

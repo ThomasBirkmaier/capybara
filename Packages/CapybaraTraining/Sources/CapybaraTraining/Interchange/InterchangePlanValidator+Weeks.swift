@@ -18,11 +18,10 @@ extension InterchangePlanValidator.Run {
             if week.days.isEmpty {
                 error(.emptyWeek, weekPath, "The week has no days.")
             }
-            if let percent = week.rideScalePercent, !InterchangeRidePlan.scalePercentRange.contains(percent) {
-                let range = InterchangeRidePlan.scalePercentRange
+            if let percent = week.rideScalePercent, percent != 0 {
                 error(
-                    .invalidRide, InterchangePlanPath.join(weekPath, "rideScalePercent"),
-                    "rideScalePercent must be between \(range.lowerBound) and \(range.upperBound)."
+                    .weekRideScaleRetired, InterchangePlanPath.join(weekPath, "rideScalePercent"),
+                    Self.weekRideScaleMessage
                 )
             }
             var weekdaysInWeek: Set<Int> = []
@@ -42,12 +41,17 @@ extension InterchangePlanValidator.Run {
                 if !day.isRide {
                     checkWeekday(of: day.date, scheduled: scheduled, seen: &weekdaysInWeek, path: dayPath)
                 }
-                checkDay(day, weekPercent: week.rideScalePercent, path: dayPath)
+                checkDay(day, weekPercent: nil, path: dayPath)
                 checkStartTime(day.startTime, path: dayPath)
             }
             checkWeekSpan(week, path: weekPath)
         }
     }
+
+    /// Issue #1062: why a week's percentage is refused (block plans and a revision's new weeks).
+    nonisolated static let weekRideScaleMessage =
+        "A week no longer scales all its rides. Give each ride day its own \"scalePercent\" "
+            + "(−20 to +10) and leave rides that should not rise without one."
 
     /// Issue #891: every day lies between 1990 and `Plausible.maxPlanYearsAhead` years from now, so
     /// a typo in a year can't stretch the block (and every curve that runs to its end) across
@@ -147,8 +151,13 @@ extension InterchangePlanValidator.Run {
             if slot.sets.isEmpty {
                 error(.noSets, slotPath, "The exercise has no sets.")
             }
+            var afterWorkSet = false
             for (setIndex, set) in slot.sets.enumerated() {
-                checkSet(set, exercise: exercise, path: InterchangePlanPath.join(slotPath, "Set \(setIndex + 1)"))
+                checkSet(
+                    set, exercise: exercise, afterWorkSet: afterWorkSet,
+                    path: InterchangePlanPath.join(slotPath, "Set \(setIndex + 1)")
+                )
+                if set.rpe != 0 { afterWorkSet = true }
             }
         }
     }
@@ -185,7 +194,7 @@ extension InterchangePlanValidator.Run {
         for issue in InterchangeRidePlan.validate(session) {
             error(.invalidRide, InterchangePlanPath.join(ridePath, issue.path), issue.message)
         }
-        checkRideScaleSum(session, weekPercent: weekPercent, path: ridePath)
+        checkRideTarget(session, weekPercent: weekPercent, path: ridePath)
         if session.result != nil {
             warning(
                 .rideResultIgnored, ridePath, "The ridden \"result\" is ignored — the ride is imported as planned."
@@ -203,10 +212,16 @@ extension InterchangePlanValidator.Run {
 
     // MARK: - Set rows
 
+    /// One row. `afterWorkSet`: a row with an RPE comes before it in its slot.
     nonisolated mutating func checkSet(
-        _ set: InterchangePlan.PlannedSet, exercise: InterchangePlanValidator.ResolvedExercise, path: String
+        _ set: InterchangePlan.PlannedSet, exercise: InterchangePlanValidator.ResolvedExercise,
+        afterWorkSet: Bool = false, path: String
     ) {
-        checkRPE(set.rpe, path: path)
+        if set.rpe == 0 {
+            checkLighterSet(set, exercise: exercise, afterWorkSet: afterWorkSet, path: path)
+        } else {
+            checkRPE(set.rpe, path: path)
+        }
         switch exercise.target {
         case .reps:
             if let reps = set.reps {
@@ -223,23 +238,52 @@ extension InterchangePlanValidator.Run {
                 error(.durationNotAllowed, path, "\"durationSeconds\" only applies to timed exercises.")
             }
         case .time:
-            if let reps = set.reps, reps != 0 {
-                error(.repsNotAllowed, path, "A timed exercise has no reps — plan \"durationSeconds\" instead.")
-            }
-            if let duration = set.durationSeconds {
-                if !duration.isFinite || duration <= 0 {
-                    error(.durationMissing, path, "\"durationSeconds\" must be greater than 0.")
-                } else if duration > Plausible.maxHoldSeconds {
-                    error(.valueTooLarge, path, "\"durationSeconds\" is at most \(Int(Plausible.maxHoldSeconds)).")
-                }
-            } else {
-                error(.durationMissing, path, "A timed exercise needs \"durationSeconds\".")
-            }
-            if set.isAMRAP == true {
-                error(.amrapOnTime, path, "AMRAP only applies to reps, not to a timed exercise.")
-            }
+            checkTimedRow(set, path: path)
         }
-        checkWeight(set.weight, exercise: exercise, path: path)
+        checkWeight(set.weight, rpe: set.rpe, exercise: exercise, path: path)
+    }
+
+    /// A timed exercise's row: a duration, no reps, no AMRAP.
+    nonisolated private mutating func checkTimedRow(_ set: InterchangePlan.PlannedSet, path: String) {
+        if let reps = set.reps, reps != 0 {
+            error(.repsNotAllowed, path, "A timed exercise has no reps — plan \"durationSeconds\" instead.")
+        }
+        if let duration = set.durationSeconds {
+            if !duration.isFinite || duration <= 0 {
+                error(.durationMissing, path, "\"durationSeconds\" must be greater than 0.")
+            } else if duration > Plausible.maxHoldSeconds {
+                error(.valueTooLarge, path, "\"durationSeconds\" is at most \(Int(Plausible.maxHoldSeconds)).")
+            }
+        } else {
+            error(.durationMissing, path, "A timed exercise needs \"durationSeconds\".")
+        }
+        if set.isAMRAP == true {
+            error(.amrapOnTime, path, "AMRAP only applies to reps, not to a timed exercise.")
+        }
+    }
+
+    /// A row without RPE (issue #1117): a lighter set the app doesn't count among the sets
+    /// before. Not an AMRAP; for a main lift or variation a ramp-up before the work sets, so it
+    /// comes before every row with an RPE and carries its weight in kg (there is no RPE to derive
+    /// one from).
+    nonisolated private mutating func checkLighterSet(
+        _ set: InterchangePlan.PlannedSet, exercise: InterchangePlanValidator.ResolvedExercise,
+        afterWorkSet: Bool, path: String
+    ) {
+        if set.isAMRAP == true {
+            error(.rpeOutOfRange, path, "An AMRAP set needs an \"rpe\".")
+        }
+        guard exercise.plansAgainstOneRepMax else { return }
+        if afterWorkSet {
+            error(
+                .rpeOutOfRange, path,
+                "A main-lift set without \"rpe\" is a lighter set before the work sets: "
+                    + "put it before them or give it an RPE."
+            )
+        }
+        if (set.weight ?? 0) <= 0 {
+            error(.weightMissing, path, "A main-lift set without \"rpe\" needs its \"weight\" in kg.")
+        }
     }
 
     nonisolated private mutating func checkRPE(_ rpe: Double, path: String) {
@@ -255,7 +299,7 @@ extension InterchangePlanValidator.Run {
     }
 
     nonisolated private mutating func checkWeight(
-        _ weight: Double?, exercise: InterchangePlanValidator.ResolvedExercise, path: String
+        _ weight: Double?, rpe: Double, exercise: InterchangePlanValidator.ResolvedExercise, path: String
     ) {
         if let weight, !weight.isFinite || weight < 0 {
             error(.weightNegative, path, "The weight must be 0 kg or more.")
@@ -266,7 +310,8 @@ extension InterchangePlanValidator.Run {
             return
         }
         if exercise.plansAgainstOneRepMax {
-            if weight != nil {
+            // A row without RPE carries its kg (`checkLighterSet`).
+            if weight != nil, rpe != 0 {
                 error(
                     .weightNotAllowed, path,
                     "Main lifts and variations plan reps + RPE against the block 1RM — remove \"weight\"."

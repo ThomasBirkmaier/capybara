@@ -76,7 +76,11 @@ nonisolated public enum WeekSnapshotBuilder {
 @MainActor
 extension WeekSnapshotBuilder {
     /// The snapshot of the own profile's running block and the block scheduled next among
-    /// `blocks` — the blocks the Today tab shows.
+    /// `blocks` — the blocks the Today tab shows — with the done and skipped days of the
+    /// profile's other blocks that aren't drafts (review 55): the block that closed itself with
+    /// the week's last session, one left behind by a block started mid-week, and the Ride tab's
+    /// free rides. Their planned days stay out; what is still to do comes from the running and
+    /// the next block alone.
     public static func snapshot( // swiftlint:disable:this function_parameter_count
         blocks: [TrainingBlock], profileID: UUID?, themeRawValue: String?, strengthTitle: String,
         rideTitle: String, now: Date, calendar: Calendar = .current
@@ -87,16 +91,22 @@ extension WeekSnapshotBuilder {
         var candidates: [Candidate] = []
         for block in [running, next].compactMap({ $0 }) {
             guard seen.insert(block.id).inserted else { continue }
-            candidates += block.allDays.map {
-                Candidate(
-                    date: $0.date, status: $0.status, isCycling: $0.isCycling, rideName: $0.rideName,
-                    startMinute: $0.scheduledStartMinute
-                )
-            }
+            candidates += block.allDays.map(candidate)
+        }
+        for block in blocks where block.profile?.id == profileID && !seen.contains(block.id) {
+            guard block.holdsFreeRides || !BlockLifecycle.isDraft(block.lifecycleCandidate) else { continue }
+            candidates += block.allDays.filter { $0.status != .planned }.map(candidate)
         }
         return snapshot(
             days: candidates, themeRawValue: themeRawValue, strengthTitle: strengthTitle,
             rideTitle: rideTitle, now: now, calendar: calendar
+        )
+    }
+
+    private static func candidate(_ day: TrainingDay) -> Candidate {
+        Candidate(
+            date: day.date, status: day.status, isCycling: day.isCycling, rideName: day.rideName,
+            startMinute: day.scheduledStartMinute
         )
     }
 }

@@ -125,4 +125,28 @@ struct RevisionToolsTests {
         #expect(saved["saved"]?.boolValue == true, "\(saved)")
         #expect(saved["file"]?.stringValue == "Autumn strength revision.capyplan")
     }
+
+    @Test("A revision of a block that hasn't begun is checked like one of the running block (#1140)")
+    func sr_b584e197_ak_frb2_revisionOfUnbegunBlock() throws {
+        let tools = ExchangeFixture.tools(folder: try LoadBlockToolsTests.folder())
+        let plan: JSONValue = [
+            "format": "capybara.plan", "formatVersion": 1, "kind": "revision", "createdBy": "Claude",
+            "basedOnExportAt": "2026-11-03T20:15:00.000+01:00",
+            "blockId": .string(LoadBlockToolsTests.winterBlockID),
+            "days": [[
+                "dayId": "DA100003-0000-4000-8000-000000000001", "checksum": "cccccccccccccccc",
+                "note": "Later", "exercises": [Self.squat(2, rpe: 7)]
+            ]]
+        ]
+        let result = try tools.call("validate_plan", arguments: ["plan": plan])
+        #expect(result["kind"]?.stringValue == "revision")
+        #expect(result["valid"]?.boolValue == true, "\(result)")
+        #expect(result["summary"]?["block"]?.stringValue == "Winter")
+        guard case .array(let days)? = result["summary"]?["days"] else {
+            Issue.record("no days in \(result)")
+            return
+        }
+        #expect(days.map { $0["change"]?.stringValue } == ["change"])
+        #expect(days.first?["newNote"]?.stringValue == "Later")
+    }
 }

@@ -84,8 +84,10 @@ struct ClaudeHistoryPreview: View {
 
     /// "2 blocks · 24 days · 310 sets".
     private var overviewLine: String {
-        [Self.blocks(summary.blocks.count), Self.days(summary.totalTrainedDays), Self.sets(summary.totalSets)]
-            .joined(separator: " · ")
+        [
+            CountText.blocks(summary.blocks.count), CountText.days(summary.totalTrainedDays),
+            CountText.sets(summary.totalSets)
+        ].joined(separator: " · ")
     }
 
     private func blockRow(_ block: InterchangeHistorySummary.Block) -> some View {
@@ -106,29 +108,12 @@ struct ClaudeHistoryPreview: View {
 
     /// "4 weeks · 12 days · 1 skipped · 150 sets".
     private func blockLine(_ block: InterchangeHistorySummary.Block) -> String {
-        var parts = [Self.weeks(block.weeks), Self.days(block.trainedDays)]
+        var parts = [CountText.weeks(block.weeks), CountText.days(block.trainedDays)]
         if block.skippedDays > 0 {
             parts.append(String(localized: "\(block.skippedDays) skipped"))
         }
-        parts.append(Self.sets(block.sets))
+        parts.append(CountText.sets(block.sets))
         return parts.joined(separator: " · ")
-    }
-
-    // The singular for exactly one, else the plural with the number.
-    private static func blocks(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 block") : String(localized: "\(count) blocks")
-    }
-
-    private static func weeks(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 week") : String(localized: "\(count) weeks")
-    }
-
-    private static func days(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 day") : String(localized: "\(count) days")
-    }
-
-    private static func sets(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 set") : String(localized: "\(count) sets")
     }
 
     private func period(_ first: Date?, _ last: Date?) -> String? {

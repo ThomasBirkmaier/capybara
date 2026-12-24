@@ -43,4 +43,39 @@ nonisolated public enum AppTabRouting {
     public static func shouldPersist(persistsSelection: Bool, newTab: AppTab, oldTab: AppTab) -> Bool {
         persistsSelection && newTab != oldTab
     }
+
+    /// Whether the session on screen stays when the app would open another place by itself, after
+    /// a tap on the "This week" widget or a plan import (issue #1114): one whose stopwatch has
+    /// been started stays. Leaving a ride's screen ends its recording and lets the trainer go.
+    ///
+    /// - Parameters:
+    ///   - sessionDayID: the day whose session screen is pushed, on `sessionTab`.
+    ///   - stopwatchDayID: the day that holds the one stopwatch, running or paused.
+    public static func staysOnSession(
+        sessionDayID: UUID?, sessionTab: AppTab?, selectedTab: AppTab, stopwatchDayID: UUID?
+    ) -> Bool {
+        guard let sessionDayID, sessionTab == selectedTab else { return false }
+        return WorkoutStopwatchSlot.owns(storedDayID: stopwatchDayID, forDayID: sessionDayID)
+    }
+
+    /// How many of the Plan tab's `pageCount` pages stay when a plan import changes a block: those
+    /// below the block's first page, and none when it has no page there. A session whose stopwatch
+    /// has been started keeps its page and every page below, so only the block's pages above it
+    /// close (issue #1114).
+    ///
+    /// - Parameters:
+    ///   - blockPages: the places of the block's pages.
+    ///   - session: the place of the page of the session that holds the stopwatch.
+    public static func planPagesKept(pageCount: Int, blockPages: [Int], session: Int?) -> Int {
+        guard let session else { return blockPages.min() ?? 0 }
+        return blockPages.filter { $0 > session }.min() ?? pageCount
+    }
+
+    /// Whether the app may look into the Claude folder for a plan by itself (at launch, on return,
+    /// on a pull on Today): not while a session runs, which holds the stopwatch or the ride slot.
+    /// A finished session's page still open on a tab doesn't count, or a plan made right after the
+    /// last session of a block would wait until that page was closed (review 22).
+    public static func mayOfferPlans(workoutStateRaw: String, rideStateRaw: String) -> Bool {
+        ActiveWorkoutState.decode(workoutStateRaw) == nil && ActiveRideState.decode(rideStateRaw) == nil
+    }
 }

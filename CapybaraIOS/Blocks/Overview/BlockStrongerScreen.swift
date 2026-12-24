@@ -28,7 +28,7 @@ struct BlockStrongerScreen: View {
                         systemImage: "chart.line.uptrend.xyaxis", framed: true
                     )
                 }
-                let scale = Self.scale(progress)
+                let scale = BlockOverviewText.barScale(progress)
                 if !progress.main.isEmpty {
                     BlockPageSection(
                         title: "Main lifts & variations",
@@ -60,12 +60,6 @@ struct BlockStrongerScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The largest change on the page, at least 5 %, so every bar shares one scale.
-    private static func scale(_ progress: BlockReview.StrengthProgress) -> Double {
-        let changes = (progress.main + progress.accessories).compactMap(\.relativeChange).map(abs)
-        return max(0.05, changes.max() ?? 0)
-    }
-
     // MARK: - Changes
 
     private func changesCard(_ changes: [BlockReview.ExerciseChange], scale: Double, blockID: UUID) -> some View {
@@ -77,7 +71,7 @@ struct BlockStrongerScreen: View {
                 } label: {
                     changeRow(change, scale: scale)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(Text(verbatim: text.detail(change)))
                 .accessibilityHint(Text("Shows the exercise's charts"))
@@ -226,19 +220,11 @@ private struct ChangeBar: View {
                     .frame(width: 1, height: proxy.size.height + 6)
                     .offset(x: half - 0.5)
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(color)
+                    .fill(BlockOverviewText.barColor(direction))
                     .frame(width: length, height: proxy.size.height)
                     .offset(x: change >= 0 ? half : half - length)
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-        }
-    }
-
-    private var color: Color {
-        switch direction {
-        case .rising: CapyTheme.strength
-        case .falling: CapyTheme.caution
-        case .flat: CapyTheme.faint
         }
     }
 }

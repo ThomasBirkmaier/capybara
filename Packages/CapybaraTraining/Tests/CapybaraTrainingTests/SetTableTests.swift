@@ -77,6 +77,40 @@ struct SetTableTests {
         #expect(!shows(.init(weight: 100, reps: 3, rpe: 9.5), nil, range: range))
     }
 
+    // MARK: - One plan line for all sets (issue #1095)
+
+    @Test("the same plan under every done set stands once above them")
+    func sr_d1369a_ak_gpgg_samePlanForAllSetsStandsOnce() {
+        let plan = SetTable.ShownPlan(plan: SetPlan(reps: 6, rpe: 6), range: range)
+        let once = SetTable.SharedPlan(plan: SetPlan(reps: 6, rpe: 6), firstRange: range, lastRange: range)
+        #expect(SetTable.sharedPlan([plan, plan, plan]) == once)
+        #expect(SetTable.sharedPlan([plan, plan]) == once)
+    }
+
+    @Test("later sets planned lighter still share one line, from the first set's range to the last")
+    func sr_d1369a_ak_gpgg_lighterLaterSetsShareOneLine() {
+        let lighter = WeightSuggestion.Range(min: 70, mid: 71.25, max: 72.5)
+        let first = SetTable.ShownPlan(plan: SetPlan(reps: 6, rpe: 6), range: range)
+        let middle = SetTable.ShownPlan(plan: SetPlan(reps: 6, rpe: 6), range: range)
+        let last = SetTable.ShownPlan(plan: SetPlan(reps: 6, rpe: 6), range: lighter)
+        #expect(SetTable.sharedPlan([first, middle, last]) == SetTable.SharedPlan(
+            plan: SetPlan(reps: 6, rpe: 6), firstRange: range, lastRange: lighter
+        ))
+    }
+
+    @Test("one set, a set without a plan line or a different plan keep the plan under each set")
+    func sr_d1369a_ak_gpgg_anyDifferenceKeepsThePlanPerSet() {
+        let plan = SetTable.ShownPlan(plan: SetPlan(reps: 6, rpe: 6), range: range)
+        let otherRPE = SetTable.ShownPlan(plan: SetPlan(reps: 6, rpe: 7), range: range)
+        let otherReps = SetTable.ShownPlan(plan: SetPlan(reps: 5, rpe: 6), range: range)
+        #expect(SetTable.sharedPlan([plan]) == nil)
+        #expect(SetTable.sharedPlan([]) == nil)
+        #expect(SetTable.sharedPlan([plan, nil, plan]) == nil)
+        #expect(SetTable.sharedPlan([nil, nil]) == nil)
+        #expect(SetTable.sharedPlan([plan, otherRPE]) == nil)
+        #expect(SetTable.sharedPlan([plan, otherReps]) == nil)
+    }
+
     // MARK: - Short form
 
     @Test("planned sets read sets × reps or hold time, else the number of sets")

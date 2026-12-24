@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "capybara",
   "display_name": "Capybara Training",
-  "version": "1.47.0",
+  "version": "1.65.0",
   "description": "Reads the training export of the Capybara iOS app from your iCloud folder and saves plans for the app to import. Local only.",
   "long_description": "Capybara writes its training data (capybara.export v2) into a folder you chose on the iPhone, usually iCloud Drive › Capybara-Claude. This extension lets Claude ask that data targeted questions (exercise history, weekly e1RM and volume, block review) and check a plan with the app's own import rules before saving it as a .capyplan file in the folder's Plans/. Coached athletes have their own subfolders (Athletes/<name>/); every tool can work with one of them. It also keeps a small coach notebook per athlete (Coach/coach-notes.json: complaints, work week, agreements, decisions), which the app shows as Coach notes. It reads only that folder, writes only new .capyplan files into Plans/ and that notebook, and never connects to the internet.",
   "author": {
@@ -34,7 +34,7 @@
   "tools": [
     { "name": "planning_guide", "description": "The current planning and coaching guide, packed with this extension: the core first, one topic per task." },
     { "name": "format_doc", "description": "The file formats the guide refers to (plan-v1 by section, export-v2, export-v1)." },
-    { "name": "export_status", "description": "How fresh the export is and what happened to the plans in the folder." },
+    { "name": "export_status", "description": "How fresh the export is, what happened to the plans in the folder, and what a coach would bring up now." },
     { "name": "list_athletes", "description": "The own profile and the coached athletes, each with their own folder." },
     { "name": "profile", "description": "Power profile, current 1RMs, running 1RM estimates, open blocks with training days, typical session length, recent ride bests." },
     { "name": "focus", "description": "The athlete's focus per main lift and the bike, and where they stand against it." },
@@ -50,8 +50,13 @@
     { "name": "list_activities", "description": "Imported activities (Strava, bike computer) with their figures and totals per sport." },
     { "name": "list_blocks", "description": "Every block with status, dates and progress." },
     { "name": "block_review", "description": "Plan against what was done for one block." },
+    { "name": "compare_blocks", "description": "Every block side by side: kind, effort, hard sets and the change of the 1RM estimate." },
+    { "name": "plan_days", "description": "A block's open days in the plan format, ready to edit into a revision." },
+    { "name": "session_review", "description": "One session against its plan, computed: sets, RPE, e1RM, time in target." },
     { "name": "validate_plan", "description": "Checks a capybara.plan with the app's import rules." },
-    { "name": "patch_plan", "description": "Changes a checked plan draft at a few places (JSON Pointer) and checks it again." },
+    { "name": "patch_plan", "description": "Changes a plan draft at a few places (JSON Pointer, a day by its date or id) and checks it again." },
+    { "name": "load_block", "description": "Loads a block as a draft: one that hasn't begun as a plan replacing it, a running one as a revision of its open days." },
+    { "name": "show_draft", "description": "Shows a plan draft: an overview of its days, one day, one value or the whole plan." },
     { "name": "save_plan", "description": "Saves a valid capybara.plan as .capyplan into Plans/ of the exchange folder." }
   ],
   "compatibility": {

@@ -30,7 +30,14 @@ enum OneTimeDataFixes {
         // Issue #847: recorded rides get their time in target judged like the ride screen.
         Fix(key: "rideTimeInTarget.likeRideScreen.v1") { RideTimeInTargetRework.run(context: $0) },
         // Issue #862: built-in exercises get the systemic load from the catalog rubric.
-        Fix(key: "catalogSystemicLoad.v1") { ExerciseCatalog.upgradeSystemicLoad(context: $0) }
+        Fix(key: "catalogSystemicLoad.v1") { ExerciseCatalog.upgradeSystemicLoad(context: $0) },
+        // Issue #1059: recorded rides get their power time in target judged with partial credit.
+        Fix(key: "rideTimeInTarget.partialCredit.v1") { RideTimeInTargetRework.run(context: $0) },
+        // Issue #1062: a week's ride percentage moves into its rides, so no week scales them all.
+        Fix(key: "rideWeekScale.foldIntoRides.v1") { RideWeekScaleFold.run(context: $0) },
+        // Issue #1111: a ridden ride's percentage follows its watts where the fix above lost it or
+        // the week was changed after the ride. Runs after it.
+        Fix(key: "rideWeekScale.recoverRidden.v1") { RidePlanPercentRecovery.run(context: $0) }
     ]
 
     /// The fixes every backup without `appliedDataFixes` already had: backups (#558) came after
@@ -53,15 +60,17 @@ enum OneTimeDataFixes {
         all.map(\.key).filter { defaults.bool(forKey: $0) }
     }
 
-    /// After a restore: the flags take the restored data's state (`applied`, nil for a backup from
-    /// before issue #637), and the fixes it lacks run now.
-    static func adoptRestored(applied: [String]?, context: ModelContext, defaults: UserDefaults = .standard) {
+    /// Around a restore the flags take the backup's state (`applied`, nil for a backup from before
+    /// issue #637). Right before the data is replaced, `clearingOnly`: what the backup lacks counts
+    /// as not run, and nothing yet as run, so should the app end in between, the next launch runs
+    /// every fix either data needs (issue #1114; all are safe to repeat). Once the data is in, all
+    /// of it, and `runPending` follows.
+    static func adoptFlags(applied: [String]?, clearingOnly: Bool = false, defaults: UserDefaults = .standard) {
         let flags = TrainingBackupAppState.dataFixFlags(
             afterRestoring: applied, known: all.map(\.key), precedingBackups: precedingBackups
         )
-        for (key, stamped) in flags {
+        for (key, stamped) in flags where !(clearingOnly && stamped) {
             defaults.set(stamped, forKey: key)
         }
-        runPending(context: context, defaults: defaults)
     }
 }

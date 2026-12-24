@@ -38,12 +38,12 @@ public enum DayHeading {
 
     // MARK: - Chips
 
-    /// The figures in a strength day's chips.
     /// How a strength day ended.
     nonisolated public enum Outcome: Equatable, Sendable {
         case done, skipped
     }
 
+    /// The figures in a strength day's chips.
     nonisolated public struct StrengthFigures: Equatable, Sendable {
         public var exercises: Int
         public var sets: Int
@@ -72,10 +72,11 @@ public enum DayHeading {
         )
     }
 
-    /// A trained or skipped day: the exercises that weren't skipped, the sets done and their
-    /// tonnage.
+    /// A trained or skipped day: the exercises that weren't skipped or hold a done set (one
+    /// skipped halfway keeps the sets logged before, as the statistics count them), the sets done
+    /// and their tonnage.
     public static func trainedFigures(of day: TrainingDay) -> StrengthFigures {
-        let exercises = day.sortedExercises.filter { $0.status != .skipped }
+        let exercises = day.sortedExercises.filter { $0.status != .skipped || !$0.performedSets.isEmpty }
         let tonnage = exercises.reduce(0) { $0 + $1.tonnage }
         let outcome: Outcome? = switch day.status {
         case .completed: .done

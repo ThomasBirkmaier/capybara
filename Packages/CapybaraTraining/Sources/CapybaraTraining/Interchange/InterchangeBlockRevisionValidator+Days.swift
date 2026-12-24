@@ -243,7 +243,7 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         let twin = block.weeks[weekIndex].days.contains { existing in
             guard existing.isOpen, !named.contains(existing.id), existing.isCycling == isRide,
                   calendar.isDate(existing.date, inSameDayAs: day.date) else { return false }
-            if isRide { return existing.rideName != nil && existing.rideName == day.cycling?.name }
+            if isRide { return existing.rideName != nil && existing.rideName == storedRideName(day.cycling) }
             return !exerciseIDs.isEmpty && existing.exerciseIDs == exerciseIDs
         }
         guard twin else { return }
@@ -252,6 +252,16 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
             "The week already has this day, with the same \(isRide ? "ride" : "exercises") — "
                 + "the revision was probably imported before. Leave the day out."
         )
+    }
+
+    /// Review import 7: the name the import stores for `session` (`InterchangeRidePlan.apply`):
+    /// its own name trimmed, or the library ride's when it has none.
+    func storedRideName(_ session: InterchangeCyclingSession?) -> String? {
+        guard let session else { return nil }
+        let name = session.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.isEmpty, let id = session.templateId else { return name }
+        let templates = (plan.rideTemplates ?? []) + library.customRideTemplates
+        return RideLibrary.template(id: id, custom: templates)?.name ?? name
     }
 
     /// What only an existing day may carry, and a new day's date.

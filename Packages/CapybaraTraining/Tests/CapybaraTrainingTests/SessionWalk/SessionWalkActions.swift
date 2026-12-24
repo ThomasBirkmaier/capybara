@@ -148,7 +148,13 @@ extension SessionWalkWorld {
                 actions.append(.open(key))
                 if day.status == .planned { actions.append(.todaySkip(key)) }
                 if key.isRide {
-                    actions += day.status == .planned ? [.menuSkipRide(key), .menuLogRide(key)] : [.menuReopenRide(key)]
+                    // Issue #1112: "Log ride" only on a ride that isn't under way, as the app offers it.
+                    if day.status == .planned {
+                        actions.append(.menuSkipRide(key))
+                        if flow.offersLogRide(day) { actions.append(.menuLogRide(key)) }
+                    } else {
+                        actions.append(.menuReopenRide(key))
+                    }
                 }
                 actions.append(.deleteDay(key))
             }

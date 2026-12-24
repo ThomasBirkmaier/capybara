@@ -3,9 +3,9 @@ import SwiftData
 import CapybaraTraining
 
 /// The Progress tab (issue #520, review sections 6 and 8): "Is it working?". Once the athlete has
-/// set a focus with Claude (issue #658), "Where you stand" (`ProgressFocusCard`) takes the top
+/// set a focus with Claude (issue #658), the focus card (`ProgressFocusCard`) takes the top
 /// card's place and keeps each lift's light as a line. Without a focus, on top a light per
-/// main lift and for the bike — rising, stagnating or falling over the last six weeks, measured on
+/// main lift and for the bike — rising, steady or falling over the last six weeks, measured on
 /// the running 1RM estimate (strength, issue #745) and on watts per heartbeat (bike), never on
 /// tonnage. Below the training load of strength and bike together (issue #594: fitness, fatigue,
 /// form and the weeks), the training time per year, month or week split by intensity (issue #632),
@@ -67,6 +67,10 @@ struct ProgressScreen: View {
 
     struct Focus {
         var version: AthleteFocusHistory.Version
+        /// Issue #1146: `version`'s start day while it hasn't begun (none is in force yet).
+        var startsOn: Date?
+        /// Issue #1146: the start day of a newer focus waiting while `version` is in force.
+        var nextStartsOn: Date?
         var standing: FocusStanding
         var liftNames: [UUID: String]
     }
@@ -99,7 +103,8 @@ struct ProgressScreen: View {
                 if let overview {
                     if let focus = overview.focus {
                         ProgressFocusCard(
-                            version: focus.version, standing: focus.standing, lifts: overview.lifts,
+                            version: focus.version, startsOn: focus.startsOn, nextStartsOn: focus.nextStartsOn,
+                            standing: focus.standing, lifts: overview.lifts,
                             ride: overview.ride, liftNames: focus.liftNames, unit: prefs.unit,
                             openLift: { id in router.progressPath.append(.lift(id)) },
                             openBike: isCoached ? nil : { router.progressPath.append(.bike) }
@@ -157,7 +162,7 @@ struct ProgressScreen: View {
                 if let exercise = allMetrics.first(where: { $0.id == id }) {
                     ExerciseEditScreen(exercise: exercise)
                 }
-            case .statistics(let id):
+            case .blockOverview(let id):
                 BlockOverviewScreen(blockID: id)
             case .blockPage(let id, let page):
                 BlockPageDestination(blockID: id, page: page)
@@ -239,7 +244,9 @@ struct ProgressScreen: View {
         let lifts = ExerciseLibrary.exercises(for: profile, allMetrics: allMetrics, allClusters: allClusters)
             .filter { $0.kind == .mainLift }
         let ownBlocks = profileBlocks
-        let version = profile?.currentFocus
+        // Issue #1146: the focus in force today; before the first one begins, the one waiting.
+        let display = profile?.focusHistory.display(on: Date())
+        let version = display?.version
         // Issue #658: the focus may name a main lift outside the library category; it counts too.
         let focusIDs = Set(version?.focus.lifts.map(\.exerciseId) ?? [])
         let liftIDs = Set(lifts.map(\.id))
@@ -277,7 +284,7 @@ struct ProgressScreen: View {
             ),
             focus: version.map { version in
                 Focus(
-                    version: version,
+                    version: version, startsOn: display?.startsOn, nextStartsOn: display?.nextStartsOn,
                     standing: FocusStanding.standing(
                         of: version, liftSamples: samples,
                         liftEstimates: FocusStanding.liftEstimates(states: states),
@@ -348,7 +355,7 @@ struct ProgressScreen: View {
                         trend: lift.trend
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
             if let ride = overview.ride {
                 if !overview.lifts.isEmpty { CapyRowDivider() }
@@ -362,7 +369,7 @@ struct ProgressScreen: View {
                         isLift: false
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
         }
     }
@@ -374,7 +381,7 @@ struct ProgressScreen: View {
             name: running.name, strip: running.strip, weeklyRPE: running.weeklyRPE,
             adherence: running.adherence
         ) {
-            router.progressPath.append(.statistics(running.id))
+            router.progressPath.append(.blockOverview(running.id))
         }
     }
 
@@ -443,7 +450,8 @@ enum ProgressText {
         let change = trend.relativeChange.map { " " + IOSFormat.signedPercent($0) } ?? ""
         switch trend.direction {
         case .rising: return String(localized: "↑ rising") + change
-        case .stagnating: return String(localized: "→ stagnating") + change
+        // Issue #1101: "steady" says it without judging; "stagnating +2 %" read like a contradiction.
+        case .stagnating: return String(localized: "→ steady") + change
         case .falling: return String(localized: "↓ falling") + change
         // No set ever qualified for an estimate (e.g. only sets of 10): not a matter of sessions.
         case .tooFew where isLift && trend.latest == nil: return String(localized: "No estimate")
@@ -481,8 +489,10 @@ enum ProgressText {
         return String(localized: "FTP \(first) → \(last) W")
     }
 
-    /// "FTP 255 W": the bike's running FTP estimate now (#978), nil without one.
+    /// "eFTP 255 W": the bike's running FTP estimate now (#978), nil without one. Issue #1101: the
+    /// "e" marks it an estimate, as "e1RM" does on the lift rows above it, apart from the FTP the
+    /// athlete entered in the power profile.
     static func ftp(_ trend: ProgressTrend.Trend) -> String? {
-        trend.latest.map { String(localized: "FTP \(Int($0.value.rounded())) W") }
+        trend.latest.map { String(localized: "eFTP \(Int($0.value.rounded())) W") }
     }
 }

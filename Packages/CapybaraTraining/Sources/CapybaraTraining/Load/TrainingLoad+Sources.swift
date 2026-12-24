@@ -13,8 +13,6 @@ import Foundation
         /// The started training blocks, oldest first.
         public var blocks: [BlockWindow]
         public var figures: [BlockFigures]
-        /// The newest block against the one before it.
-        public var comparison: Comparison?
         /// Issue #658: every ride's 5- and 20-minute bests (own and imported), for the focus card.
         public var rideBests: [RideBest] = []
 
@@ -41,7 +39,7 @@ import Foundation
         let figures = blockFigures(windows, sessions: sessions, bests: bests)
         return Overview(
             sessions: sessions, days: days, weeks: weeks, blocks: windows, figures: figures,
-            comparison: comparison(figures), rideBests: bests
+            rideBests: bests
         )
     }
 
@@ -55,10 +53,19 @@ import Foundation
         let rideDays = days.filter { $0.isCycling && $0.status == .completed && $0.rideResult != nil }
         // Issue #631: every ride with the FTP, LTHR and maximum heart rate of its day.
         let timeline = PowerProfileTimeline(profile: profile, days: rideDays, activities: rides)
+        // Issue #1116 (review F5): a ride logged by hand whose recording was imported counts once,
+        // as the import, which holds what was measured.
+        let logs = rideDays.filter(\.isHandLoggedRide).compactMap { day in
+            day.rideResult.map { HandLoggedRide.Log(id: day.id, start: $0.startedAt, seconds: $0.durationSeconds) }
+        }
+        let imported = logs.isEmpty ? [] : rides.map {
+            HandLoggedRide.Import(id: $0.id, start: $0.startDate, seconds: $0.elapsedSeconds, sport: $0.sport)
+        }
+        let counted = HandLoggedRide.coveredLogs(logs, imports: imported)
         var sessions: [Session] = []
         for day in days {
             if day.isCycling {
-                if let session = rideSession(day, timeline: timeline) {
+                if !counted.contains(day.id), let session = rideSession(day, timeline: timeline) {
                     sessions.append(session)
                 }
             } else if let session = strengthSession(day, exercises: exercises) {
@@ -147,33 +154,54 @@ import Foundation
     // MARK: - Blocks
 
     /// The own training blocks that have started, oldest first: from the first day to the end of
-    /// the last one, or `now` while it runs, with their deload weeks. The hidden container for the
-    /// Ride tab's free rides isn't a block.
+    /// the last one, or `now` while it runs, with their deload weeks. A block that has ended
+    /// (closed, or left open when a later block started) ends after its last trained or skipped
+    /// day, as its ring counts it (`BlockOutcome`), so the days it never reached don't take in the
+    /// next block's sessions (review 54); its deload weeks are cut there too. The hidden container
+    /// for the Ride tab's free rides isn't a block.
+    /// A block that has begun, with the start of its first day and its last day's date.
+    private struct StartedBlock {
+        let block: TrainingBlock
+        let start: Date
+        let last: Date
+    }
+
     static func blockWindows(
         _ blocks: [TrainingBlock], exercises: [Exercise], snapshots: [StrengthSnapshot], now: Date,
         calendar: Calendar
     ) -> [BlockWindow] {
         let inputs = InterchangeWeeklySeries.Inputs(exercises: exercises, snapshots: snapshots)
-        return blocks
+        let started = blocks
             .filter { !$0.holdsFreeRides }
-            .compactMap { block -> BlockWindow? in
+            .compactMap { block -> StartedBlock? in
                 let dates = block.allDays.map(\.date)
                 guard let first = dates.min(), let last = dates.max() else { return nil }
                 let start = calendar.startOfDay(for: first)
                 guard start <= now else { return nil }
-                let lastEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) ?? last
+                return StartedBlock(block: block, start: start, last: last)
+            }
+        return started
+            .map { entry -> BlockWindow in
+                let block = entry.block, start = entry.start, last = entry.last
+                let superseded = started.contains { $0.start > start && $0.block.id != block.id }
+                let hasEnded = superseded || BlockLifecycle.isClosed(block.lifecycleCandidate)
+                let reached = hasEnded
+                    ? block.allDays.filter { $0.status != .planned }.map(\.date).max() ?? start
+                    : last
+                let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: reached)) ?? reached
                 let weeks = InterchangeWeeklySeries.markDeloads(
                     InterchangeWeeklySeries.cycleWeeks(of: block), inputs: inputs
                 )
                 let deloads = weeks.filter(\.isDeload).compactMap { week -> DateInterval? in
                     guard let lastDay = week.days.map(\.date).max() else { return nil }
                     let weekStart = calendar.startOfDay(for: week.start)
+                    guard weekStart < end else { return nil }
                     let weekEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay))
                         ?? lastDay
-                    return DateInterval(start: weekStart, end: max(weekStart, weekEnd))
+                    return DateInterval(start: weekStart, end: min(end, max(weekStart, weekEnd)))
                 }
                 return BlockWindow(
-                    id: block.id, name: block.name, start: start, end: min(lastEnd, max(now, start)),
+                    id: block.id, name: block.name, start: start, end: min(end, max(now, start)),
                     deloads: deloads
                 )
             }
@@ -231,30 +259,17 @@ import Foundation
         var seconds: Double?
     }
 
-    private static var activities: [UUID: Figures] = [:]
     private static var days: [DayKey: Figures] = [:]
 
     static func figures(of activity: ExternalActivity) -> Figures {
-        if let fingerprint = activity.fingerprint {
-            // Performance review H3: worked out once and stored, the same rules as below.
-            return Figures(
-                normalizedPower: fingerprint.normalizedPower, fiveMinutes: fingerprint.fiveMinutes,
-                twentyMinutes: fingerprint.twentyMinutes, twentyMinuteHeartRate: fingerprint.twentyMinuteHeartRate,
-                maxHeartRate: fingerprint.maxHeartRate, steady: fingerprint.steady ?? []
-            )
-        }
-        if let cached = activities[activity.id] { return cached }
-        // Decoded here and dropped, not through `activity.series`, which would keep every
-        // activity's series in memory.
-        // Short gaps filled as on the activity page (`ActivityAnalysis.filled`): with smart
-        // recording a 0 W second between every two values would sink the bests and NP.
-        let result = activity.seriesData.flatMap(ActivitySeries.init(data:)).map { series in
-            figures(
-                power: ActivityAnalysis.filled(series.power), heartRate: ActivityAnalysis.filled(series.heartRate)
-            )
-        } ?? Figures()
-        activities[activity.id] = result
-        return result
+        // Performance review H3: worked out once and stored, the same rules as below. Without a
+        // stored one yet, the fingerprint made once for all three caches (code review E7).
+        let fingerprint = activity.fingerprint ?? RideFingerprintMemo.fingerprint(of: activity)
+        return Figures(
+            normalizedPower: fingerprint.normalizedPower, fiveMinutes: fingerprint.fiveMinutes,
+            twentyMinutes: fingerprint.twentyMinutes, twentyMinuteHeartRate: fingerprint.twentyMinuteHeartRate,
+            maxHeartRate: fingerprint.maxHeartRate, steady: fingerprint.steady ?? []
+        )
     }
 
     static func figures(of day: TrainingDay) -> Figures {
@@ -263,7 +278,7 @@ import Foundation
             id: day.id, startedAt: result?.startedAt, finishedAt: result?.finishedAt, seconds: result?.durationSeconds
         )
         if let cached = days[key] { return cached }
-        let computed = day.rideSamples.map { figures(power: $0.power, heartRate: $0.heartRate) } ?? Figures()
+        let computed = day.rideSamplesReadOnce.map { figures(power: $0.power, heartRate: $0.heartRate) } ?? Figures()
         days[key] = computed
         return computed
     }

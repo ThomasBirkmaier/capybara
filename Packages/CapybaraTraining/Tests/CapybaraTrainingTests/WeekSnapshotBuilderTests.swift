@@ -90,6 +90,45 @@ struct WeekSnapshotBuilderTests {
         #expect(snapshot.sessions.first?.title == "Endurance")
     }
 
+    @Test("Done days of a block that closed itself and free rides still show; a draft's don't (review 55)")
+    func sr_1e8eb9_ak_qd8m_doneDaysOutsideTheRunningBlock() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let profile = AthleteProfile()
+        context.insert(profile)
+        func block(_ name: String, planningFinished: Bool = true, freeRides: Bool = false) -> TrainingCycle {
+            let block = TrainingBlock()
+            block.name = name
+            block.startDate = date(-7)
+            block.profile = profile
+            block.isPlanningFinished = planningFinished
+            block.holdsFreeRides = freeRides
+            context.insert(block)
+            let cycle = TrainingCycle()
+            cycle.block = block
+            context.insert(cycle)
+            return cycle
+        }
+        let finished = block("Finished")
+        day(-5, .completed, in: finished, context: context)
+        day(0, .completed, in: finished, context: context)
+        let draft = block("Draft", planningFinished: false)
+        day(1, .completed, in: draft, context: context)
+        day(3, .planned, in: draft, context: context)
+        day(2, .completed, ride: "Endurance", in: block("", freeRides: true), context: context)
+        try context.save()
+
+        let blocks = try context.fetch(FetchDescriptor<TrainingBlock>())
+        let snapshot = WeekSnapshotBuilder.snapshot(
+            blocks: blocks, profileID: profile.id, themeRawValue: nil, strengthTitle: "Strength",
+            rideTitle: "Ride", now: wednesday, calendar: calendar
+        )
+        let week = snapshot.week(at: wednesday, calendar: calendar)
+        #expect(week.map(\.mark) == [
+            .done(isRide: false), .rest, .done(isRide: true), .rest, .rest, .rest, .rest
+        ])
+    }
+
     @Test("The next session is the Thursday ride at 18:00, named as planned")
     func sr_1e8eb9_ak_frgk_nextSessionWithTitleAndTime() {
         let snapshot = build([

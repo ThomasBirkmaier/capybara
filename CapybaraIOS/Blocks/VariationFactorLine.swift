@@ -63,29 +63,28 @@ struct VariationFactorLine: View {
                         onDeclined()
                     }
                 )
+                // Issue #1098: asked at the band whose "Use" asked it.
+                .confirmationDialog(
+                    "Use the learned factor?",
+                    isPresented: Binding(
+                        get: { pendingAdoption != nil },
+                        set: { if !$0 { pendingAdoption = nil } }
+                    ),
+                    titleVisibility: .visible,
+                    presenting: pendingAdoption
+                ) { proposal in
+                    Button("Use \(Self.text(proposal.proposed))") { adopt(proposal) }
+                } message: { proposal in
+                    Text(Self.adoptionMessage(name: factor.name, factor: Self.text(proposal.proposed), base: baseName))
+                }
             }
-        }
-        .confirmationDialog(
-            "Use the learned factor?",
-            isPresented: Binding(
-                get: { pendingAdoption != nil },
-                set: { if !$0 { pendingAdoption = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingAdoption
-        ) { proposal in
-            Button("Use \(Self.text(proposal.proposed))") { adopt(proposal) }
-        } message: { proposal in
-            Text(Self.adoptionMessage(name: factor.name, factor: Self.text(proposal.proposed), base: baseName))
         }
     }
 
-    /// What the confirmation says: the factor applies at once, the running block included (its
-    /// frozen 1RMs hold only the main lifts).
+    /// What the confirmation says, in one sentence: the factor applies at once, the running block
+    /// included (its frozen 1RMs hold only the main lifts).
     private static func adoptionMessage(name: String, factor: String, base: String) -> String {
-        let effect = String(localized: "\(name)'s 1RM becomes \(factor) × \(base) right away.")
-        let scope = String(localized: "This includes the running block. You can change it back in the exercise.")
-        return effect + " " + scope
+        String(localized: "\(name)'s 1RM becomes \(factor) × \(base) right away, in the running block too.")
     }
 
     /// Sets the variation's factor, as the exercise editor does; nothing when the factor changed

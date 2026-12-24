@@ -34,11 +34,12 @@ import CapybaraTraining
     /// Issue #579: the coached athletes' folders below `Athletes/` and the history each one's
     /// folder holds, by profile id (JSON), as the last successful run left them.
     static let athleteFoldersKey = "claudeExchange.athleteFolders"
+    private static let deletedAthletesKey = "claudeExchange.deletedAthletes"
     static let athleteHistoriesKey = "claudeExchange.athleteHistories"
     /// Review M4: content hash → import date of every plan file imported, so a file offered again
     /// (its move to `Imported/` failed, or it comes in a second way) says it was imported already.
     static let importedPlansKey = "claudeExchange.importedPlans"
-    static let debounce: Duration = .seconds(3)
+    static let debounce = InterchangeExportSchedule.debounce
 
     /// What the Settings screen shows about the configured folder.
     enum FolderState: Equatable {
@@ -66,16 +67,12 @@ import CapybaraTraining
     let isEnabled: Bool
 
     let container: ModelContainer
-    /// Folder plan files already offered and discarded — skipped until the app next returns to the
-    /// foreground, so navigating around doesn't re-offer one the athlete just set aside.
-    @ObservationIgnored var discardedPlanFiles: Set<String> = []
-    /// Folder plan files imported or rejected in this run — never offered again in this run, even
-    /// while (or if) their move out of the folder is still pending or failed, so a plan can't be
-    /// imported twice.
-    @ObservationIgnored var settledPlanFiles: Set<String> = []
-    /// Folder plan files that couldn't be read or parsed (e.g. still syncing) — skipped until the
-    /// app next returns from the background, never moved to `Plans/Rejected/`.
-    @ObservationIgnored var unreadablePlanFiles: Set<String> = []
+    /// Which folder plan files this run may still offer (`InterchangePlanFileLedger`): one imported
+    /// or rejected is never offered again with the same content, even while (or if) its move out
+    /// of the folder is still pending or failed, so a plan can't be imported twice; one discarded
+    /// or not readable yet waits for the next return to the foreground. A corrected plan Claude
+    /// saves under the same name is new content and comes in right away (review import 1).
+    @ObservationIgnored var planFiles = InterchangePlanFileLedger()
     /// A folder scan is running off the main actor.
     @ObservationIgnored var isScanningForPlans = false
     /// The folder scan in flight while `isScanningForPlans`, for `refreshPlans` to wait on.
@@ -199,11 +196,16 @@ import CapybaraTraining
     /// doesn't plan mid-set, and rebuilding the snapshot after every logged set stalls the main
     /// thread); `sessionsClosed()` or the background flush writes it.
     private func scheduleExport() {
-        guard isEnabled, UserDefaults.standard.data(forKey: Self.bookmarkKey) != nil else { return }
+        guard isEnabled else { return }
+        let next = InterchangeExportSchedule.afterSave(
+            folderPicked: UserDefaults.standard.data(forKey: Self.bookmarkKey) != nil,
+            sessionOpen: OpenSessionSlots.isAnyOpen(in: .standard)
+        )
+        guard next != .nothing else { return }
         hasPendingChanges = true
         pendingExport?.cancel()
         pendingExport = nil
-        guard !OpenSessionSlots.isAnyOpen(in: .standard) else { return }
+        guard next == .writeAfterDebounce else { return }
         pendingExport = Task { [weak self] in
             try? await Task.sleep(for: Self.debounce)
             guard !Task.isCancelled else { return }
@@ -302,7 +304,8 @@ import CapybaraTraining
                     snapshot: athlete.snapshot, lastHistory: histories[athlete.snapshot.profile.id]
                 )
             },
-            previousFolders: athleteFolders
+            previousFolders: athleteFolders,
+            deletedAthletes: Self.deletedAthletes
         )
     }
 
@@ -370,6 +373,14 @@ import CapybaraTraining
         }
         athleteHistories = histories
         athleteFolders = result.folders
+        Self.deletedAthletes.subtract(result.handledDeletions)
+    }
+
+    /// The athletes deleted in the app since the last successful run (issue #1114), so the export
+    /// can tell them from athletes a restored backup lacks. `CoachedAthletesSection` notes them.
+    static var deletedAthletes: Set<UUID> {
+        get { readJSON(Set<UUID>.self, forKey: deletedAthletesKey) ?? [] }
+        set { writeJSON(newValue, forKey: deletedAthletesKey) }
     }
 
     /// Issue #579: the athlete folders the last successful run left, by profile id.

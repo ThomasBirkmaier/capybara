@@ -285,6 +285,32 @@ struct ExerciseHistoryTests {
         #expect(hold.maxReps == nil)
     }
 
+    @Test("bodyweight + weight → the top set by added weight, then reps, next to the most reps (review 53)")
+    func sr_d458985e_ak_zkrq_addedWeightAxis() throws {
+        let store = try makeStore()
+        let pullUp = makeExercise("Weighted pull-up", store: store, loaded: .bodyweightPlus)
+        let block = makeBlock(store)
+        let early = makeDay(store, block: block, day: 10)
+        let earlySlot = plan(pullUp, day: early, store: store)
+        logSet(earlySlot, index: 0, reps: 8, weight: 5, rpe: 8, completedAt: early.date, store: store)
+        logSet(earlySlot, index: 1, reps: 10, weight: 0, rpe: 8, completedAt: early.date, store: store)
+        let late = makeDay(store, block: block, day: 40)
+        let lateSlot = plan(pullUp, day: late, store: store)
+        logSet(lateSlot, index: 0, reps: 4, weight: 20, rpe: 9, completedAt: late.date, store: store)
+        logSet(lateSlot, index: 1, reps: 5, weight: 20, rpe: 9, completedAt: late.date, store: store)
+        let bodyweightOnly = makeDay(store, block: block, day: 50)
+        let plainSlot = plan(pullUp, day: bodyweightOnly, store: store)
+        logSet(plainSlot, index: 0, reps: 12, weight: 0, completedAt: bodyweightOnly.date, store: store)
+
+        let result = points(pullUp)
+        #expect(result.map(\.topAddedWeight) == [5, 20, nil])
+        #expect(result.map(\.topReps) == [8, 5, nil])
+        #expect(result.map(\.maxReps) == [10, 5, 12])
+        #expect(result.allSatisfy { $0.topWeight == nil && $0.estimatedOneRM == nil })
+        #expect(ExerciseHistory.charts(for: pullUp, points: result) == [.addedWeight, .maxReps])
+        #expect(ExerciseHistory.charts(for: pullUp, points: [result[2]]) == [.maxReps])
+    }
+
     // MARK: - Records
 
     @Test("isRecord is true for a main lift beating the snapshot; false for accessory, variation, no snapshot")

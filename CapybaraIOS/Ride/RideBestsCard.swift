@@ -30,7 +30,7 @@ struct RideBestsCard: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                Text("Applying updates your power profile in Progress › Bike.")
+                Text("Applying updates your power profile.")
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }

@@ -30,16 +30,15 @@ struct WeekCalendarSheet: View {
     @State private var calendarID = ""
     @State private var errorText: String?
 
-    private var pending: [TrainingDay] {
-        let today = Calendar.current.startOfDay(for: now)
-        return days
-            .filter { $0.status == .planned && $0.calendarEventIdentifier == nil && $0.date >= today }
-            .sorted { ($0.date, $0.isCycling ? 1 : 0) < ($1.date, $1.isCycling ? 1 : 0) }
+    /// Review 57: an entry the calendar no longer holds (deleted there, or a restore on another
+    /// iPhone) doesn't count as linked, so its session can be added again.
+    private var week: (pending: [TrainingDay], linkedCount: Int) {
+        CalendarSessionSync.weekToAdd(days, now: now, eventExists: sync.eventExists)
     }
 
-    private var linkedCount: Int {
-        days.count { $0.calendarEventIdentifier != nil }
-    }
+    private var pending: [TrainingDay] { week.pending }
+
+    private var linkedCount: Int { week.linkedCount }
 
     var body: some View {
         NavigationStack {
@@ -51,11 +50,11 @@ struct WeekCalendarSheet: View {
                         .capyListRow()
                 case .denied:
                     Section {
-                        Text("""
-                            Capybara can't add the week without calendar access. Enable it in \
-                            Settings → Capybara → Calendars.
-                            """)
-                        .capyListRow()
+                        Text("Capybara can't add the week without calendar access.")
+                            .capyListRow()
+                        // Issue #1098: the way to allow it, instead of naming it.
+                        OpenSystemSettingsButton()
+                            .capyListRow()
                     }
                 case .granted:
                     grantedContent
@@ -103,7 +102,9 @@ struct WeekCalendarSheet: View {
             Text("Sessions")
         } footer: {
             if linkedCount > 0 {
-                Text("\(linkedCount) sessions of this week are already in your calendar and stay in step.")
+                Text(linkedCount == 1
+                    ? "1 session of this week is already in your calendar and stays in step."
+                    : "\(linkedCount) sessions of this week are already in your calendar and stay in step.")
             } else {
                 Text("Moved, finished or skipped in Capybara, the entry follows. Nothing is deleted.")
             }
@@ -141,7 +142,7 @@ struct WeekCalendarSheet: View {
             CapyIconBadge(systemImage: day.isCycling ? "bicycle" : "dumbbell.fill")
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: day.isCycling
-                    ? (day.rideName.isEmpty ? String(localized: "Ride") : day.rideName)
+                    ? day.rideTitle
                     : String(localized: "Strength"))
                     .font(.capyCardTitle)
                     .foregroundStyle(CapyTheme.ink)
@@ -164,10 +165,10 @@ struct WeekCalendarSheet: View {
         .capyListRow()
     }
 
+    /// The time of day for `minute`, on a day without a clock change (review 60: on the Sunday
+    /// of one, midnight plus minutes was labelled an hour off).
     private func timeLabel(_ minute: Int) -> String {
-        Calendar.current.startOfDay(for: now)
-            .addingTimeInterval(TimeInterval(minute * 60))
-            .formatted(date: .omitted, time: .shortened)
+        PlannedStartTime.label(minute)
     }
 
     // MARK: - Actions

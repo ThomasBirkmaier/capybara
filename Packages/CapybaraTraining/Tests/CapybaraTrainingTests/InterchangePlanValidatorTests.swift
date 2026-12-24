@@ -370,15 +370,20 @@ struct InterchangePlanValidatorTests {
         #expect(Self.errorCodes(plan) == [.invalidRide])
     }
 
-    @Test("A week's ride percentage must lie within −20 … +10")
-    func sr_9ee19a30_ak_q7vf_weekRideScaleRules() throws {
+    @Test("A week's ride percentage other than 0 is refused; the ride day carries its own")
+    func sr_9ee19a30_ak_tgp2_weekRideScaleRefused() throws {
         var plan = try Self.fixture()
-        plan.weeks[1].rideScalePercent = -10
+        plan.weeks[1].rideScalePercent = 0
         #expect(Self.validate(plan).errors.isEmpty)
-        plan.weeks[1].rideScalePercent = 12
-        #expect(Self.errorCodes(plan) == [.invalidRide])
-        plan.weeks[1].rideScalePercent = -21
-        #expect(Self.errorCodes(plan) == [.invalidRide])
+        plan.weeks[1].rideScalePercent = nil
+        #expect(Self.validate(plan).errors.isEmpty)
+        for percent in [-10, 4, 12] {
+            plan.weeks[1].rideScalePercent = percent
+            let errors = Self.validate(plan).errors
+            #expect(errors.map(\.code) == [.weekRideScaleRetired])
+            #expect(errors.first?.path == "W2 › rideScalePercent")
+            #expect(errors.first?.message.contains("scalePercent") == true)
+        }
     }
 
     @Test("A library ride may use the athlete's own templates or one the plan adds")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -81,6 +82,11 @@ def check_load_curves(export: Export) -> Check:
         check.compare(where, "slope", record.get("slope"), mine.get("slope"), 0.0005)
         check.compare(where, "deviation", record.get("deviation"), mine.get("deviation"), 0.0005)
         check.compare(where, "measuredDays", record.get("measuredDays"), mine.get("days"))
+        if "fatigue" in record:
+            # Since rulesVersion 11 (#1091) the curve also learns the fatigue per set.
+            check.compare(where, "fatigue", record.get("fatigue"), mine.get("fatigue"), 0.0005)
+            check.compare(where, "fatigueDeviation", record.get("fatigueDeviation"),
+                          mine.get("fatigueDeviation"), 0.0005)
         personal = mine.get("days", 0) >= curves.MINIMUM_PERSONAL_DAYS if mine else None
         check.compare(where, "personal", record.get("personal"), personal)
     return check
@@ -292,6 +298,10 @@ def check_trained_rides(export: Export, recordings: list[str]) -> Check:
     return check
 
 
+def _monday(day):
+    return day - timedelta(days=day.weekday())
+
+
 def check_weekly_rides(export: Export) -> Check:
     check = Check("Rides", "weekly series of the rides trained in Capybara")
     series = export.weekly_series
@@ -299,9 +309,16 @@ def check_weekly_rides(export: Export) -> Check:
         check.skipped = "the export has no weekly series of rides"
         return check
     cycles = {cycle["id"]: cycle for block in export.blocks for cycle in block.get("cycles", [])}
+    free_ride_cycles = {cycle["id"] for block in export.blocks if block.get("holdsFreeRides")
+                        for cycle in block.get("cycles", [])}
     for row in rows(series["rides"], series["columns"]["rides"]):
         cycle = cycles.get(row["cycleId"], {})
-        results = [day["cycling"]["result"] for day in cycle.get("days", [])
+        days = cycle.get("days", [])
+        if row["cycleId"] in free_ride_cycles:
+            # The free-rides container counts per calendar week, Monday first (rulesVersion 12).
+            monday = _monday(local_day(row["weekStart"]))
+            days = [day for day in days if _monday(local_day(day["date"])) == monday]
+        results = [day["cycling"]["result"] for day in days
                    if day.get("type") == "cycling" and day.get("status") == "completed"
                    and (day.get("cycling") or {}).get("result")]
         where = f"week of {row['weekStart'][:10]}"
@@ -528,7 +545,8 @@ def _bike_marks(export: Export, figures: dict[str, dict]) -> list[tuple] | None:
         if own is None:
             return None
         if own.get("best20") is not None:
-            marks.append((parse_date(activity["start"]), float(own["best20"])))
+            # The app keeps an activity's best in whole watts (review S6).
+            marks.append((parse_date(activity["start"]), float(math.floor(own["best20"] + 0.5))))
     return marks
 
 
@@ -636,9 +654,11 @@ def check_focus(export: Export, figures: dict[str, dict], recordings_given: bool
         estimate = None
         best = None
         if loaded and with_estimate:
+            lift_id = exercise.get("id", lift)
             states = strength.estimate_states(
-                strength.lift_measurements(export, exercise.get("id", lift)),
-                slope=strength.curve_slopes(export).get(exercise.get("id", lift), 0.0))
+                strength.lift_measurements(export, lift_id),
+                slope=strength.curve_slopes(export).get(lift_id, 0.0),
+                fatigue=strength.fatigue_for(lift_id, export, strength.curve_fatigues(export)))
             estimate = strength.estimate_now(states, now.date())
             if best_from_estimate:
                 best = strength.estimate_best(states, now.date())

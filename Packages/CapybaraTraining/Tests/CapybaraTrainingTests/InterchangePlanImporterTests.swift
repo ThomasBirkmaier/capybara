@@ -166,6 +166,17 @@ struct InterchangePlanImporterTests {
         #expect(block.allDays[1].note.isEmpty)
     }
 
+    @Test("A week's deload mark is kept as the plan says it, false included (review 56)")
+    func sr_190ec78b_ak_prxy_deloadMarksAreKept() throws {
+        let graph = try makeGraph()
+        var plan = try InterchangePlanValidatorTests.fixture()
+        plan.weeks[0].deload = false
+        plan.weeks[1].deload = nil
+        plan.weeks[2].deload = true
+        let block = try graph.importPlan(try validated(plan, graph: graph))
+        #expect(block.sortedCycles.map(\.isDeload) == [false, nil, true])
+    }
+
     @Test("Set rows: base from the first row, overrides = every row, AMRAP, added weight, holds")
     func sr_190ec78b_ak_zywp_setRows() throws {
         let graph = try makeGraph()
@@ -528,16 +539,15 @@ struct InterchangePlanImporterTests {
         #expect(RideHistory.lineageRoot(ofId: "custom-tempo", custom: profile.customRideTemplates) == "sweetspot-3x12")
     }
 
-    @Test("A week's ride percentage lands on its cycle and adds to the day's in the preview")
-    func sr_258e3d8f_ak_gygd_weekRideScale() throws {
+    @Test("A ride's own percentage shows in the preview's watts and lands on the day, never on its week")
+    func sr_258e3d8f_ak_gygd_rideOwnScale() throws {
         let graph = try makeGraph()
         graph.profile.powerProfile = PowerProfile(thresholdWatts: 260)
         try graph.context.save()
         var plan = try InterchangePlanValidatorTests.fixture()
         plan.weeks[0].rideScalePercent = 0
-        plan.weeks[1].rideScalePercent = -10
         var deload = InterchangePlanValidatorTests.ride(daysAfterStart: 7, plan: plan)
-        deload.cycling = InterchangeCyclingSession(name: "", segments: [], templateId: "threshold-3x8")
+        deload.cycling = InterchangeCyclingSession(name: "", segments: [], templateId: "threshold-3x8", scalePercent: -10)
         plan.weeks[1].days.insert(deload, at: 0)
 
         let validatedPlan = try validated(plan, graph: graph)
@@ -545,14 +555,11 @@ struct InterchangePlanImporterTests {
         let preview = try #require(summary.weeks[1].days.compactMap(\.ride).first)
         // Same watts as the day's own −10 % in `libraryRides`.
         #expect(preview.segments[1].power == TargetCorridor.Range(220, 235))
-        #expect(InterchangePlanSummary.planPercent(-15, week: -10) == -20)
-        #expect(InterchangePlanSummary.planPercent(nil, week: 4) == 4)
 
         let block = try graph.importPlan(validatedPlan)
-        #expect(block.sortedCycles[0].rideScalePercent == nil)
-        #expect(block.sortedCycles[1].rideScalePercent == -10)
+        #expect(block.sortedCycles.allSatisfy { $0.rideScalePercent == nil })
         let day = try #require(block.sortedCycles[1].sortedDays.first { $0.isCycling })
-        #expect(day.ridePlanPercent == nil)
+        #expect(day.ridePlanPercent == -10)
         #expect(day.effectiveRidePlanPercent == -10)
     }
 
@@ -715,5 +722,26 @@ extension InterchangePlanImporterTests {
             plan, library: try graph.library(), now: InterchangePlanValidatorTests.now, calendar: Self.calendar
         )
         #expect(validation.errors.map(\.code) == [.replaceBlockStarted])
+    }
+
+    @Test("Issue #1117: lighter rows without RPE keep their kg, tire nothing, and aren't the base row")
+    func sr_e849ed8e_ak_wsqs_lighterRowsBeforeTheWorkSets() throws {
+        let graph = try makeGraph()
+        let plan = try InterchangePlanLighterSetTests.withRows()
+        let block = try graph.importPlan(try validated(plan, graph: graph))
+        let squat = try #require(block.allDays[0].sortedExercises.first { $0.exercise?.id == graph.squat.id })
+        let rows = squat.resolvedSetPlans
+        let firstWork = try #require(plan.weeks[0].days[0].exercises?[0].sets[2])
+        #expect(rows.prefix(2).map(\.rpe) == [0, 0])
+        #expect(rows.prefix(2).map(\.weight) == [60, 100])
+        #expect(rows[2].rpe == firstWork.rpe)
+        #expect(rows[2].weight == nil)
+        // The base (what a row added in the gym copies) is the first work set, not the ramp-up.
+        #expect(squat.targetRPE == firstWork.rpe)
+        #expect(squat.plannedReps == firstWork.reps)
+        #expect(squat.plannedWeightManual == nil)
+        // The lighter rows don't count among the sets before the work sets.
+        #expect(SetPosition.priorSets(beforeRow: 2, of: squat) == 0)
+        #expect(SetPosition.priorSets(beforeRow: 3, of: squat) == 1)
     }
 }

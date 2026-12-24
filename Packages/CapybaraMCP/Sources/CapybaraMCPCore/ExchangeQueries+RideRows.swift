@@ -7,8 +7,28 @@ extension ExchangeQueries {
 
     static let rideColumns = [
         "ride", "date", "block", "week", "min", "form%", "np", "workW", "workHr", "wPerBeat", "decoupling%",
-        "hrRecovery", "inTarget%", "intervalsInTarget", "skipped", "brakeW", "rpe", "note"
+        "hrRecovery", "inTarget%", "intervalsInTarget", "skipped", "brakeW", "effortsByHand", "rpe",
+        "strengthBefore", "openW", "openHr", "note"
     ]
+
+    /// Issue #1144: how the athlete moved the efforts by hand during the ride ("-10 % from interval
+    /// 5 of 16 (260 → 235 W), then …"); nil without a change. A move while an effort ran names its
+    /// minute as well.
+    static func effortsByHand(_ digest: InterchangeRideDigest) -> String? {
+        guard !digest.effortSteps.isEmpty else { return nil }
+        return digest.effortSteps.map { step -> String in
+            let percent = step.percent == 0 ? "back to the plan" : "\(step.percent > 0 ? "+" : "")\(step.percent) %"
+            let minute = "minute \(step.second / 60)"
+            let place = step.interval.map {
+                "interval \($0) of \(digest.intervals.count)" + (step.duringEffort ? ", \(minute)" : "")
+            } ?? minute
+            guard step.percent != 0, let planned = step.plannedWatts, let target = step.targetWatts else {
+                return "\(percent) from \(place)"
+            }
+            return "\(percent) from \(place) (\(planned) → \(target) W)"
+        }.joined(separator: ", then ")
+    }
+
     /// What a single ride's row adds (`detail`).
     static let rideDetailColumns = ["ftpThen", "ergOverrides", "cadenceFades"]
     static let seriesColumns = [
@@ -47,6 +67,8 @@ extension ExchangeQueries {
             "seriesColumns": series.isEmpty ? .null : .array(Self.seriesColumns.map(JSONValue.string)),
             "series": series.isEmpty ? .null : .array(series.map(JSONValue.array)),
             "trend": shown.count >= 2 ? rideTrend(shown, digests: digests) : .null,
+            "formDownInRow": Self.formDownInRow(shown) > 0 ? .integer(Self.formDownInRow(shown)) : .null,
+            "hint": shown.isEmpty ? .null : .string(Self.formHint),
             "importedSameName": imported > 0 ? .integer(imported) : .null,
             "importedHint": imported > 0
                 ? "Imported rides of the same name are in list_activities; they are not compared here." : .null,
@@ -90,6 +112,7 @@ extension ExchangeQueries {
         let note = result.note.map { text in
             text.count > Self.rideNoteLength ? String(text.prefix(Self.rideNoteLength)) + "…" : text
         }
+        let opening = Self.opening(result)
         let row: [JSONValue] = [
             .integer(number),
             dayLabel(ride.date),
@@ -109,7 +132,11 @@ extension ExchangeQueries {
             } ?? .null,
             .integer(digest.flatMap { $0.skippedSegments > 0 ? $0.skippedSegments : nil }),
             .integer(digest.flatMap { $0.brakeWatts < 0 ? $0.brakeWatts : nil }),
+            .text(digest.flatMap(Self.effortsByHand)),
             .decimal(result.rpe),
+            .text(strengthBefore(ride)),
+            Self.whole(opening.watts),
+            Self.whole(opening.heartRate),
             .text(note)
         ]
         guard detail else { return row }
@@ -173,6 +200,7 @@ extension ExchangeQueries {
             "intervalColumns": intervals.isEmpty ? .null : .array(Self.intervalColumns.map(JSONValue.string)),
             "intervals": intervals.isEmpty ? .null : .array(intervals.map(JSONValue.array)),
             "otherRidesThatDay": rides.count > 1 ? .integer(rides.count - 1) : .null,
+            "hint": .string(Self.formHint),
             "source": source,
             "note": .text(note)
         ])
@@ -182,7 +210,8 @@ extension ExchangeQueries {
 
     /// Issue #856: whether the athlete got fitter in the unit, by the app's verdict on watts per
     /// beat (`RideTrend.efficiencyChange`, `headline`) over the rides listed, plus the first and
-    /// last time in target and work watts.
+    /// last time in target and work watts; since #1140 with caveats on a verdict of fitter or
+    /// less fit (`trendCaveats`).
     func rideTrend(_ rides: [RiddenRide], digests: [InterchangeRideDigest?]) -> JSONValue {
         let figures = rides.map { ride in
             RideTrend.Figures(
@@ -222,6 +251,11 @@ extension ExchangeQueries {
             trend["verdict"] = "same"
         case .tooFew:
             trend["verdict"] = "tooFew"
+        }
+        if let verdict = trend["verdict"]?.stringValue, verdict == "fitter" || verdict == "lessFit" {
+            let caveats = Self.trendCaveats(rides, digests: digests)
+            trend["caveats"] = caveats.isEmpty ? .null : .array(caveats)
+            trend["caveatHint"] = caveats.isEmpty ? .null : .string(Self.trendCaveatHint)
         }
         return .compact(trend)
     }

@@ -252,7 +252,8 @@ extension InterchangeExport {
         public var accessoryProgression: Progression
         /// Issue #465: the week's adjustment of its library rides in percent; absent for ±0.
         public var rideScalePercent: Int?
-        /// Issue #516: true for a week marked as deload; absent otherwise.
+        /// Issue #516: true for a week marked as deload, false (since review 56) for one marked as
+        /// none; absent for an unmarked week.
         public var deload: Bool?
         public var days: [Day]
     }
@@ -302,6 +303,10 @@ extension InterchangeExport {
         public var note: String
         public var plannedSets: [PlannedSet]
         public var loggedSets: [LoggedSet]
+        /// The athlete's answer to the day-form suggestion for this exercise (`DailyFormDecision`:
+        /// `accepted` or `dismissed`); absent while unanswered or never offered. Not part of the
+        /// day's checksum.
+        public var dailyForm: String?
     }
 
     nonisolated public struct PlannedSet: Codable, Equatable, Sendable {

@@ -127,7 +127,8 @@ struct SetLogSheet: View {
     /// value as a row even when it is off the grid, so opening the sheet never changes a value by
     /// itself.
     private var wheels: some View {
-        HStack(alignment: .top, spacing: CapyTheme.space8) {
+        // From the bottom: a caption shrunk to fit is lower than its neighbours (issue #1133).
+        HStack(alignment: .bottom, spacing: CapyTheme.space8) {
             if load.recordsWeight {
                 wheel(String(localized: "Weight \(unit.unitLabel)")) { weightWheel }
             }
@@ -180,7 +181,8 @@ struct SetLogSheet: View {
     /// "Type": an exact weight off the plate grid (micro plates, a machine's own steps).
     private var typeWeightButton: some View {
         Button {
-            typedWeight = pending.weight.map { formattedWeight($0) } ?? ""
+            // Review 24: without grouping, so an unchanged "1050" isn't read back as 1.05.
+            typedWeight = pending.weight.map { IOSFormat.editableWeight($0, unit: unit) } ?? ""
             typesWeight = true
         } label: {
             Text("Type")
@@ -190,7 +192,7 @@ struct SetLogSheet: View {
                 .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Text("Type weight"))
         .alert("Weight", isPresented: $typesWeight) {
             TextField(unit.unitLabel, text: $typedWeight)
@@ -270,7 +272,7 @@ struct SetLogSheet: View {
     /// Whether this set's plan row is AMRAP (issue #408) — only captions the column; the value is
     /// still pre-filled with the base reps and stepped like any other.
     private var isAMRAP: Bool {
-        exercise.plannedSets > 0 && exercise.plan(forSet: set.setIndex).isAMRAP(for: target)
+        exercise.plannedSets > 0 && exercise.plan(for: set).isAMRAP(for: target)
     }
 
     /// "BW" for a bodyweight + weight target without added weight, matching the card's row.
@@ -447,7 +449,7 @@ struct SetLogSheet: View {
                     .accessibilityLabel(Text("Start hold timer"))
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .frame(maxWidth: .infinity)
     }
 

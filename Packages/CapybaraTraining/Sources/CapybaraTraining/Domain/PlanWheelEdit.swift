@@ -15,21 +15,39 @@ nonisolated public enum PlanWheelEdit {
         public var rpe: Double
         public var weight: Double?
         public var durationSeconds: Double?
+        /// The AMRAP switch (issue #1096): on when every edited set is AMRAP. `nil` where the sheet
+        /// doesn't offer it (a hold-time target), which leaves the flags as they are.
+        public var isAMRAP: Bool?
 
-        public init(sets: Int, reps: Int, rpe: Double, weight: Double? = nil, durationSeconds: Double? = nil) {
+        public init(
+            sets: Int, reps: Int, rpe: Double, weight: Double? = nil, durationSeconds: Double? = nil,
+            isAMRAP: Bool? = nil
+        ) {
             self.sets = sets
             self.reps = reps
             self.rpe = rpe
             self.weight = weight
             self.durationSeconds = durationSeconds
+            self.isAMRAP = isAMRAP
         }
 
-        /// The wheels' starting values for a row of `plan` on an exercise with `sets` sets.
-        public init(plan: SetPlan, sets: Int) {
+        /// The wheels' starting values for a row of `plan` on an exercise with `sets` sets; the
+        /// AMRAP switch only when `offersAMRAP`, standing for `plan` alone.
+        public init(plan: SetPlan, sets: Int, offersAMRAP: Bool = false) {
             self.init(
                 sets: sets, reps: plan.reps, rpe: plan.rpe,
-                weight: plan.weight, durationSeconds: plan.durationSeconds
+                weight: plan.weight, durationSeconds: plan.durationSeconds,
+                isAMRAP: offersAMRAP ? plan.isAMRAP : nil
             )
+        }
+    }
+
+    /// Where the AMRAP switch starts for `scope`: on only when every set it edits is AMRAP, so a
+    /// mix of marked and unmarked sets starts off and stays untouched unless it is switched on.
+    public static func amrapStart(of plans: [SetPlan], scope: Scope) -> Bool {
+        switch scope {
+        case .allSets: !plans.isEmpty && plans.allSatisfy(\.isAMRAP)
+        case let .set(index): plans.indices.contains(index) && plans[index].isAMRAP
         }
     }
 
@@ -51,7 +69,8 @@ nonisolated public enum PlanWheelEdit {
     public static let minSets = 1
 
     /// Applies `values` to `plans` in `scope`. Only a value that differs from the edited row is
-    /// written, so a field the athlete didn't touch keeps whatever the single rows hold. The set
+    /// written, so a field the athlete didn't touch keeps whatever the single rows hold; the AMRAP
+    /// switch only when it differs from `amrapStart`. The set
     /// count only changes in `.allSets`: new sets copy the last row (after the edit), surplus
     /// sets go from the end, one always stays. `nil` when `scope` names a row that isn't there.
     public static func apply(
@@ -64,6 +83,8 @@ nonisolated public enum PlanWheelEdit {
         case let .set(index): [index]
         }
         let steps = writeFields(values, from: source, into: &plans, rows: rows, weightStepKg: weightStepKg)
+        // Before the resize, so sets added below copy the switched last row.
+        let amrapChange = switchAMRAP(values.isAMRAP, in: &plans, scope: scope)
         guard let exerciseID else {
             if scope == .allSets { _ = resize(&plans, to: values.sets, exerciseID: nil) }
             return Result(plans: plans, changes: [])
@@ -74,8 +95,26 @@ nonisolated public enum PlanWheelEdit {
             case let .set(index): PlanChange.step(exerciseID: exerciseID, field: field, index: index, delta: delta)
             }
         }
+        if let amrapChange {
+            changes.append(.setAMRAP(exerciseID: exerciseID, index: amrapChange.index, isOn: amrapChange.isOn))
+        }
         if scope == .allSets { changes += resize(&plans, to: values.sets, exerciseID: exerciseID) }
         return Result(plans: plans, changes: changes)
+    }
+
+    /// Writes the AMRAP switch into the rows of `scope` when it differs from where it started
+    /// (`amrapStart`); returns what it wrote, the row (`nil` for every set) and the value.
+    private static func switchAMRAP(
+        _ isOn: Bool?, in plans: inout [SetPlan], scope: Scope
+    ) -> (index: Int?, isOn: Bool)? {
+        guard let isOn, isOn != amrapStart(of: plans, scope: scope) else { return nil }
+        let index: Int? = switch scope {
+        case .allSets: nil
+        case let .set(row): row
+        }
+        guard let switched = PlanEditor.settingAMRAP(in: plans, at: index, to: isOn) else { return nil }
+        plans = switched
+        return (index, isOn)
     }
 
     /// Writes every field whose wheel differs from `source` into `rows` and returns each one's

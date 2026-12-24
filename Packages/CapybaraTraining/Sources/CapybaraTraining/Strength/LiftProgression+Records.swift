@@ -16,6 +16,7 @@ extension LiftProgression {
         let increment: Double
         let oneRMIncrement: Double
         let calendar: Calendar
+        var testsRecords = true
     }
 
     /// The history the record test reads (issues #704, #708); empty for anything but a main
@@ -37,7 +38,7 @@ extension LiftProgression {
     static func isRecord(
         set: LoggedSet, rpe: Double, metric: Exercise, fallbackDate: Date, context: RecordContext
     ) -> Bool {
-        guard metric.kind == .mainLift else { return false }
+        guard context.testsRecords, metric.kind == .mainLift else { return false }
         let ref = set.completedAt ?? fallbackDate
         guard let bar = recordBar(for: metric, ref: ref, day: fallbackDate, context: context) else { return false }
         return OneRepMax.newRecord(

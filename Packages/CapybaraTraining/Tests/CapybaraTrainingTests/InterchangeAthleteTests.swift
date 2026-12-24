@@ -76,4 +76,14 @@ struct InterchangeAthleteTests {
         let data = try InterchangeExportEncoder.makeEncoder().encode(withID)
         #expect(try InterchangePlanDecoder.decode(data).get().athleteId == anna.id)
     }
+
+    @Test("The notebook goes only with a deleted athlete, not with one a restored backup lacks")
+    func sr_499635c6_ak_z56w_leftFolders() {
+        let anna = UUID(), alex = UUID(), stays = UUID(), renamed = UUID()
+        let previous = [anna: "Anna", alex: "Alex", stays: "Kim", renamed: "KIM"]
+        #expect(InterchangeAthlete.leftFolders(previous: previous, current: [stays: "Kim"], deleted: [alex]) == [
+            .init(folder: "Alex", removesNotebook: true), .init(folder: "Anna", removesNotebook: false)
+        ])
+        #expect(InterchangeAthlete.leftFolders(previous: previous, current: previous, deleted: [alex]).isEmpty)
+    }
 }

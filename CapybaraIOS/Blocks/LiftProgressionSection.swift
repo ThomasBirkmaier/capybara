@@ -34,27 +34,13 @@ struct LiftProgressionPicker: View {
             // between a trailing slot and its own line as the menu title's length changes.
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 exerciseMenu(resolved: resolved, options: options, days: days)
-                scopeToggle
+                LiftProgressionScopeChips(scope: $scope)
             }
         } else {
             Text(BlockStatsRangeLabel.text(name: String(localized: "Whole block"), days: days))
                 .font(.capyLabel)
                 .foregroundStyle(CapyTheme.muted)
         }
-    }
-
-    /// The range as chips (issue #527), like the ride library's filters.
-    private var scopeToggle: some View {
-        HStack(spacing: CapyTheme.space8) {
-            CapyFilterChip(title: String(localized: "Block"), isSelected: scope == .block) {
-                withAnimation(CapyTheme.Motion.tap) { scope = .block }
-            }
-            CapyFilterChip(title: String(localized: "All time"), isSelected: scope == .allTime) {
-                withAnimation(CapyTheme.Motion.tap) { scope = .allTime }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Range"))
     }
 
     private func exerciseMenu(
@@ -138,5 +124,23 @@ enum BlockStatsRangeLabel {
         let range = first.formatted(.dateTime.day().month(.wide))
             + " – " + last.formatted(.dateTime.day().month(.wide).year())
         return "\(name) · \(range)"
+    }
+}
+
+/// The range as chips (issue #527), like the ride library's filters: "Block" or "All time".
+struct LiftProgressionScopeChips: View {
+    @Binding var scope: LiftProgressionScope
+
+    var body: some View {
+        HStack(spacing: CapyTheme.space8) {
+            CapyFilterChip(title: String(localized: "Block"), isSelected: scope == .block) {
+                withAnimation(CapyTheme.Motion.tap) { scope = .block }
+            }
+            CapyFilterChip(title: String(localized: "All time"), isSelected: scope == .allTime) {
+                withAnimation(CapyTheme.Motion.tap) { scope = .allTime }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Range"))
     }
 }

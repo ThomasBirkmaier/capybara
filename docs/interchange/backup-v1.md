@@ -32,7 +32,10 @@ iPhone's data".
 ## Files
 
 `Capybara-Backup yyyy-MM-dd HH-mm-ss'Z'.capybackup`, compressed JSON (performance review H5): the four
-bytes `CPBZ`, then the JSON from "Content" as raw DEFLATE (`NSData.compressed(using: .zlib)`). This
+bytes `CPBC`, the CRC-32 (as in zip, 4 bytes, big-endian) of what follows, then the JSON from
+"Content" as raw DEFLATE (`NSData.compressed(using: .zlib)`). A file whose checksum doesn't fit is
+refused as damaged (issue #1114). Compressed backups from before start with `CPBZ` and have no
+checksum. The compression
 shrinks the JSON to about a tenth, which is what every backup after a session uploads to iCloud.
 Backups from before are uncompressed JSON (starting with `{`) and still read; the app tells the two
 apart by the first byte. `formatVersion` stays 1, because the JSON itself is unchanged. The time in
@@ -64,7 +67,7 @@ whole backup fail.
 {
   "format": "capybara.backup",
   "formatVersion": 1,
-  "schemaVersion": 2,
+  "schemaVersion": 4,
   "createdAt": 785664000.5,
   "appVersion": "1.4 (52)",
   "profiles": [ … ],
@@ -106,6 +109,14 @@ and are rebuilt from them. The ride sensor data is in `days[].rideSamplesData`.
 in minutes after local midnight (0 to 1439). Backups from before #942 and days without a start time
 don't have the field.
 
+`loggedSets[].planSetIndex` (issue #1125, schema version 4) is the planned set a logged row stands
+for, once deleting or adding a set has moved the row's `setIndex` away from it; without the field the
+row stands for the planned set at its `setIndex`. `blocks[].pinsBeforeAdoptionData` (issue #1125,
+schema version 4) holds, per exercise id as JSON, the planned 1RMs that estimates the athlete adopted
+into the block replaced, oldest first (0: the block had none), so deleting one of those change points
+brings back what the block planned with before. Backups
+from before #1125 don't have the fields.
+
 `activities` (issue #592) are the imported activities (Strava archive, FIT, GPX and TCX files) with
 their figures. They hang on no other entry. Backups from before #592 don't have the list.
 
@@ -131,7 +142,8 @@ the stored bytes, each template in the format of `rideTemplates` in `plan-v1.md`
 `basedOn`.
 
 `profiles[].focusHistoryData` (issue #658) is the focus history (every adopted version with "adopted
-on", see `plan-v1.md` › "Focus") as JSON, exactly the stored bytes. Backups from before #658 and
+on", see `plan-v1.md` › "Focus") as JSON, exactly the stored bytes; since #1146 a version's focus may
+carry its start day `from` inside them. Backups from before #658 and
 profiles without a focus don't have the field.
 
 `profiles` holds the own profile and all coached athletes (issue #579). A coached athlete carries

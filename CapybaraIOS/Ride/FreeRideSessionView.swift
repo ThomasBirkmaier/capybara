@@ -4,7 +4,8 @@ import CapybaraTraining
 
 /// The live free ride (issue #464, mockup "2 · Free ride (live)"): the ride time counting up
 /// with no fixed end, the power, heart-rate and cadence cards (#466), a quiet control bar for
-/// the trainer (ERG | Free with the target watts or the resistance and ±), and Pause / Finish.
+/// the trainer (ERG | Free with the target watts or the resistance and ±), and Pause / Finish;
+/// the bar's menu only discards the ride (issue #1094).
 /// One screen; only a screen too short for all cards scrolls (#484).
 ///
 /// Time comes from the shared stopwatch slot like a planned ride; the trainer settings live in
@@ -46,6 +47,11 @@ struct FreeRideSessionView: View {
     @State private var trackedTargets: [TargetCorridor.Range?] = []
     /// Issue #958: when the one warning off target is due.
     @State private var rideCues = RideCueSchedule()
+    /// Issue #1054: the rider pulled the cards to hide the ride's controls.
+    @State private var controlsHidden = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlOn
 
     private var state: ActiveWorkoutState? {
         guard let state = ActiveWorkoutState.decode(workoutStateRaw), state.dayId == day.id else { return nil }
@@ -71,31 +77,56 @@ struct FreeRideSessionView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let elapsed = state?.elapsed(at: context.date) ?? 0
             let current = settings
+            // Issue #1054: a free ride has no end of its own, so only the start and a pause
+            // bring the controls back by themselves.
+            let parts = RideScreenChrome.visibleParts(
+                controlsHidden: controlsHidden, isReady: isReady, isFinished: false,
+                isPaused: isPaused, assistiveAccess: voiceOverOn || switchControlOn
+            )
             // Issue #484: too tall for the screen, the cards scroll under the pinned controls.
-            ScrollView {
-                VStack(spacing: CapyTheme.rowGap) {
-                    RideDeviceRow()
-                    timeCard(elapsed: elapsed)
-                    metricCards(current, second: Int(elapsed))
-                }
-                .padding(.horizontal, CapyTheme.screenMargin)
+            // Issue #1144: with room to spare the graphs grow instead.
+            VStack(spacing: CapyTheme.rowGap) {
+                RideDeviceRow(showsRings: parts.contains(.deviceRings))
+                timeCard(elapsed: elapsed)
+                    .fixedSize(horizontal: false, vertical: true)
+                metricCards(current, second: Int(elapsed))
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, CapyTheme.screenMargin)
+            // The last card clears the soft edge above the controls (issue #1098).
+            .padding(.bottom, CapySoftEdge.height)
+            .modifier(RideFillingCards())
+            // Issue #1054: a pull far past the cards' edge hides or shows the controls.
+            .rideControlsPull(
+                controlsHidden: $controlsHidden,
+                canToggle: !isReady && !isPaused && !voiceOverOn && !switchControlOn
+            )
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: CapyTheme.rowGap) {
-                    controlBar(current)
-                    if isReady {
-                        PrimaryTintButton(
-                            title: "Start ride", systemImage: "play.fill", expands: true, action: onStart
-                        )
-                    } else {
-                        actionRow
+                    // Issue #1144: the trainer's bar stays when Pause and Finish are put away.
+                    if parts.contains(.bottomField) {
+                        controlBar(current)
+                    }
+                    if parts.contains(.actions) {
+                        Group {
+                            if isReady {
+                                PrimaryTintButton(
+                                    title: "Start ride", systemImage: "play.fill", expands: true, action: onStart
+                                )
+                            } else {
+                                actionRow
+                            }
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .padding(.horizontal, CapyTheme.screenMargin)
                 .padding(.vertical, CapyTheme.space8)
                 .background(CapyTheme.background)
+                // Issue #1098: the cards fade into the ground above the controls.
+                .capySoftEdge()
+                .animation(CapyTheme.Motion.move(reduceMotion: reduceMotion), value: parts.contains(.actions))
             }
+            .toolbarVisibility(parts.contains(.navigationBar) ? .visible : .hidden, for: .navigationBar)
             .onChange(of: context.date) { _, date in tick(at: date, settings: current) }
             .onChange(of: Int(elapsed) / 10) { _, _ in markSeenRunning() }
         }
@@ -108,19 +139,6 @@ struct FreeRideSessionView: View {
                     endMenu
                 }
             }
-        }
-        .confirmationDialog(
-            String(localized: "Discard this ride?"),
-            isPresented: $showDiscardConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Discard ride"), role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                discard()
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text("The ride time and its recording are thrown away.")
         }
         .onAppear {
             // Issue #897: the screen stays on only while the ride runs.
@@ -158,20 +176,30 @@ struct FreeRideSessionView: View {
             RideDeviceRest.keepsScreenAwake(isRunning: state?.isRunning == true)
     }
 
+    /// Issue #1094: "Finish" is the button beside "Pause", so the menu only throws the ride away.
     private var endMenu: some View {
         Menu {
-            Button {
-                end()
-            } label: {
-                Label("Finish ride", systemImage: "checkmark.circle")
-            }
             Button(role: .destructive) {
                 showDiscardConfirmation = true
             } label: {
                 Label("Discard ride", systemImage: "xmark.circle")
             }
         } label: {
-            Text("End")
+            Label("More", systemImage: "ellipsis")
+        }
+        // Issue #1098: the question hangs on the menu that asked it.
+        .confirmationDialog(
+            String(localized: "Discard this ride?"),
+            isPresented: $showDiscardConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "Discard ride"), role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                discard()
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("The ride time and its recording are thrown away.")
         }
     }
 
@@ -179,7 +207,8 @@ struct FreeRideSessionView: View {
 
     private var timeTitle: String {
         if isReady { return String(localized: "Ride time · ready") }
-        return isPaused ? String(localized: "Ride time · paused") : String(localized: "Ride time · running")
+        // Issue #1094: a running clock says it runs; only a pause is worth a word.
+        return isPaused ? String(localized: "Ride time · paused") : String(localized: "Ride time")
     }
 
     private func timeCard(elapsed: TimeInterval) -> some View {
@@ -194,9 +223,11 @@ struct FreeRideSessionView: View {
                     .capyNumericText()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text(isReady ? LocalizedStringKey("Start when you're ready") : "No fixed end")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
+                if isReady {
+                    Text("Start when you're ready")
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -226,7 +257,7 @@ struct FreeRideSessionView: View {
                     metric: .power, values: recording.power, elapsed: second, span: span,
                     steps: steps, zones: powerZones
                 )),
-                suffix: settings.ergTarget.map { String(localized: "ERG \($0)") },
+                targetText: settings.ergTarget.map { "\($0)" },
                 inTargetText: isHolding ? String(localized: "Holding") : nil
             )
             card(
@@ -243,7 +274,7 @@ struct FreeRideSessionView: View {
 
     private func card(
         _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?,
-        zones: [TrainingZones.Zone], graph: RideCardGraphModel, suffix: String? = nil,
+        zones: [TrainingZones.Zone], graph: RideCardGraphModel, targetText: String? = nil,
         inTargetText: String? = nil, noTargetText: String? = nil
     ) -> some View {
         let tracker = trackers[metric]
@@ -251,7 +282,7 @@ struct FreeRideSessionView: View {
         return RideMetricCard(
             metric: metric,
             source: sensors.paired.isEmpty ? nil : sensors.value(metric).map { $0.source.title },
-            target: target, targetSuffix: suffix, value: value,
+            target: target, targetText: targetText, value: value,
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             zones: zones, zone: value.flatMap { value in zones.last { value >= $0.lower } },
             graph: graph,
@@ -267,7 +298,7 @@ struct FreeRideSessionView: View {
         return RideMetricCard(
             metric: .cadence,
             source: sensors.paired.isEmpty ? nil : sensors.value(.cadence).map { $0.source.title },
-            target: target, value: value,
+            target: target, targetText: target == nil ? String(localized: "off") : nil, value: value,
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             graph: .spread(RideSpreadGraphModel(
                 spread: RideCardGraph.cadenceSpread(
@@ -279,11 +310,6 @@ struct FreeRideSessionView: View {
             onAdjust: { increase in updateSettings { $0.stepCadence(up: increase) } },
             accessory: {
                 HStack(spacing: CapyTheme.space4) {
-                    if target == nil {
-                        Text("Target off")
-                            .font(.capyCaption)
-                            .foregroundStyle(CapyTheme.muted)
-                    }
                     smallStep("minus", label: String(localized: "Lower target cadence")) {
                         updateSettings { $0.stepCadence(up: false) }
                     }
@@ -309,7 +335,7 @@ struct FreeRideSessionView: View {
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .foregroundStyle(CapyTheme.ink)
         .accessibilityLabel(Text(label))
     }
@@ -325,27 +351,29 @@ struct FreeRideSessionView: View {
     /// The trainer's setting, kept in the background: ERG | Free, the value with its hint, ±.
     private func controlBar(_ settings: FreeRide.Settings) -> some View {
         let mode = settings.current.mode
-        return HStack(spacing: CapyTheme.space12) {
+        return CapyAdaptiveStack(stackedSpacing: CapyTheme.space8) {
             modeToggle(mode)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(mode == .erg ? String(localized: "ERG target") : String(localized: "Resistance"))
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                ValueUnitText(
-                    mode == .erg ? "\(settings.current.ergWatts)" : "\(settings.current.resistancePercent)",
-                    unit: mode == .erg ? "W" : "%"
-                )
-                .capyNumericText()
-                Text(controlHint(settings))
-                    .font(.capyMicro)
-                    .foregroundStyle(CapyTheme.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            HStack(spacing: CapyTheme.space12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mode == .erg ? String(localized: "ERG target") : String(localized: "Resistance"))
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
+                    ValueUnitText(
+                        mode == .erg ? "\(settings.current.ergWatts)" : "\(settings.current.resistancePercent)",
+                        unit: mode == .erg ? "W" : "%"
+                    )
+                    .capyNumericText()
+                    Text(controlHint(settings))
+                        .font(.capyMicro)
+                        .foregroundStyle(CapyTheme.muted)
+                        .capySingleLine(wrapsTo: 2)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                stepper(up: false, settings: settings)
+                stepper(up: true, settings: settings)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            stepper(up: false, settings: settings)
-            stepper(up: true, settings: settings)
         }
         .padding(.horizontal, CapyTheme.cardPadding)
         .padding(.vertical, CapyTheme.space12)

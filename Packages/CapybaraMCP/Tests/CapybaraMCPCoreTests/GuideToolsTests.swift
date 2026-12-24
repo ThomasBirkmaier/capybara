@@ -80,13 +80,13 @@ struct GuideToolsTests {
         let server = try server(docs: Self.repoDocs)
         let (core, _) = try call(server, "planning_guide")
         // The core rides along in every conversation; a topic is read once per task.
-        #expect(core.count < 8_200, "the core has \(core.count) characters")
+        #expect(core.count < 8_400, "the core has \(core.count) characters")
         var all = core.count
         for topic in GuideLibrary.topics {
             #expect(core.contains("`\(topic)`"), "the core doesn't name the topic \(topic)")
             let (text, isError) = try call(server, "planning_guide", #"{"topic":""# + topic + #""}"#)
             #expect(!isError, "\(topic)")
-            #expect(text.count < 6_500, "\(topic) has \(text.count) characters")
+            #expect(text.count < 6_700, "\(topic) has \(text.count) characters")
             all += text.count
         }
         // Every `## ` section below the core is a topic, so nothing in the file is out of reach.
@@ -96,8 +96,12 @@ struct GuideToolsTests {
         // #734 added the load curve, the RPE drift over straight sets and the ride the day before;
         // #762 rebuilding the running block (topic injury); #765 the topic methods; #856 own ride
         // templates and the heart-rate brake (topics block and methods); #936 the heart-rate hold;
-        // #946 the segment names of the RPO 1-12 test.
-        #expect(all < 33_000, "core and topics have \(all) characters")
+        // #946 the segment names of the RPO 1-12 test; #1062 each ride's own build-up, its watts in
+        // week_details and validate_plan, and decisions not yet in the plan; #1072 the topic coach
+        // (reviewing a session, the weekly look back) and the points Claude raises on its own; #1140
+        // load_block, show_draft and patching by date, hard and heavy-lift days, a block 1RM above the
+        // estimate, stale estimates, the RPE step per set and the ride trend's caveats.
+        #expect(all < 36_600, "core and topics have \(all) characters")
     }
 
     @Test("Issue #765: the core names the model it was written for and asks another one to say so")
@@ -218,6 +222,38 @@ struct GuideToolsTests {
         #expect(unknown.contains("block, week, history, log, focus, revision, example"))
         let (_, exportError) = try call(server, "format_doc", #"{"name":"export-v2","section":"block"}"#)
         #expect(exportError)
+    }
+
+    @Test("Issue #1140: skipShared leaves out what a section shares with section block and names it")
+    func sr_55a6a9e0_ak_chth_formatDocSkipShared() throws {
+        let server = try server(docs: Self.repoDocs)
+        let (full, _) = try call(server, "format_doc", #"{"name":"plan-v1","section":"revision"}"#)
+        let (short, shortError) = try call(
+            server, "format_doc", #"{"name":"plan-v1","section":"revision","skipShared":true}"#
+        )
+        #expect(!shortError)
+        #expect(full.contains("## Ground rules"))
+        #expect(!short.contains("## Ground rules"))
+        #expect(short.contains("## Adjusting the running block"))
+        #expect(short.hasSuffix("Left out, as in section block: Ground rules, Structure."))
+        #expect(short.count < full.count)
+        let (block, _) = try call(server, "format_doc", #"{"name":"plan-v1","section":"block"}"#)
+        let (blockSkipped, _) = try call(
+            server, "format_doc", #"{"name":"plan-v1","section":"block","skipShared":true}"#
+        )
+        #expect(blockSkipped == block)
+    }
+
+    @Test("Issue #1140: export_status names the extension's version and changes, documented in mcp-server.md")
+    func sr_55a6a9e0_ak_szcz_exportStatusNamesVersion() throws {
+        let (text, isError) = try call(try server(docs: Self.repoDocs), "export_status")
+        #expect(!isError)
+        let status = try JSONValue.decode(Data(text.utf8))
+        #expect(status["extension"]?["version"]?.stringValue == MCPServer.version)
+        #expect(status["extension"]?["changes"]?.stringValue == MCPServer.changes)
+        #expect(!MCPServer.changes.isEmpty)
+        let doc = try String(contentsOf: Self.repoDocs.appending(path: "mcp-server.md"), encoding: .utf8)
+        #expect(doc.contains("**\(MCPServer.version)**"), "mcp-server.md has no entry for \(MCPServer.version)")
     }
 
     @Test("Issue #649: every heading of plan-v1 belongs to a section, so no rule is lost")

@@ -36,11 +36,17 @@ public final class TrainingBlock {
     var defaultTrainingWeekdaysRawValue: String = ""
 
     /// The main-lift 1RMs (exercise `Exercise.id` → kg) that were valid when this block was
-    /// *created*, frozen so the whole block keeps planning against them. A later 1RM change
-    /// therefore never re-scales the running block — only the *next* block bakes the newer value.
+    /// *created*, frozen so the whole block keeps planning against them. Until anything of the
+    /// block is logged, a pin that matched the history follows a newly recorded or deleted 1RM
+    /// (review 27, `OneRepMax.record`); after that a 1RM change never re-scales the block.
     /// Serialized JSON (`[UUID: Double]`), read/written through `plannedOneRepMaxes`; nil/empty ⇒
     /// no pin → `OneRepMax.effective` falls back to the date-resolved snapshot.
     var plannedOneRepMaxesData: Data?
+    /// The 1RMs adopted running estimates replaced (review 19), per lift oldest first, JSON
+    /// `[UUID: [Double]]` read through `pinsBeforeAdoption`; 0 = the block had none for that lift.
+    /// Deleting an adopted value gives the block what it planned with before, also a value from
+    /// Claude's plan that the history never had. nil/empty = nothing adopted.
+    var pinsBeforeAdoptionData: Data?
 
     /// Owning profile — inverse of AthleteProfile.blocks (.cascade).
     public var profile: AthleteProfile?
@@ -66,6 +72,16 @@ public final class TrainingBlock {
         set {
             plannedOneRepMaxesData = newValue.isEmpty
                 ? nil : StoredJSON.encode(newValue, keeping: plannedOneRepMaxesData)
+        }
+    }
+
+    /// Typed view of `pinsBeforeAdoptionData`: exercise id → the pins each adopted estimate
+    /// replaced, oldest first (0 = none).
+    public var pinsBeforeAdoption: [UUID: [Double]] {
+        get { pinsBeforeAdoptionData.flatMap { try? JSONDecoder().decode([UUID: [Double]].self, from: $0) } ?? [:] }
+        set {
+            pinsBeforeAdoptionData = newValue.isEmpty
+                ? nil : StoredJSON.encode(newValue, keeping: pinsBeforeAdoptionData)
         }
     }
 

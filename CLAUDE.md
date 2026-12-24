@@ -3,13 +3,15 @@
 A native iOS training app: plan a block (Block → Cycle → Day → Exercise), log it set by
 set, and review it in statistics. Strength training, and bike rides on a KICKR with power,
 cadence and heart rate read from Bluetooth sensors, and the KICKR held at the planned watts in ERG
-mode. No account, and no AI inside the app. Data leaves the device only when the
+mode (or steered to hold a heart rate); outdoor rides come in from a Garmin Edge over Bluetooth, from
+activity files or a Strava archive. No account, and no AI inside the app. Data leaves the device only when the
 athlete explicitly asks for it: calendar events via EventKit ("Add to Calendar", "Add week to
 calendar", afterwards kept in step with their sessions), the
 PDF export, a FIT file for Strava via the share sheet ("Send to Strava"), a ride's summary
-image via the share sheet ("As image") or into Photos ("Save to Photos"), and the Claude
-exchange, a data export into a folder the athlete picks (e.g. iCloud Drive) through which
-Claude plans blocks with the athlete. Claude's finished plan comes back as a `.capyplan` file
+image via the share sheet ("As image") or into Photos ("Save to Photos"), a block review's
+image via the share sheet (the block page's "As image"), and the Claude
+exchange, a data export into a folder the athlete picks (e.g. iCloud Drive), which the app keeps up
+to date there after every change once it is picked, and through which Claude plans blocks with the athlete. Claude's finished plan comes back as a `.capyplan` file
 (folder, "Open in Capybara" or clipboard) that the app validates and, after a preview, imports
 as a new block (or in place of a block that hasn't begun yet), as a week plan that only moves days of the running block and sets their
 notes and start times, as a revision that changes only the open days of the running block (never a trained one), as past training (closed blocks), as the sets of a hand-filled, scanned weekly sheet
@@ -18,8 +20,8 @@ the bike (shown in Progress, block plans are checked against it); block and week
 variations' 1RM factors and exercises' systemic load and muscle shares. From the same folder the app only reads the coach notebook Claude keeps
 there (`Coach/coach-notes.json`) and shows it as "Coach notes". Once the athlete picks a backup folder (Settings ›
 Backup, apart from the Claude folder), the app also writes a complete backup there after every session and when it goes to the
-background, and can restore one after a reinstall; that is the one automatic way out, switched
-on only by choosing the folder. The one exception Thomas accepted (#593): an imported ride's map loads
+background, and can restore one after a reinstall. These two are the automatic ways out, each switched
+on only by choosing its folder. The one exception Thomas accepted (#593): an imported ride's map loads
 Apple's map tiles for the area it shows; the route itself stays on the phone. A tapped link to the product page's privacy policy opens the browser and sends nothing with it. When the store can't be opened, the error screen can hand its files to the share sheet on the athlete's tap (#894). These file formats are documented in `docs/interchange/`. Privacy
 is the product's core promise, so any other way out needs Thomas's decision.
 
@@ -32,10 +34,11 @@ is the product's core promise, so any other way out needs Thomas's decision.
   widget's week snapshot, the ride Live Activity's status) that the app and its extension
   share. The app links only against this package. Put new logic here as pure, testable code
   and keep the views thin; the shell has no tests.
-- `CapybaraLiveActivity/` is the widget extension: the rest and ride Live Activities and the
-  "This week" widget. It links only `CapybaraDesignTokens` and reads the week from a file the
-  app writes into their shared App Group container (`group.com.thomasbirkmaier.capybara-ios`,
-  registered for both App IDs); `CapybaraShared/` is compiled into both.
+- `CapybaraLiveActivity/` is the widget extension: the rest and ride Live Activities, the
+  "This week" widget, the "Next session" Lock Screen widget and the "Today's session" control.
+  It links only `CapybaraDesignTokens` and reads the week from a file the app writes into their
+  shared App Group container (`group.com.thomasbirkmaier.capybara-ios`, registered for both App
+  IDs); `CapybaraShared/` is compiled into both, including every intent the extension runs.
 - `Packages/CapybaraMCP/` is the optional MCP server for Claude Desktop on the Mac. It reads
   the exchange files, serves the planning guide and format docs packed into it from
   `docs/interchange/`, and saves plans into that folder after checking them with the package's

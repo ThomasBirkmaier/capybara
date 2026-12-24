@@ -9,17 +9,18 @@ import SwiftUI
 /// the user has actually picked (which would slam the popover shut immediately) — the graphical
 /// picker only counts once the first frame has settled.
 ///
-/// Two shapes, driven by `label`: a bare date pill (header/inline use — SessionHeader, PlanDay)
-/// or a `label … pill` form row (BlockFormSheet, OneRepMax). Optional `lowerBound`/`upperBound`
-/// grey out out-of-range days, exactly like the underlying `DatePicker(in:)` overloads.
+/// Two shapes, driven by `label`: a bare date chip (a day page's date line) or a `label … chip`
+/// form row (BlockFormSheet, OneRepMax). The calendar alone (`CapyCalendarPopover`) also opens
+/// from a menu, as the live session's "Change date" does (issue #1095). Optional
+/// `lowerBound`/`upperBound` grey out out-of-range days, exactly like the underlying `DatePicker(in:)` overloads.
 struct CapyDatePicker: View {
-    /// Pill appearance: `.chip` is the rounded-rect chip with the full abbreviated date
-    /// (form rows, PlanDay, the ride day), `accentText` on `tint` while it can be changed;
-    /// `.capsule` is the neutral short-date tag for compact headers (day + abbreviated month,
-    /// no year): `muted` on `surface` with a hairline at radius 10, with the 44-pt hit floor.
+    /// Chip text: `.chip` the full abbreviated date (form rows); `.day` the weekday and no year
+    /// for this year ("Mon 28 Dec"), the one place a day's page shows its date (issue #1099). Both
+    /// are `accentText` on `tint` while the date can be changed. (The session header's neutral
+    /// `.capsule` went with that header, issue #1095.)
     enum Style {
         case chip
-        case capsule
+        case day
     }
 
     private let label: LocalizedStringKey?
@@ -29,7 +30,6 @@ struct CapyDatePicker: View {
     private let isDisabled: Bool
     private let style: Style
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isPresented = false
 
     init(
@@ -78,18 +78,16 @@ struct CapyDatePicker: View {
 
     var body: some View {
         Button { isPresented = true } label: {
-            // The capsule variant stays visually small but keeps the 44-pt tap floor.
             content
-                .frame(minHeight: style == .capsule ? CapyTheme.minTarget : 0)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         // A fixed date reads like any other value and just doesn't open (issue #707); `disabled`
         // would grey it out until it looks broken.
         .allowsHitTesting(!isDisabled)
         .accessibilityRemoveTraits(isDisabled ? .isButton : [])
         .popover(isPresented: $isPresented) {
-            CalendarPopover(
+            CapyCalendarPopover(
                 selection: $selection,
                 lowerBound: lowerBound,
                 upperBound: upperBound,
@@ -117,58 +115,37 @@ struct CapyDatePicker: View {
         HStack(spacing: 5) {
             Image(systemName: "calendar")
                 .font(.caption2)
-            Text(selection, format: dateFormat)
-                .lineLimit(style == .capsule ? 1 : nil)
-                .minimumScaleFactor(style == .capsule ? 0.7 : 1)
+            Text(verbatim: dateText)
         }
         .font(.capyLabel.weight(.medium))
         .foregroundStyle(pillForeground)
-        .padding(.horizontal, style == .capsule ? CapyTheme.space12 : 10)
+        .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        // The capsule mirrors the session header's Start/Skip cluster footprint
-        // (44 + 8 + 44 incl. gap) so the header's left and right blocks match (issue #202).
-        // At the accessibility sizes the date needs more than that footprint (#698).
-        .frame(
-            width: style == .capsule && !dynamicTypeSize.isAccessibilitySize
-                ? CapyTheme.minTarget * 2 + CapyTheme.space8 : nil,
-            height: style == .capsule && !dynamicTypeSize.isAccessibilitySize ? CapyTheme.minTarget : nil
-        )
-        .frame(minHeight: style == .capsule ? CapyTheme.minTarget : nil)
         .background(pillBackground)
     }
 
-    private var dateFormat: Date.FormatStyle {
+    private var dateText: String {
         switch style {
-        case .chip: Date.FormatStyle(date: .abbreviated)
-        case .capsule: .dateTime.day().month(.abbreviated)
+        case .chip: selection.formatted(date: .abbreviated, time: .omitted)
+        case .day: DayPageHeader<EmptyView>.dateLine(selection)
         }
     }
 
-    /// The chip's accent text says "tap me"; a fixed date is plain text. The header's tag stays
-    /// neutral, as in the mockup's session header.
+    /// The chip's accent text says "tap me"; a fixed date is plain text.
     private var pillForeground: Color {
-        switch style {
-        case .chip: isDisabled ? CapyTheme.ink : CapyTheme.accentText
-        case .capsule: CapyTheme.muted
-        }
+        isDisabled ? CapyTheme.ink : CapyTheme.accentText
     }
 
-    @ViewBuilder private var pillBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
-        switch style {
-        case .chip:
-            shape.fill(isDisabled ? CapyTheme.surfaceRaised : CapyTheme.tint)
-        case .capsule:
-            shape
-                .fill(CapyTheme.surface)
-                .overlay(shape.strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
-        }
+    private var pillBackground: some View {
+        RoundedRectangle(cornerRadius: CapyTheme.radiusChip, style: .continuous)
+            .fill(isDisabled ? CapyTheme.surfaceRaised : CapyTheme.tint)
     }
 }
 
 /// The graphical calendar inside the popover. `armed` flips true after the first frame so a
-/// possible appear-time write to `selection` doesn't count as a user pick and auto-dismiss.
-private struct CalendarPopover: View {
+/// possible appear-time write to `selection` doesn't count as a user pick and auto-dismiss. Also
+/// opened on its own from a menu (the live session's "Change date", issue #1095).
+struct CapyCalendarPopover: View {
     @Binding var selection: Date
     let lowerBound: Date?
     let upperBound: Date?
@@ -180,8 +157,8 @@ private struct CalendarPopover: View {
         picker
             .datePickerStyle(.graphical)
             .labelsHidden()
-            // The system tint, not the accent: the chosen day's number is white on it, which
-            // Graphite dark's white accent would swallow.
+            // Not the accent: the chosen day's number is white on it, which Graphite dark's white
+            // accent would swallow.
             .tint(CapyTheme.controlTint)
             .padding()
             .frame(minWidth: 320)

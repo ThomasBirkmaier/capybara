@@ -68,12 +68,12 @@ struct BlockOutcomeRing: View {
 }
 
 extension BlockOutcome.Counts {
-    /// "13 strength, 4 rides, 2 missed, 1 skipped, 3 planned" for VoiceOver; shares at zero are
-    /// left out.
+    /// "13 strength sessions, 4 rides, 2 missed, 1 skipped, 3 planned" for VoiceOver; shares at
+    /// zero are left out.
     var accessibilityText: String {
         var parts: [String] = []
-        if strengthDone > 0 { parts.append(String(localized: "^[\(strengthDone) strength session](inflect: true)")) }
-        if ridesDone > 0 { parts.append(String(localized: "^[\(ridesDone) ride](inflect: true)")) }
+        if strengthDone > 0 { parts.append(CountText.strengthSessions(strengthDone)) }
+        if ridesDone > 0 { parts.append(CountText.rides(ridesDone)) }
         if missed > 0 { parts.append(String(localized: "\(missed) missed")) }
         if skipped > 0 { parts.append(String(localized: "\(skipped) skipped")) }
         if open > 0 { parts.append(String(localized: "\(open) planned")) }

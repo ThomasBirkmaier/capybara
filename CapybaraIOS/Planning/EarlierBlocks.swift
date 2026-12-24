@@ -6,14 +6,14 @@ import CapybaraTraining
 /// went (issue #997), one row of the earlier blocks' group (issue #957), or on a card of its own
 /// with `card` (issue #580). A closed
 /// block opens read-only; an open one the running block superseded opens in the editor, where it
-/// can be closed. A long press deletes, confirmed by the owning screen through `onDelete`.
+/// can be closed. A long press deletes, confirmed at the row.
 struct EarlierBlockRow: View {
     let block: TrainingBlock
     /// False inside a `CapyRowGroup`, which brings the card.
     var card = true
-    let onDelete: () -> Void
 
     @Environment(AppRouter.self) private var router
+    @State private var blockToDelete: TrainingBlock?
 
     var body: some View {
         let counts = BlockOutcome.counts(block: block)
@@ -25,13 +25,16 @@ struct EarlierBlockRow: View {
                 trailing: AnyView(BlockOutcomeRing(counts: counts))
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Text(verbatim: accessibilityLabel(counts)))
         .contextMenu {
-            Button(role: .destructive, action: onDelete) {
+            Button(role: .destructive) {
+                blockToDelete = block
+            } label: {
                 Label("Delete block", systemImage: "trash")
             }
         }
+        .blockDeleteQuestion(block, pending: $blockToDelete)
     }
 
     private var title: String {
@@ -97,13 +100,8 @@ struct PlanBlockRowLabel: View {
 /// Every earlier block of the own profile by year, newest first (issue #577) — the Plan tab's
 /// "All ›" next to "Earlier blocks", which there shows only the latest few. Long press deletes.
 struct AllEarlierBlocksScreen: View {
-    @Environment(\.modelContext) private var modelContext
-    @Environment(AppRouter.self) private var router
-    @Environment(CalendarSync.self) private var calendarSync
     @Query private var blocks: [TrainingBlock]
     @Query private var profiles: [AthleteProfile]
-
-    @State private var blockToDelete: TrainingBlock?
 
     private struct YearGroup: Identifiable {
         let year: Int
@@ -143,7 +141,7 @@ struct AllEarlierBlocksScreen: View {
                                 if index > 0 {
                                     CapyRowDivider()
                                 }
-                                EarlierBlockRow(block: block, card: false) { blockToDelete = block }
+                                EarlierBlockRow(block: block, card: false)
                             }
                         }
                     }
@@ -156,30 +154,5 @@ struct AllEarlierBlocksScreen: View {
         .background(CapyTheme.background)
         .navigationTitle("Earlier blocks")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            "Delete “\(blockToDelete?.name ?? "")”?",
-            isPresented: Binding(
-                get: { blockToDelete != nil },
-                set: { if !$0 { blockToDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: blockToDelete
-        ) { block in
-            Button("Delete block", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                delete(block)
-            }
-        } message: { _ in
-            Text("""
-                All weeks, days and logged sets of this block are deleted. \
-                This can't be undone. Your 1RM history is kept.
-                """)
-        }
-    }
-
-    /// Like the Plan tab's delete (`AppRouter.delete`).
-    private func delete(_ block: TrainingBlock) {
-        router.delete(block, context: modelContext, calendarSync: calendarSync)
-        blockToDelete = nil
     }
 }

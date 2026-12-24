@@ -13,16 +13,6 @@ enum SystemicLoadStyle {
     }
 
     static var restFill: Color { CapyTheme.faint }
-
-    static func restName(_ count: Int) -> String {
-        String(localized: "Other (\(count))")
-    }
-
-    /// "Shoulders 13.8 … Core 1.2"
-    static func spreadText(_ spread: BlockSystemicLoad.MuscleSpread) -> String {
-        "\(spread.most.displayName) \(IOSFormat.setsPerWeek(spread.mostHardSets)) … "
-            + "\(spread.fewest.displayName) \(IOSFormat.setsPerWeek(spread.fewestHardSets))"
-    }
 }
 
 /// A 100 % bar split into parts by their value, 2 pt apart, with rounded ends. Decorative: the

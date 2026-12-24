@@ -15,13 +15,13 @@ struct TrainingCardStackActions {
     let addExercise: () -> Void
     /// ▶︎ on the active `.time` row: starts the hold AND opens the log sheet.
     let startHoldAndLog: (LoggedSet, PlannedExercise) -> Void
-    /// Issue #415: skip a whole exercise — the stack confirms before calling this.
+    /// Issue #415: skip a whole exercise — the card confirms before calling this (issue #1095).
     let skipExercise: (PlannedExercise) -> Void
     /// Issue #415: reverse a skip — no confirmation, non-destructive.
     let unskipExercise: (PlannedExercise) -> Void
     /// Issue #426: opens the exercise's statistics sheet from the card's gear menu.
     let showStatistics: (PlannedExercise) -> Void
-    /// Issue #422: removes an empty gym-added exercise — the stack confirms before calling this.
+    /// Issue #422: removes an empty gym-added exercise — the card confirms before calling this.
     let removeExercise: (PlannedExercise) -> Void
     /// Issue #508: a tap on an open set (log as shown, or open the sheet when it can't).
     let quickLog: (LoggedSet, PlannedExercise) -> Void

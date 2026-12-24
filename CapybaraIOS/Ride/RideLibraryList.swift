@@ -5,11 +5,10 @@ import CapybaraTraining
 /// The interval library as a list (issue #463, mockup "4 · Library: pick a session"): a
 /// search field, category chips as a filter with a sort button beside them (issue #572), and one
 /// row per ride with its structure strip.
-/// Reused by the library screen, the Ride tab (#464) and the block picker (#465). `row` wraps
+/// Reused by the library screen and the block picker (#465); since issue #1094 the Ride tab shows
+/// its three most ridden rides without search and filter (`RideLibraryPicks`). `row` wraps
 /// each `RideLibraryRow` in whatever opens it (a button, or a link on a destination-based stack).
 struct RideLibraryList<Row: View>: View {
-    /// Shows at most this many rows (the Ride tab shows three); nil = all.
-    var limit: Int?
     @ViewBuilder let row: (RideTemplate) -> Row
 
     @Query private var profiles: [AthleteProfile]
@@ -28,12 +27,11 @@ struct RideLibraryList<Row: View>: View {
 
     private var filtered: [RideTemplate] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = sort.sorted(templates).filter { template in
+        return sort.sorted(templates).filter { template in
             (category == nil || template.category == category)
                 && (query.isEmpty || template.name.localizedCaseInsensitiveContains(query)
                     || template.category.title.localizedCaseInsensitiveContains(query))
         }
-        return limit.map { Array(matches.prefix($0)) } ?? matches
     }
 
     var body: some View {
@@ -92,7 +90,7 @@ struct RideLibraryList<Row: View>: View {
             .frame(minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Text("Sort"))
         .accessibilityValue(Text(sortAccessibilityValue))
     }
@@ -120,16 +118,16 @@ struct RideLibraryList<Row: View>: View {
 
 extension RideLibraryList {
     /// Rows as buttons calling `onSelect`; `selectedID` is highlighted.
-    init(limit: Int? = nil, selectedID: String? = nil, onSelect: @escaping (RideTemplate) -> Void)
+    init(selectedID: String? = nil, onSelect: @escaping (RideTemplate) -> Void)
     where Row == AnyView {
-        self.init(limit: limit) { template in
+        self.init { template in
             AnyView(
                 Button {
                     onSelect(template)
                 } label: {
                     RideLibraryRow(template: template, isSelected: template.id == selectedID)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             )
         }
     }

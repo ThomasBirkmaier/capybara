@@ -23,6 +23,8 @@ nonisolated extension ClaudeExchangeFiles {
         /// The athlete folders the last successful run left, by profile id: a renamed athlete's
         /// folder is moved along, a deleted athlete's export files are removed.
         var previousFolders: [UUID: String] = [:]
+        /// The athletes the user deleted since the last successful run: their notebook goes too.
+        var deletedAthletes: Set<UUID> = []
     }
 
     /// One coached athlete's share of an export run (issue #579).
@@ -44,6 +46,8 @@ nonisolated extension ClaudeExchangeFiles {
         var athletes: [UUID: FilesResult] = [:]
         /// The athlete folders now in place, by profile id.
         var folders: [UUID: String] = [:]
+        /// The request's `deletedAthletes`, dealt with.
+        var handledDeletions: Set<UUID> = []
 
         /// Every history in the folder (own and coached) is current.
         var allHistoriesCurrent: Bool {
@@ -83,6 +87,7 @@ nonisolated extension ClaudeExchangeFiles {
         let athletesRoot = folder.appending(path: InterchangeAthlete.foldersDirectory, directoryHint: .isDirectory)
         moveRenamedFolders(request, in: athletesRoot)
         removeDeletedFolders(request, in: athletesRoot)
+        result.handledDeletions = request.deletedAthletes
         for athlete in request.athletes {
             let directory = athletesRoot.appending(path: athlete.folder, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -165,23 +170,24 @@ nonisolated extension ClaudeExchangeFiles {
     }
 
     /// A deleted athlete's export files go, so Claude no longer finds their data; the folder
-    /// itself only when nothing else (its plans) is left in it. Best effort.
+    /// itself only when nothing else (its plans, or the notebook of an athlete who is only missing
+    /// after a restore) is left in it. Best effort.
     private static func removeDeletedFolders(_ request: ExportRequest, in athletesRoot: URL) {
-        let current = Set(request.athletes.map(\.id))
-        let inUse = Set(request.athletes.map { $0.folder.lowercased() })
         let manager = FileManager.default
-        let deleted = request.previousFolders.filter {
-            !current.contains($0.key) && !inUse.contains($0.value.lowercased())
-        }
-        for folder in deleted.values {
-            let directory = athletesRoot.appending(path: folder, directoryHint: .isDirectory)
+        let left = InterchangeAthlete.leftFolders(
+            previous: request.previousFolders,
+            current: Dictionary(request.athletes.map { ($0.id, $0.folder) }) { first, _ in first },
+            deleted: request.deletedAthletes
+        )
+        for entry in left {
+            let directory = athletesRoot.appending(path: entry.folder, directoryHint: .isDirectory)
             for name in [InterchangeCompactExport.contextFileName, InterchangeCompactExport.historyFileName] {
                 removeFile(InterchangeFolderLayout.exportFile(name, in: directory))
             }
             removeFile(directory.appending(path: InterchangeCompactExport.readmeFileName))
             // Issue #662: the coach notebook holds their complaints; it goes with their data.
             let notes = InterchangeFolderLayout.coachNotesFile(in: directory)
-            removeFile(notes)
+            if entry.removesNotebook { removeFile(notes) }
             let coach = notes.deletingLastPathComponent()
             if let left = try? manager.contentsOfDirectory(atPath: coach.path(percentEncoded: false)),
                left.allSatisfy({ $0.hasPrefix(".") }) {

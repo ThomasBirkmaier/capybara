@@ -266,7 +266,8 @@ extension InterchangePlanValidator {
 
         // MARK: Warnings (and the 1RM check, which needs every planned lift first)
 
-        /// Whether the lift has an own 1RM in Settings — never true for a new exercise.
+        /// Whether the lift has an own 1RM in the 1RM history (Progress, on the lift's page) — never
+        /// true for a new exercise.
         func hasSettingsOneRepMax(_ lift: InterchangeExerciseReference) -> Bool {
             if case .existing(let id) = lift { return library.oneRepMaxExerciseIDs.contains(id) }
             return false
@@ -289,12 +290,12 @@ extension InterchangePlanValidator {
                 if hasSettingsOneRepMax(lift) {
                     warning(
                         .missingStartOneRepMax, "block.startOneRepMaxes",
-                        "No start 1RM for \(name) — the block freezes the 1RM from Settings valid at its start."
+                        "No start 1RM for \(name) — the block freezes the 1RM from the 1RM history valid at its start."
                     )
                 } else {
                     error(
                         .missingOneRepMax, "block.startOneRepMaxes",
-                        "\(name) has no 1RM (none in the plan, none in Settings), so no weights can be "
+                        "\(name) has no 1RM (none in the plan, none in the 1RM history), so no weights can be "
                             + "suggested — add a start 1RM."
                     )
                 }

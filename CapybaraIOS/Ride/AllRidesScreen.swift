@@ -99,14 +99,14 @@ struct RideEntryRow: View {
             } label: {
                 RideListRow(ride: day, sport: sport)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         case .imported(let activity):
             Button {
                 router.ridePath.append(.activity(activity.id))
             } label: {
                 ImportedRideRow(activity: activity, sport: sport)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         }
     }
 }
@@ -120,7 +120,7 @@ struct RideListRow: View {
 
     var body: some View {
         RideNameDateRow(
-            title: ride.rideName.isEmpty ? String(localized: "Ride") : ride.rideName,
+            title: ride.rideTitle,
             date: RideHistory.riddenAt(ride),
             details: details,
             sport: sport
@@ -128,14 +128,7 @@ struct RideListRow: View {
     }
 
     /// "45 min · 182 W"
-    private var details: String {
-        var parts: [String] = []
-        if let seconds = ride.rideResult?.durationSeconds ?? ride.durationSeconds {
-            parts.append(RideFormat.minutes(Int(clampingRounded: seconds)))
-        }
-        if let power = ride.rideResult?.avgPower { parts.append("\(Int(clampingRounded: power)) W") }
-        return parts.joined(separator: " · ")
-    }
+    private var details: String { RideFormat.resultLine(ride) }
 }
 
 /// The one-line row of a ride in the Ride tab's lists (issue #1000): the name, the day ("15 Dec",

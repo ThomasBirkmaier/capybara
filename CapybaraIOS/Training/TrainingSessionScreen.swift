@@ -2,8 +2,8 @@ import SwiftUI
 import SwiftData
 import CapybaraTraining
 
-/// Full-screen training mode: header with live stopwatch + KPIs, then, while the session runs,
-/// the calm "now" view (issue #565, `TrainingNowView`): the current exercise as one card, the
+/// Full-screen training mode: one navigation bar with back, the live clock, ⋯ and "Finish"
+/// (issue #1095), then, while the session runs, the calm "now" view (issue #565, `TrainingNowView`): the current exercise as one card, the
 /// other open exercises one tap away, one "Set done" button that turns into the rest. A finished
 /// day and every session History opens show one read-only page instead (`StrengthSessionOverview`,
 /// issue #1030): the summary, then every exercise in the same card as the planned day. Values are
@@ -58,8 +58,12 @@ struct TrainingSessionScreen: View {
     /// The card whose "Exercise statistics" sheet (issue #426) is up; nil = no sheet.
     @State private var statisticsExercise: PlannedExercise?
     @State private var showAddExercise = false
-    @State private var showFinishConfirmation = false
-    @State private var showSkipConfirmation = false
+    @State var showFinishConfirmation = false
+    @State var showSkipConfirmation = false
+    /// Issue #1095: the calendar the ⋯ menu's "Change date" opens.
+    @State var showsDatePicker = false
+    /// Issue #1092: the session was finished on this screen just now, so its page plays its entrance.
+    @State var justFinished = false
     /// Issue #569: the session asked to be deleted, and the reset confirmation.
     @State var dayToDelete: TrainingDay?
     @State var showResetConfirmation = false
@@ -156,7 +160,20 @@ struct TrainingSessionScreen: View {
         ).strength(day, store: store, in: makeCtx(), isReadOnly: isReadOnly)
     }
 
-    /// The header's tick, once a second, for the idle cap (issue #352). Without a live
+    /// A finished day names itself in the bar once its own title has scrolled away, like every
+    /// day page (issue #1099); a running session has its clock there.
+    private var barTitle: String {
+        guard isReadOnly, let day else { return "" }
+        return DayHeading.strengthName(of: day).text
+    }
+
+    /// The idle check's identity: it runs only while this live day has a stopwatch, and starts
+    /// over when that changes.
+    private var idleCheckID: UUID? {
+        isReadOnly || activeState == nil ? nil : dayID
+    }
+
+    /// The idle check's tick, once a second, for the idle cap (issue #352). Without a live
     /// stopwatch there is nothing to cap, so the flow is only built for one.
     private func tick(_ day: TrainingDay, now: Date) {
         guard !isReadOnly, activeState != nil else { return }
@@ -166,7 +183,7 @@ struct TrainingSessionScreen: View {
     /// Moving the date is a log-authority change (like completing a set): assign through the same
     /// package write the Plan tab's week bar uses (`WeekPlan.move`, issue #517), then save via
     /// `touchDay` — never a second save here.
-    private func dateBinding(_ day: TrainingDay) -> Binding<Date> {
+    func dateBinding(_ day: TrainingDay) -> Binding<Date> {
         Binding(
             get: { day.date },
             set: { WeekPlan.move(day, to: $0); touchDay() }
@@ -175,7 +192,7 @@ struct TrainingSessionScreen: View {
 
     /// The date can only move between the adjacent training days — bounds derived from every
     /// OTHER day across the owning block's cycles (nil block = no siblings = unbounded).
-    private var dateBounds: (lower: Date?, upper: Date?) {
+    var dateBounds: (lower: Date?, upper: Date?) {
         guard let day, let block = day.cycle?.block else { return (nil, nil) }
         // Ride days (issue #446) are a separate track and may share a date with strength.
         let others = block.allDays
@@ -203,71 +220,62 @@ struct TrainingSessionScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let day {
                 // Issue #1030: a finished day and History show one page, summary and sets together,
-                // headed like every day page (issue #1032), with Reopen where the stopwatch was.
+                // headed like every day page (issue #1032); Reopen sits in the ⋯ menu (issue #1095).
                 if isReadOnly {
                     StrengthSessionOverview(
                         day: day,
                         suggestion: { exercise, set in suggestion(for: exercise, set: set, on: day.date) },
-                        onReopen: readOnly ? nil : { reopen(day) }
+                        playsEntrance: justFinished
                     )
                 } else {
-                    // Performance review N2: walk the block's days once per pass, not once per bound.
-                    let bounds = dateBounds
-                    SessionHeaderView(
-                        date: dateBinding(day),
-                        dateRangeLower: bounds.lower,
-                        dateRangeUpper: bounds.upper,
-                        state: activeState,
-                        lastActivity: day.latestCompletedAt,
-                        isFinished: day.status == .completed,
-                        canSkip: day.status == .planned,
-                        readOnly: readOnly,
-                        onFinish: { finishTapped(day) },
-                        onSkip: { showSkipConfirmation = true },
-                        onReopen: { reopen(day) },
-                        onTick: { tick(day, now: $0) }
-                    )
-                    .padding(.horizontal, CapyTheme.screenMargin)
-                    .padding(.top, CapyTheme.space12)
-                    .padding(.bottom, CapyTheme.space12)
+                    // Issue #1095: no header row of its own; back, clock, ⋯ and Finish share the
+                    // navigation bar, as on the ride, so the current set starts at the top.
                     sessionCards(day)
                 }
             } else {
-                CapyEmptyState.page("Training day not found", message: "It may have been deleted.")
+                CapyEmptyState.page("Session not found", message: "It may have been deleted.")
                     .onAppear(perform: healStrandedSession)
             }
         }
         .background(CapyTheme.background)
         .environment(\.loadCurves, loadCurves)
         // Issue #389: pushed onto whichever tab opened it — hides that tab's tab bar ("no tab bar
-        // in the gym") and this screen's own navigation-bar BACKGROUND only, deliberately not the
-        // bar itself (`.toolbar(.hidden, for: .navigationBar)` would also disable the interactive
-        // pop gesture). An inline, untitled bar over a hidden background still supplies the
-        // standard back chevron and the native edge-swipe — the visible, standard way out this
-        // issue asks for in place of the old swipe-down-to-dismiss sheet.
+        // in the gym"), deliberately not the navigation bar (`.toolbar(.hidden, for:
+        // .navigationBar)` would also disable the interactive pop gesture). An inline bar supplies
+        // the standard back chevron and the native edge-swipe — the visible, standard way out this
+        // issue asks for in place of the old swipe-down-to-dismiss sheet. It keeps the system's
+        // blur over what scrolls under it, so the clock (issue #1095) never stands on other text.
         .toolbar(.hidden, for: .tabBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle("")
+        .capyCollapsingTitle(barTitle)
         // Issues #392, #445, #513: Add to Calendar, Send to Strava and the block report share one
-        // trailing menu on this navigation bar — the standard iOS home for a share action —
-        // independent of `SessionHeaderView`'s own `actionCluster`/`readOnly` gate, so read-only
-        // (History) export follows for free.
+        // trailing menu on this navigation bar — the standard iOS home for a share action — shown
+        // for every finished day, so read-only (History) export follows for free.
         .trainingShareMenu(day: day)
-        // Issue #569: reset an accidental start, or delete the session.
+        // Issue #1095: the session's one head, as on the ride: back, the clock in the middle, ⋯
+        // (date, skip, reset, delete; Reopen once finished) and "Finish" at the trailing edge.
+        // None of it while a reset still lays the rows out (live review K-10).
         .toolbar {
-            if let day {
+            if let day, !isResetPending {
+                if !isReadOnly {
+                    ToolbarItem(placement: .principal) {
+                        SessionClock(state: activeState, lastActivity: day.latestCompletedAt)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { manageMenu(day) }
+                if !isReadOnly {
+                    ToolbarItem(placement: .topBarTrailing) { finishButton(day) }
+                }
             }
         }
-        .sessionDeleteConfirmation($dayToDelete)
-        .confirmationDialog("Reset this session?", isPresented: $showResetConfirmation, titleVisibility: .visible) {
-            Button("Reset session", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                if let day { resetStart(day) }
+        // Issue #352: once a second while the stopwatch is there, the idle cap is checked (and
+        // persisted, guarded idempotent), screen on or off, without a view of its own to drive it.
+        .task(id: idleCheckID) {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let day else { return }
+                tick(day, now: Date())
             }
-        } message: {
-            Text("Logged sets, the stopwatch and the start time are discarded. The session is planned again.")
         }
         // Live review K-10: waits for a reset still running on this day, then lays the rows out.
         .task(id: isResetPending) {
@@ -313,32 +321,10 @@ struct TrainingSessionScreen: View {
             },
             content: { target in logSheet(for: target) }
         )
+        // The take-overs stay on the screen: a set's comes from the closing log sheet or a tap on
+        // a bar, not from one button that is always there (issue #1095 review).
         .confirmationDialog(
-            "Finish workout?",
-            isPresented: $showFinishConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Finish — open sets stay unlogged") {
-                if let day { finish(day) }
-            }
-            Button("Keep training", role: .cancel) {}
-        } message: {
-            Text("Some sets are not completed yet.")
-        }
-        .confirmationDialog(
-            "Skip this session?",
-            isPresented: $showSkipConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Skip — mark as missed"), role: .destructive) {
-                if let day { skip(day) }
-            }
-            Button(String(localized: "Keep training"), role: .cancel) {}
-        } message: {
-            Text("This session will be marked as missed and won't count toward your training.")
-        }
-        .confirmationDialog(
-            "Another session is running",
+            "Pause the other session and log this set?",
             isPresented: Binding(
                 get: { pendingTakeOver != nil },
                 set: { if !$0 { pendingTakeOver = nil } }
@@ -346,23 +332,23 @@ struct TrainingSessionScreen: View {
             titleVisibility: .visible,
             presenting: pendingTakeOver
         ) { target in
-            Button("Log set and pause the other session") {
+            Button("Log set") {
                 pendingTakeOver = nil
                 confirmTakeOver(target)
             }
         } message: { _ in
-            Text("Its time is kept on that day and continues when you log its next set.")
+            Text("Its time is kept and runs on with its next set.")
         }
         .confirmationDialog(
-            "Another session is running",
+            "Pause the other session and start?",
             isPresented: $showStartTakeOver,
             titleVisibility: .visible
         ) {
-            Button("Start and pause the other session") {
+            Button("Start") {
                 armStopwatch(at: Date())
             }
         } message: {
-            Text("Its time is kept on that day and continues when you log its next set.")
+            Text("Its time is kept and runs on with its next set.")
         }
         .overlay(alignment: .bottom) {
             if quickLogged != nil {
@@ -387,7 +373,7 @@ struct TrainingSessionScreen: View {
                     sourceReps: prompt.sourceReps,
                     sourceRPE: prompt.sourceRPE,
                     onAdopt: { adoptOneRM(prompt) },
-                    onDismiss: { withAnimation(.easeOut(duration: 0.2)) { pendingOneRMPrompt = nil } }
+                    onDismiss: { withAnimation(CapyTheme.Motion.tap) { pendingOneRMPrompt = nil } }
                 )
                 .transition(.opacity)
                 .zIndex(1)
@@ -433,22 +419,28 @@ struct TrainingSessionScreen: View {
     /// their variations via base × factor, see `OneRepMax`). Gym-added exercises
     /// (plannedSets 0) never get one: their plan is the editable per-set target
     /// (`WeightSuggestion.range` would bail on reps 0 anyway; this states the intent).
-    /// `set` selects THIS row's plan (per-set reps/RPE); nil falls back to the exercise base.
-    /// Thin wrapper around `SessionSuggestions.range`, supplying this screen's `@Query` results
-    /// and settings as explicit parameters.
+    /// `set` selects THIS row's plan (per-set reps/RPE), read after the sets before it that day
+    /// (issue #1091); nil falls back to the exercise base. Thin wrapper around
+    /// `SessionSuggestions.range`, supplying this screen's `@Query` results and settings as
+    /// explicit parameters.
     func suggestion(
         for exercise: PlannedExercise, set: LoggedSet? = nil, on date: Date
     ) -> WeightSuggestion.Range? {
-        let plan = set.map { exercise.plan(forSet: $0.setIndex) } ?? exercise.baseSetPlan
-        return suggestion(for: exercise, plan: plan, on: date)
+        let plan = set.map { exercise.plan(for: $0) } ?? exercise.baseSetPlan
+        let priorSets = set.map { SetPosition.priorSets(beforeRow: $0.setIndex, of: exercise) } ?? 0
+        return SessionSuggestions.range(
+            for: exercise, plan: plan, allMetrics: allMetrics, snapshots: snapshots,
+            block: day?.cycle?.block, date: date, increment: prefs.effectiveStepKg, curves: loadCurves,
+            priorSets: priorSets
+        )
     }
 
-    func suggestion(
-        for exercise: PlannedExercise, plan: SetPlan, on date: Date
-    ) -> WeightSuggestion.Range? {
-        SessionSuggestions.range(
-            for: exercise, plan: plan, allMetrics: allMetrics, snapshots: snapshots,
-            block: day?.cycle?.block, date: date, increment: prefs.effectiveStepKg, curves: loadCurves
+    /// The 1RM the planned weights of `exercise` derive from on `date` (issue #1091: the day-form
+    /// hint reads the day's level against it).
+    func plannedOneRM(for exercise: PlannedExercise, on date: Date) -> Double? {
+        SessionSuggestions.plannedOneRM(
+            for: exercise, allMetrics: allMetrics,
+            snapshot: PhysiologyResolver.snapshot(for: date, in: snapshots), block: day?.cycle?.block
         )
     }
 
@@ -512,7 +504,7 @@ struct TrainingSessionScreen: View {
         }
         if let day, store.model.pending[set.id] != nil,
            let record = store.amend(set, exercise: exercise, day: day, in: makeCtx()) {
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(CapyTheme.Motion.tap) {
                 pendingOneRMPrompt = OneRMPrompt(
                     exerciseId: record.exerciseId, exerciseName: record.exerciseName,
                     newValue: record.newValue, currentValue: record.currentValue,
@@ -590,6 +582,7 @@ extension TrainingSessionScreen {
             currentID: scrolledExerciseID,
             previousID: previousExerciseID,
             suggestionForSet: { exercise, set in suggestion(for: exercise, set: set, on: day.date) },
+            oneRMFor: { exercise in plannedOneRM(for: exercise, on: day.date) },
             actions: cardStackActions(day),
             onSelect: { exercise in selectExercise(exercise, in: day) },
             weightStepKg: prefs.effectiveStepKg,
@@ -631,7 +624,7 @@ extension TrainingSessionScreen {
     }
 
     /// Finish asks first while sets are still open.
-    private func finishTapped(_ day: TrainingDay) {
+    func finishTapped(_ day: TrainingDay) {
         if TrainingSessionModel.hasOpenSets(day) {
             showFinishConfirmation = true
         } else {
@@ -653,6 +646,8 @@ extension TrainingSessionScreen {
     /// its summary with every set below.
     func completeDay(_ day: TrainingDay) {
         flow(day).finish(now: Date())
+        // Issue #1092: the page that replaces the session draws its check and comes up once.
+        justFinished = true
         // Issue #958: the finished session is felt.
         CapyHaptics.play(.sessionFinished)
         RestTimerController.shared.endSession(dayID: dayID)
@@ -673,7 +668,7 @@ extension TrainingSessionScreen {
 
     /// Escape hatch for an accidental finish: back to editable. The stopwatch resumes where it
     /// stopped, unless another running day holds it (`StrengthSessionFlow.reopen`).
-    private func reopen(_ day: TrainingDay) {
+    func reopen(_ day: TrainingDay) {
         flow(day).reopen(now: Date())
     }
 }

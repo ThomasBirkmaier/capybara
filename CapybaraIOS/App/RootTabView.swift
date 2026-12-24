@@ -102,7 +102,7 @@ enum ProgressRoute: Hashable {
     /// `ExerciseEditScreen` for one exercise, from the pencil on its page (issue #1011).
     case editExercise(UUID)
     /// `BlockOverviewScreen` of the running block (issue #595: its one way in; #980).
-    case statistics(UUID)
+    case blockOverview(UUID)
     /// A page behind the block page's tiles (issue #980), via `AppRouter.openBlockPage(_:of:)`.
     case blockPage(UUID, BlockPage)
     /// `ProgressLoadScreen`: the training load in detail (issue #594).
@@ -138,19 +138,23 @@ final class AppRouter {
     /// `persistsSelection`, so a one-off `-openPlanning` run can't stick the app on Plan.
     var selectedTab: AppTab {
         didSet {
+            if let returnTrip, !returnTrip.stands(whileShowing: selectedTab) { self.returnTrip = nil }
             guard AppTabRouting.shouldPersist(
                 persistsSelection: persistsSelection, newTab: selectedTab, oldTab: oldValue
             ) else { return }
             UserDefaults.standard.set(selectedTab.rawValue, forKey: AppTabRouting.selectedTabKey)
         }
     }
+    /// Issue #1147: where Back from the page a tab-switching link opened leads, until the athlete
+    /// picks another tab or leaves that page some other way (`TabReturnTrip`).
+    @ObservationIgnored var returnTrip: TabReturnTrip?
     var workoutRoute: WorkoutRoute?
     /// The tab whose `NavigationStack` hosts the pushed `workoutRoute` (issue #389) — stamped
     /// from `selectedTab` in `openWorkout`, so the tab that opened the session is the one that
     /// pushes it. `nil` alongside `workoutRoute == nil` means no session is pushed anywhere.
     var workoutTab: AppTab?
     /// A ride day whose live route should open on the ride screen, ready to start (issue #485):
-    /// set by "Ride now", taken by that route when it appears.
+    /// set by "Start ride" (the ride day or Today), taken by that route when it appears.
     var readyRideDayID: UUID?
 
     /// Each tab's own `NavigationStack` path (issue #389 routing fix) — the single explicit
@@ -165,11 +169,15 @@ final class AppRouter {
     /// Issue #515: Settings is a sheet behind the gear on Today (issue #572), no longer a tab.
     var isSettingsPresented = false
     /// Issue #980: the last review the block page computed per block, which the pages behind it
-    /// read instead of computing it again. Not observed: writing it redraws nothing.
-    @ObservationIgnored var blockReviews: [UUID: BlockReview.Review] = [:]
+    /// read instead of computing it again, with what it was computed for (`BlockReviewReader`).
+    /// Not observed: writing it redraws nothing.
+    @ObservationIgnored var blockReviews: [UUID: CachedBlockReview] = [:]
     /// Issue #579: the coached athlete being deleted, from the moment their screen pops until the
     /// delete has run; the Plan tab hides their row meanwhile and runs the delete.
     var deletingAthleteID: UUID?
+    /// Issue #1114: the block a plan import is changing while its page lies below a started session.
+    /// The page can't close then, so it reads none of the days the import deletes.
+    private(set) var blockBeingImported: UUID?
     /// Issue #714: the coached athlete the Progress tab shows, nil for the own profile. Not
     /// persisted, so every launch starts on the own profile; its pushed screens read it too.
     var progressAthleteID: UUID?
@@ -252,8 +260,12 @@ final class AppRouter {
 
     /// Whether the shared stopwatch slot belongs to `dayID`.
     private static func holdsStopwatch(_ dayID: UUID) -> Bool {
+        WorkoutStopwatchSlot.owns(storedDayID: stopwatchDayID, forDayID: dayID)
+    }
+
+    private static var stopwatchDayID: UUID? {
         let raw = UserDefaults.standard.string(forKey: ActiveWorkoutState.storageKey) ?? ""
-        return WorkoutStopwatchSlot.owns(storedDayID: ActiveWorkoutState.decode(raw)?.dayId, forDayID: dayID)
+        return ActiveWorkoutState.decode(raw)?.dayId
     }
 
     /// Whether `tab`'s path still carries a training session.
@@ -302,10 +314,12 @@ final class AppRouter {
     /// block (it used to push a second, read-only day list onto the Today tab). A Plan path that
     /// already starts at this block is kept, so screens the athlete left open there stay.
     func openBlockInPlan(_ blockID: UUID) {
+        let origin = selectedTab
         selectedTab = .planning
         if planningPath.first != .block(blockID) {
             planningPath = [.block(blockID)]
         }
+        beginReturnTrip(from: origin)
     }
 
     /// Issue #1013: a week on the block page's "Done" page opens the block's sessions in the
@@ -322,7 +336,10 @@ final class AppRouter {
             planningPath.removeSubrange(planningPath.index(after: index)...)
             return
         }
+        let origin = selectedTab
         selectedTab = .planning
+        // Issue #1147: Back from the page it lands on leads back to the "Done" page in Progress.
+        defer { beginReturnTrip(from: origin) }
         guard !planningPath.contains(target), !planningHoldsRunningSession else { return }
         planningPath = coachedAthleteID.map { [.coachedAthlete($0), target] } ?? [target]
     }
@@ -350,10 +367,10 @@ final class AppRouter {
 
     /// Whether the Plan tab's path holds a session whose day owns the stopwatch, which a route
     /// change there must never pop.
-    private var planningHoldsRunningSession: Bool {
-        planningPath.contains { route in
-            if case .workout(let workout) = route { Self.holdsStopwatch(workout.dayID) } else { false }
-        }
+    private var planningHoldsRunningSession: Bool { planningPath.contains { Self.isRunningSession($0) } }
+
+    private static func isRunningSession(_ route: PlanningRoute) -> Bool {
+        if case .workout(let workout) = route { holdsStopwatch(workout.dayID) } else { false }
     }
 
     /// Issue #1016: a coached athlete's progress, from their page in Plan: the Progress tab with
@@ -370,19 +387,54 @@ final class AppRouter {
     /// lift's 1RM entries are on its page, so the hint opens "Exercises" (on "Trained", where it
     /// starts, issue #1026): every main lift, and the plus whose menu tracks another exercise (#1034).
     func openProgressLifts() {
+        let origin = selectedTab
         selectedTab = .progress
         progressAthleteID = nil
         progressPath = [.exercises]
+        beginReturnTrip(from: origin)
     }
 
     /// Shows a block just imported from a Claude plan (issue #442): the Plan tab with the block
-    /// pushed as its only level. Replacing the path is a pop of whatever was pushed there before —
-    /// a training session hosted on Planning is minimized exactly as by its back chevron.
+    /// pushed as its only level, whatever was pushed there before.
     /// Opens block `blockID` in the Plan tab; a coached athlete's block (issue #579) on top of
     /// that athlete's screen, so Back leads to them.
+    /// A path whose session holds the stopwatch is never popped (issue #1114, as in
+    /// `openBlockReview`): the block goes on top of it.
     func openPlanningBlock(_ blockID: UUID, coachedAthleteID: UUID? = nil) {
         selectedTab = .planning
+        if planningHoldsRunningSession {
+            if planningPath.last != .block(blockID) { planningPath.append(.block(blockID)) }
+            return
+        }
         planningPath = coachedAthleteID.map { [.coachedAthlete($0), .block(blockID)] } ?? [.block(blockID)]
+    }
+
+    /// Issue #1114: whether the session on screen stays when the app would open another place by
+    /// itself (`AppTabRouting.staysOnSession`).
+    var staysOnSession: Bool {
+        AppTabRouting.staysOnSession(
+            sessionDayID: workoutRoute?.dayID, sessionTab: workoutTab, selectedTab: selectedTab,
+            stopwatchDayID: Self.stopwatchDayID
+        )
+    }
+
+    /// Before a plan import changes block `blockID`: closes its pages in the Plan tab, but never
+    /// the page of a session whose stopwatch has been started, nor those below it (issue #1114).
+    /// The block's own page below that session shows nothing until `importEnded()`.
+    func closePlanPages(ofBlock blockID: UUID) {
+        func showsBlock(_ route: PlanningRoute) -> Bool { route == .block(blockID) || route == .earlierBlock(blockID) }
+        let kept = AppTabRouting.planPagesKept(
+            pageCount: planningPath.count,
+            blockPages: planningPath.indices.filter { showsBlock(planningPath[$0]) },
+            session: planningPath.firstIndex { Self.isRunningSession($0) }
+        )
+        if kept < planningPath.count { planningPath.removeSubrange(kept...) }
+        if planningPath.contains(where: { showsBlock($0) }) { blockBeingImported = blockID }
+    }
+
+    /// The import sheet is gone: the pages it hid show their block again.
+    func importEnded() {
+        blockBeingImported = nil
     }
 
     /// Pops the Plan stack to just below the first screen of block `blockID`, before it is closed or
@@ -493,32 +545,49 @@ struct RootTabView: View {
         _router = State(initialValue: appRouter)
     }
 
-    var body: some View {
+    /// Review 22: only a running session holds Claude's plans back, not a finished one's page.
+    /// Outside `body`, which is already at the edge of what the type checker solves in time.
+    private var mayOfferPlans: Bool {
+        AppTabRouting.mayOfferPlans(workoutStateRaw: workoutStateRaw, rideStateRaw: rideStateRaw)
+    }
+
+    /// The four tabs, apart from `body`'s long chain of modifiers so each type-checks in time.
+    @ViewBuilder private var tabs: some View {
         @Bindable var router = router
         TabView(selection: $router.selectedTab) {
             // Issue #512: the first tab is "Today"; `AppTab.start` keeps its persisted raw value.
+            // Issue #1097: every tab's first page leads back to a session that isn't in sight.
             Tab("Today", systemImage: "house", value: AppTab.start) {
                 NavigationStack(path: $router.startPath) {
                     TodayScreen()
+                        .sessionResumeBar(on: .start)
                 }
             }
             Tab("Plan", systemImage: "calendar", value: AppTab.planning) {
                 NavigationStack(path: $router.planningPath) {
                     PlanningScreen()
+                        .sessionResumeBar(on: .planning)
                 }
             }
             Tab("Ride", systemImage: "bicycle", value: AppTab.ride) {
                 NavigationStack(path: $router.ridePath) {
                     RideTabScreen()
+                        .sessionResumeBar(on: .ride)
                 }
             }
             // Issue #520: "Is it working?"
             Tab("Progress", systemImage: "chart.line.uptrend.xyaxis", value: AppTab.progress) {
                 NavigationStack(path: $router.progressPath) {
                     ProgressScreen()
+                        .sessionResumeBar(on: .progress)
                 }
             }
         }
+    }
+
+    var body: some View {
+        @Bindable var router = router
+        tabs
         // Issue #558: a restore replaces every model, so the tabs are built afresh after it (no
         // screen keeps reading a deleted one); `willReplaceData` below empties the paths first.
         // Issue #954: a newly applied color scheme builds them afresh too, so every color
@@ -530,7 +599,7 @@ struct RootTabView: View {
             if !isOpen, !router.isSettingsPresented { applyThemeSelection() }
         }
         // Issue #894: a failed save or a backup failing for days shows above every tab.
-        .storageNotices(backup: trainingBackup) { router.isSettingsPresented = true }
+        .storageNotices(backup: trainingBackup)
         // Issue #515: Settings behind the gear on Today (issue #572). Plain, unbound stack (issue #399,
         // finding 4) — Settings has no session opener and no block page.
         // Issue #954: a scheme picked in Settings › Appearance applies once Settings has closed.
@@ -542,7 +611,6 @@ struct RootTabView: View {
                 .environment(trainingBackup)
                 .environment(sensors)
         }
-        .tint(CapyTheme.systemTint(for: themeStore.applied))
         .environment(router)
         .environment(claudeExchange)
         .environment(coachNotes)
@@ -566,6 +634,8 @@ struct RootTabView: View {
             ActivityImportSheet()
                 .environment(activityImport)
         }
+        // After the last sheet, so every sheet above draws its buttons in the scheme's tint.
+        .tint(CapyTheme.systemTint(for: themeStore.applied))
         // Issue #641: a sheet that comes up at launch (a plan waiting in the exchange folder) ends
         // the launch intro instead of sliding up over it.
         .onChange(of: claudeExchange.pendingPlan != nil || activityImport.isSheetPresented) { _, shows in
@@ -573,10 +643,16 @@ struct RootTabView: View {
         }
         // "Open in Capybara" for a `.capyplan` (Claude app, Files, AirDrop), or an activity file.
         .onOpenURL { url in
-            // Issue #962: a tap on the "This week" widget opens Today.
+            // Issue #1093: a tap on the Lock Screen widget starts today's session.
+            if WeekSnapshot.isTodaysSessionLink(url) {
+                TodaysSessionOpener.shared.request()
+                return
+            }
+            // Issue #962: a tap on the "This week" widget opens Today. Issue #1114: not away from a
+            // started session; leaving a ride's screen ends its recording.
             if WeekSnapshot.isTodayLink(url) {
                 launchIntro?.skip()
-                router.selectedTab = .start
+                if !router.staysOnSession { router.selectedTab = .start }
                 return
             }
             guard url.isFileURL else { return }
@@ -588,6 +664,9 @@ struct RootTabView: View {
                 claudeExchange.openPlanFile(url)
             }
         }
+        // Issue #1093: "Start today's session" from the Lock Screen, Control Center, the Action
+        // button, Siri or Shortcuts.
+        .opensTodaysSession(router: router, launchIntro: launchIntro)
         .task {
             activityImport.onImported = { [trainingBackup, modelContext] changed in
                 trainingBackup.markSeriesChanged(changed)
@@ -615,7 +694,9 @@ struct RootTabView: View {
             RestTimerController.shared.endStaleSessions(
                 activeDayID: ActiveWorkoutState.decode(workoutStateRaw)?.dayId
             )
-            if router.workoutRoute == nil { claudeExchange.scanForPlans() }
+            if mayOfferPlans {
+                claudeExchange.scanForPlans()
+            }
             #if DEBUG
             claudeExchange.offerDemoReplacementPlan()
             #endif
@@ -628,7 +709,7 @@ struct RootTabView: View {
         }
         // Each tab's own path is the single source of truth for what's pushed on it (issue #389);
         // once a pop (back chevron, interactive swipe, or Finish/Skip's `dismiss()`) removes the
-        // training session's entry, mirror that into `workoutRoute`/`workoutTab` so the peek bar,
+        // training session's entry, mirror that into `workoutRoute`/`workoutTab` so the resume bar,
         // `SessionPeekResolver`, and the pause/resume `onChange` below stay correct. Auto-finish
         // (issue #43) never pops — the path still carries `.workout`, so `stillPresent` stays
         // true and this is a no-op, matching "finishes in place."
@@ -641,17 +722,21 @@ struct RootTabView: View {
         .onChange(of: rideStateRaw) { _, raw in
             if raw.isEmpty { runFollowUpsHeldBySession() }
         }
-        .onChange(of: router.startPath) { _, new in
+        .onChange(of: router.startPath) { old, new in
             router.workoutRoutePopped(stillPresent: new.containsWorkout, tab: .start)
+            router.pathChanged(on: .start, from: old.count, to: new.count)
         }
-        .onChange(of: router.planningPath) { _, new in
+        .onChange(of: router.planningPath) { old, new in
             router.workoutRoutePopped(stillPresent: new.containsWorkout, tab: .planning)
+            router.pathChanged(on: .planning, from: old.count, to: new.count)
         }
-        .onChange(of: router.ridePath) { _, new in
+        .onChange(of: router.ridePath) { old, new in
             router.workoutRoutePopped(stillPresent: new.containsWorkout, tab: .ride)
+            router.pathChanged(on: .ride, from: old.count, to: new.count)
         }
-        .onChange(of: router.progressPath) { _, new in
+        .onChange(of: router.progressPath) { old, new in
             router.workoutRoutePopped(stillPresent: new.containsWorkout, tab: .progress)
+            router.pathChanged(on: .progress, from: old.count, to: new.count)
         }
         // Issue #441: flush a pending (debounced) Claude-exchange export before suspension, and
         // (#558) write the backup if anything changed. The stopwatch deliberately doesn't react to
@@ -673,7 +758,7 @@ struct RootTabView: View {
                 RideFingerprintRefresher.shared.refresh(modelContext)
                 refreshCoachNotes()
                 Task { await InstallExpiryReminderScheduler.refresh() }
-                if router.workoutRoute == nil {
+                if mayOfferPlans {
                     claudeExchange.scanForPlans(returningToForeground: fromBackground)
                 }
             case .inactive:
@@ -687,7 +772,7 @@ struct RootTabView: View {
         .onChange(of: claudeExchange.lastExportAt) { _, _ in refreshCoachNotes() }
         .onChange(of: router.workoutRoute) { old, new in
             // Swipe-down minimizes rather than ends the session (issue #178): pause the shared
-            // stopwatch slot so Start's peek bar shows a frozen, not ticking, elapsed time.
+            // stopwatch slot so the tabs' resume bar shows a frozen, not ticking, elapsed time.
             // Finish/Skip already clear `workoutStateRaw` before nil-ing the route, so this is a
             // no-op for them. Read-only sessions (opened from History) never pause/peek.
             // Issue #569: opening another day's session replaces the route in one step.
@@ -715,9 +800,11 @@ struct RootTabView: View {
 
     /// Drives the import sheet from `ClaudeExchangeController.pendingPlan`; dismissing it without an
     /// import (Discard, swipe-down) discards the plan — a no-op after "Create block" cleared it.
+    /// While Settings is up the sheet waits (review 59): a plan picked or pasted there closes
+    /// Settings (`ClaudeExchangeScreen`), and the offer comes up once it has gone.
     private var pendingPlanBinding: Binding<PendingClaudePlan?> {
         Binding(
-            get: { claudeExchange.pendingPlan },
+            get: { router.isSettingsPresented ? nil : claudeExchange.pendingPlan },
             set: { newValue in
                 if newValue == nil { claudeExchange.discardPendingPlan() }
             }
@@ -769,7 +856,7 @@ struct RootTabView: View {
     /// Issue #720: before a plan replaces a block's days, every screen showing the block or one of
     /// its days closes, so none reads a day the import deletes.
     private func closeScreens(ofBlock blockID: UUID) {
-        router.popPlanning(belowBlock: blockID)
+        router.closePlanPages(ofBlock: blockID)
         let descriptor = FetchDescriptor<TrainingBlock>(predicate: #Predicate { $0.id == blockID })
         guard let block = (try? modelContext.fetch(descriptor))?.first else { return }
         for day in block.allDays { router.closeScreens(ofDay: day.id) }
@@ -777,9 +864,9 @@ struct RootTabView: View {
 
     /// Issue #762: before a revision changes a running block, the block's planning screens and the
     /// screens of the days it touches close. A session running on another day of the block (which
-    /// the revision may not touch) keeps its screen outside the Plan tab.
+    /// the revision may not touch) keeps its screen.
     private func closeScreens(ofBlock blockID: UUID, days dayIDs: Set<UUID>) {
-        router.popPlanning(belowBlock: blockID)
+        router.closePlanPages(ofBlock: blockID)
         for dayID in dayIDs { router.closeScreens(ofDay: dayID) }
     }
 
@@ -792,13 +879,16 @@ struct RootTabView: View {
     /// After the import sheet is gone: open the imported block, and offer the next plan file
     /// waiting in the folder (never over a running training session).
     private func importSheetDismissed() {
+        router.importEnded()
         openImportedBlockIfNeeded()
         if router.workoutRoute == nil { claudeExchange.offerNextPlanIfWaiting() }
     }
 
+    /// Issue #1114: not away from a started session; the block is in the Plan tab then.
     private func openImportedBlockIfNeeded() {
         guard let importedBlock else { return }
         self.importedBlock = nil
+        guard !router.staysOnSession else { return }
         router.openPlanningBlock(importedBlock.blockID, coachedAthleteID: importedBlock.coachedAthleteID)
     }
 

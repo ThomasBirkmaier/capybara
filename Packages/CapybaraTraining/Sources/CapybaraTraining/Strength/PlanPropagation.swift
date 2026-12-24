@@ -21,46 +21,60 @@ nonisolated public enum PlanChange: Equatable, Sendable {
     case step(exerciseID: UUID, field: Field, index: Int, delta: Int)
     /// The same step on every set of the exercise (the card's one-line "sets × reps @ RPE").
     case stepAll(exerciseID: UUID, field: Field, delta: Int)
-    case toggleAMRAP(exerciseID: UUID, index: Int)
+    /// The AMRAP flag set on one set, or on every set for a `nil` index (the wheel sheet's
+    /// switch). Replayed as the value, not as a flip, so a later week that already matches stays
+    /// as it is.
+    case setAMRAP(exerciseID: UUID, index: Int?, isOn: Bool)
 }
 
 /// The edits of one planning session on a day, in order. Edits to an exercise added in the same
 /// session are folded into its add (the add copies the finished exercise), so nothing is applied
 /// twice. The fold goes by the planned exercise edited (`PlannedExercise.id`), so an edit of an
 /// exercise that was already on the day is kept even when the same catalog exercise was added too.
+/// Each edit remembers which of the day's slots of its exercise it was made on
+/// (`PlannedExercise.occurrence`), so an exercise planned twice (a top set and a back-off) is
+/// changed in the same slot in the coming weeks (review 16).
 nonisolated public struct PlanChangeLog: Equatable, Sendable {
-    public private(set) var changes: [PlanChange] = []
+    /// One recorded edit and the slot of its exercise it was made on (0 = the first).
+    public struct Entry: Equatable, Sendable {
+        public let change: PlanChange
+        public let occurrence: Int
+    }
+
+    public private(set) var entries: [Entry] = []
 
     public init() {}
 
-    public var isEmpty: Bool { changes.isEmpty }
+    public var changes: [PlanChange] { entries.map(\.change) }
 
-    public mutating func clear() { changes.removeAll() }
+    public var isEmpty: Bool { entries.isEmpty }
+
+    public mutating func clear() { entries.removeAll() }
 
     /// Records `change`, made on the planned exercise `plannedID` (ignored for an add, which
-    /// names its own).
-    public mutating func record(_ change: PlanChange, on plannedID: UUID? = nil) {
+    /// names its own), the `occurrence`-th slot of its exercise on the day before the change.
+    public mutating func record(_ change: PlanChange, on plannedID: UUID? = nil, occurrence: Int = 0) {
         if case .addExercise = change {
-            changes.append(change)
+            entries.append(Entry(change: change, occurrence: 0))
             return
         }
         guard let plannedID, let index = addIndex(of: plannedID) else {
-            changes.append(change)
+            entries.append(Entry(change: change, occurrence: occurrence))
             return
         }
         switch change {
         case let .replaceExercise(_, to):
-            changes[index] = .addExercise(plannedID: plannedID, exerciseID: to)
+            entries[index] = Entry(change: .addExercise(plannedID: plannedID, exerciseID: to), occurrence: 0)
         case .removeExercise:
-            changes.remove(at: index)
+            entries.remove(at: index)
         default:
             break
         }
     }
 
     private func addIndex(of plannedID: UUID) -> Int? {
-        changes.lastIndex {
-            if case let .addExercise(id, _) = $0 { return id == plannedID }
+        entries.lastIndex {
+            if case let .addExercise(id, _) = $0.change { return id == plannedID }
             return false
         }
     }
@@ -86,20 +100,15 @@ public enum PlanPropagation {
         }
     }
 
-    /// The days a change to `day` is offered for: the strength day in the same place (n-th
-    /// strength day of its week) of every later week of the block that is still planned and holds
-    /// no training data. Rides and trained days are never touched.
+    /// The days a change to `day` is offered for: the same strength session
+    /// (`WeekCounterpart.strengthDay`) of every later week of the block that
+    /// holds no training record. Rides and trained days are never touched.
     public static func targetDays(after day: TrainingDay) -> [TrainingDay] {
         guard !day.isCycling, let cycle = day.cycle, let block = cycle.block else { return [] }
-        let strength = cycle.sortedDays.filter { !$0.isCycling && $0.rideOrigin == nil }
-        guard let slot = strength.firstIndex(where: { $0.id == day.id }) else { return [] }
         return block.sortedCycles
             .filter { $0.sortOrder > cycle.sortOrder }
-            .compactMap { later in
-                let days = later.sortedDays.filter { !$0.isCycling && $0.rideOrigin == nil }
-                return days.indices.contains(slot) ? days[slot] : nil
-            }
-            .filter { $0.status == .planned && !BlockPlanner.holdsTrainingData($0) }
+            .compactMap { WeekCounterpart.strengthDay(matching: day, in: $0) }
+            .filter { !$0.hasTrainingRecord }
     }
 
     /// Applies `log` to every target day of `source` and saves once. Returns how many days
@@ -113,8 +122,8 @@ public enum PlanPropagation {
         var changedDays = 0
         for target in targetDays(after: source) {
             var changed = false
-            for change in log.changes {
-                let fitted = apply(change, to: target, from: source, context: context, helpers)
+            for entry in log.entries {
+                let fitted = apply(entry, to: target, from: source, context: context, helpers)
                 changed = changed || fitted
             }
             if changed { changedDays += 1 }
@@ -125,31 +134,34 @@ public enum PlanPropagation {
 
     /// Applies one change to one day; false when it didn't fit.
     private static func apply(
-        _ change: PlanChange, to day: TrainingDay, from source: TrainingDay,
+        _ entry: PlanChangeLog.Entry, to day: TrainingDay, from source: TrainingDay,
         context: ModelContext, _ helpers: Context
     ) -> Bool {
+        let change = entry.change
         switch change {
         case let .addExercise(plannedID, exerciseID):
-            guard firstPlanned(exerciseID, in: day) == nil,
+            // An exercise the day already has as often as the edited day isn't added again; one
+            // planned once more there (a back-off next to the top set) is (review 16).
+            guard slots(of: exerciseID, in: day).count < slots(of: exerciseID, in: source).count,
                   let original = source.exercises.first(where: { $0.id == plannedID }) else { return false }
             copy(original, to: day, context: context)
             return true
         case let .removeExercise(id):
-            guard let planned = firstPlanned(id, in: day) else { return false }
+            guard let planned = slot(id, entry.occurrence, in: day) else { return false }
             day.exercises.removeAll { $0.id == planned.id }
             context.delete(planned)
             return true
         case let .replaceExercise(from, to):
-            guard let planned = firstPlanned(from, in: day), let replacement = helpers.exercise(to) else {
+            guard let planned = slot(from, entry.occurrence, in: day), let replacement = helpers.exercise(to) else {
                 return false
             }
-            replace(planned, with: replacement, helpers)
+            PlanSlotEdit.applyReplacement(planned, with: replacement, context: context)
             return true
         case let .addSet(id), let .removeSet(id, _), let .step(id, _, _, _), let .stepAll(id, _, _),
-             let .toggleAMRAP(id, _):
-            guard let planned = firstPlanned(id, in: day),
+             let .setAMRAP(id, _, _):
+            guard let planned = slot(id, entry.occurrence, in: day),
                   let updated = setPlans(after: change, on: planned, helpers) else { return false }
-            planned.updateSetPlans(updated)
+            PlanSlotEdit.updateSetPlans(planned, to: updated, context: context)
             return true
         }
     }
@@ -170,8 +182,8 @@ public enum PlanPropagation {
             return stepped(planned, field: field, index: index, delta: delta, helpers)
         case let .stepAll(_, field, delta):
             return steppingAll(planned, field: field, delta: delta, weightStep: helpers.weightStep(planned))
-        case let .toggleAMRAP(_, index):
-            return PlanEditor.togglingAMRAP(in: plans, at: index)
+        case let .setAMRAP(_, index, isOn):
+            return PlanEditor.settingAMRAP(in: plans, at: index, to: isOn)
         case .addExercise, .removeExercise, .replaceExercise:
             return nil
         }
@@ -213,23 +225,15 @@ public enum PlanPropagation {
         }
     }
 
-    private static func firstPlanned(_ exerciseID: UUID, in day: TrainingDay) -> PlannedExercise? {
-        day.sortedExercises.first { $0.exercise?.id == exerciseID }
+    /// The slots of the catalog exercise `exerciseID` on `day`, in their order.
+    private static func slots(of exerciseID: UUID, in day: TrainingDay) -> [PlannedExercise] {
+        day.sortedExercises.filter { $0.exercise?.id == exerciseID }
     }
 
-    /// Same rules as the planner's own "Replace exercise": a weight planned for another load mode
-    /// doesn't carry over (#430); a time or reps target is seeded only when the slot has none.
-    private static func replace(_ planned: PlannedExercise, with replacement: Exercise, _ helpers: Context) {
-        if let previous = planned.exercise, previous.load != replacement.load {
-            planned.clearPlannedWeights()
-        }
-        planned.exercise = replacement
-        if SetTarget.needsHoldSeed(currentDuration: planned.plannedDurationManual, target: replacement.target) {
-            planned.plannedDurationManual = replacement.holdSeedSeconds
-        }
-        if SetTarget.needsRepsSeed(currentReps: planned.plannedReps, target: replacement.target) {
-            planned.plannedReps = 8
-        }
+    /// The `occurrence`-th slot of `exerciseID` on `day`; nil when the day has fewer.
+    private static func slot(_ exerciseID: UUID, _ occurrence: Int, in day: TrainingDay) -> PlannedExercise? {
+        let slots = slots(of: exerciseID, in: day)
+        return slots.indices.contains(occurrence) ? slots[occurrence] : nil
     }
 
     private static func copy(_ original: PlannedExercise, to day: TrainingDay, context: ModelContext) {
@@ -242,6 +246,7 @@ public enum PlanPropagation {
         planned.plannedWeightManual = original.plannedWeightManual
         planned.plannedDurationManual = original.plannedDurationManual
         planned.setPlanOverrides = original.setPlanOverrides
+        planned.note = original.note
         planned.sortOrder = (day.sortedExercises.last?.sortOrder ?? -1) + 1
         planned.day = day
         day.exercises.append(planned)

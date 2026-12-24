@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the athlete stands against the focus (issue #658): the "Where you stand" card in
+/// Where the athlete stands against the focus (issue #658): the "Focus" card in
 /// Progress and the `focus` section of the context file. Pure; the inputs come from the existing
 /// building blocks (the estimated 1RMs of `ExerciseHistory` without deload weeks, the rides'
 /// 20-minute bests and the weeks of `TrainingLoad`).
@@ -52,7 +52,8 @@ nonisolated public struct FocusStanding: Equatable, Sendable {
     nonisolated public struct Item: Equatable, Sendable, Identifiable {
         public var subject: Subject
         public var entry: AthleteFocus.Entry
-        /// Since when the stance applies: the entry's `since`, else when the focus was applied.
+        /// Since when the stance applies: the entry's `since`, else the focus's `from`, else when
+        /// the focus was applied.
         public var since: Date
         public var current: Mark?
         /// False when `current` is older than the last six weeks.
@@ -264,9 +265,11 @@ nonisolated public struct FocusStanding: Equatable, Sendable {
         liftSamples: [UUID: [ProgressTrend.Sample]], liftEstimates: [UUID: Estimate] = [:],
         rides: [RideMark], rideEstimate: RideEstimate? = nil, weeks: [WeekCounts], now: Date, calendar: Calendar
     ) -> FocusStanding {
+        // Issue #1146: an entry without its own `since` counts from the focus's start day.
+        let start = focus.from ?? appliedAt
         var items = focus.lifts.map { lift -> Item in
             var result = item(
-                .lift(lift.exerciseId), entry: lift.entry, appliedAt: appliedAt,
+                .lift(lift.exerciseId), entry: lift.entry, appliedAt: start,
                 samples: liftSamples[lift.exerciseId] ?? [], now: now
             )
             if let estimate = liftEstimates[lift.exerciseId] {
@@ -282,7 +285,7 @@ nonisolated public struct FocusStanding: Equatable, Sendable {
         }
         if let ride = focus.ride {
             let samples = rides.map { ProgressTrend.Sample(date: $0.date, value: Double($0.twentyMinutes)) }
-            var result = item(.ride, entry: ride, appliedAt: appliedAt, samples: samples, now: now)
+            var result = item(.ride, entry: ride, appliedAt: start, samples: samples, now: now)
             if let rideEstimate {
                 result.current = Mark(value: rideEstimate.value, date: rideEstimate.date)
                 result.currentIsRecent = rideEstimate.isRecent

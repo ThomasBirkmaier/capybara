@@ -43,7 +43,8 @@ struct PlanActualKPIView: View {
     }
 
     private var extraWorkAccessibilityLabel: String {
-        "\(summary.extraExercises) extra exercises, \(summary.extraSets) extra sets beyond the plan"
+        let exercises = CountText.exercises(summary.extraExercises)
+        return String(localized: "\(exercises) and \(CountText.sets(summary.extraSets)) beyond the plan")
     }
 
     // MARK: - Tint

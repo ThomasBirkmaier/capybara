@@ -2,8 +2,9 @@ import SwiftUI
 import CapybaraTraining
 
 /// One session in a week strip (design language §6 "Week strip", issue #956): a fine 30 pt
-/// circle in the session's data color (`strength` or `ride`). Done is a 15 % fill with the
-/// symbol in the full color; planned (and today's) only a 1.25 pt ring at 55 %; missed rings in
+/// circle in the session's data color (`strength` or `ride`). Done is a full disc with the
+/// symbol in the ground's color (issue #1068: the former 15 % fill was hard to tell from the
+/// ring); planned (and today's) only a 1.25 pt ring at 55 %; missed rings in
 /// the caution yellow; skipped is a `faint` ring with an ✕. Today itself is marked at the date
 /// (`capyWeekDayLabel(isToday:)`), not on the session.
 struct CapyWeekMark: View {
@@ -33,7 +34,7 @@ struct CapyWeekMark: View {
 
     private var fill: Color {
         switch state {
-        case .done: color.opacity(0.15)
+        case .done: color
         case .missed: CapyTheme.caution.opacity(0.14)
         case .planned, .today, .skipped: .clear
         }
@@ -50,7 +51,8 @@ struct CapyWeekMark: View {
 
     private var foreground: Color {
         switch state {
-        case .done, .planned, .today: color
+        case .done: CapyTheme.background
+        case .planned, .today: color
         case .missed: CapyTheme.cautionText
         case .skipped: CapyTheme.muted
         }

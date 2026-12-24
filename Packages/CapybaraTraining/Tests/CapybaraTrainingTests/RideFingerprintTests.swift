@@ -105,4 +105,22 @@ struct RideFingerprintTests {
         #expect(!read.isCurrent)
         #expect(RideFingerprint(data: Data("{}".utf8)) == nil)
     }
+
+    /// Code review E5: the check of every imported ride at launch reads the version from the end
+    /// of the blob instead of decoding it, and gives the answer the decoded fingerprint gives.
+    @Test("A current blob is recognised without decoding, an older one is not current")
+    func sr_a9c8703d_ak_vbd8_currentWithoutDecoding() throws {
+        let fingerprint = RideFingerprint(series: series(), distanceMeters: 19_200)
+        let data = try #require(fingerprint.encoded())
+        #expect(String(decoding: data.suffix(12), as: UTF8.self) == "\"version\":\(RideFingerprint.currentVersion)}")
+        #expect(RideFingerprint.isCurrent(data: data))
+        #expect(RideFingerprint.isCurrent(data: try #require(RideFingerprint().encoded())))
+        var first = fingerprint
+        first.version = 1
+        #expect(!RideFingerprint.isCurrent(data: try #require(first.encoded())))
+        var newer = fingerprint
+        newer.version = RideFingerprint.currentVersion + 1
+        #expect(!RideFingerprint.isCurrent(data: try #require(newer.encoded())))
+        #expect(!RideFingerprint.isCurrent(data: Data("{}".utf8)))
+    }
 }

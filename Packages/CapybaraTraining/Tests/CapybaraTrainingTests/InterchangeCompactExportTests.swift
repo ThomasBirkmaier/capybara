@@ -88,6 +88,21 @@ struct InterchangeCompactExportTests {
         #expect(history.blocks.map(\.holdsFreeRides) == [nil, true])
     }
 
+    @Test("The free-rides container never stands in for the latest closed block")
+    func sr_c88d9f6b_ak_wbkn_containerIsNoClosedBlock() throws {
+        var export = try snapshot()
+        let active = try #require(export.blocks.first)
+        let day: TimeInterval = 86_400
+        let finished = try variant(of: active, id: 6, status: .closed, startDate: active.startDate - 60 * day)
+        // Closed too, and it starts on its first free ride, after the finished block.
+        var container = try variant(of: active, id: 7, status: .closed, startDate: active.startDate - 5 * day)
+        container.holdsFreeRides = true
+        export.blocks = [finished, container]
+
+        let context = Compact.context(from: export, generation: 1, historyGeneration: nil, historyCurrent: false)
+        #expect(context.blocks.map(\.id) == [finished.id])
+    }
+
     // MARK: - Rows
 
     @Test("Sets become rows; log times are seconds since the start; empty notes drop out")

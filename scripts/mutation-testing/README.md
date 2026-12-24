@@ -67,5 +67,5 @@ A surviving mutant is not always a missing test. Some change nothing that matter
 
 ## Scope
 
-The logic folders of the package (`SCOPE_DIRS` in the script). Models, persistence and the
+Every folder of the package but those in `EXCLUDED_DIRS` (models and persistence). The
 pure data tables of the exercise catalog and FIT categories are left out.

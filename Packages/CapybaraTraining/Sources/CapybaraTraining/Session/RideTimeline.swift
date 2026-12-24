@@ -125,6 +125,23 @@ nonisolated public struct ActiveRideState: Codable, Equatable, Sendable {
     public var heartRateBrake: HeartRateBrake.Memory?
     /// Issue #936: what the heart-rate hold did on this ride; nil before its first check.
     public var heartRateHold: HeartRateHold.Memory?
+    /// Issue #1112: a reopened ride ridden again: what the day held before this start, so a
+    /// discarded or shorter new ride gives it back. nil on a first ride.
+    public var reopened: ReopenedRide?
+
+    /// Issue #1112: what a reopened ride's day held before it was started again: the targets
+    /// and form changes its saved result was ridden with, and the form it was scaled with.
+    nonisolated public struct ReopenedRide: Codable, Equatable, Sendable {
+        public var segments: [RideSegment]
+        public var formChanges: [RideFormChange]
+        public var scaling: AppliedRideScaling?
+
+        public init(segments: [RideSegment], formChanges: [RideFormChange], scaling: AppliedRideScaling?) {
+            self.segments = segments
+            self.formChanges = formChanges
+            self.scaling = scaling
+        }
+    }
 
     public init(
         dayId: UUID, skips: [TimeInterval] = [], lastSeenRunning: Date? = nil,

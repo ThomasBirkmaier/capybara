@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import CapybaraTraining
 
 /// The detail page behind the block page's "Load" tile (issues #977, #980): one column per
@@ -7,18 +6,13 @@ import CapybaraTraining
 /// load as a dashed mark and the deload week named; then the hard sets per muscle on one axis and,
 /// below, the full list of muscle groups with their per-muscle half sheet.
 ///
-/// Self-contained over `blockID` (its own queries, filtered to the block's athlete like
-/// `BlockReviewReader`), so the block page opens it through `AppRouter.openBlockPage(_:of:)`.
+/// Reads the block's review through `BlockReviewReader` like the other block pages, so its
+/// `systemicLoad` and `hardSets` are the ones the "Load" tile shows.
 struct SystemicLoadScreen: View {
     let blockID: UUID
 
-    @Query private var blocks: [TrainingBlock]
-    @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
-    @Query private var allPhysiology: [StrengthSnapshot]
     var prefs = WeightUnitPreference()
 
-    @State private var summary: BlockSystemicLoad.Summary?
-    @State private var hardSets: TonnageDistribution.Result = .empty
     @State private var selectedGroup: GroupSelection?
 
     private struct GroupSelection: Identifiable {
@@ -26,61 +20,24 @@ struct SystemicLoadScreen: View {
         var id: Int { index }
     }
 
-    private var block: TrainingBlock? { blocks.first { $0.id == blockID } }
-
-    private static let explanation = String(localized: """
-        Systemic load: how much a hard set (RPE 7 or more) taxes the whole body beyond the muscles it \
-        trains. Each exercise has a value from 0.05 (lateral raise) to 1.0 (squat), weighted by the \
-        set's RPE. The mean per training week leaves out deload weeks.
-        """)
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
-                if let summary {
+        BlockReviewReader(blockID: blockID) { _, review in
+            BlockPageScroll {
+                if let summary = review.systemicLoad {
                     weeksCard(summary)
                 }
-                if hardSets.total > 0 {
-                    musclesCard
+                if review.hardSets.total > 0 {
+                    musclesCard(review.hardSets)
                 }
-                Text(Self.explanation)
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                    .padding(.horizontal, CapyTheme.space4)
             }
-            .padding(.horizontal, CapyTheme.screenMargin)
-            .padding(.top, CapyTheme.space8)
-            .padding(.bottom, CapyTheme.sectionGap)
+            .sheet(item: $selectedGroup) { selection in
+                MuscleGroupDetailSheet(
+                    result: review.hardSets, groupIndex: selection.index, unit: prefs.unit, measure: .hardSets
+                )
+            }
         }
-        .background(CapyTheme.background)
         .navigationTitle("Systemic load")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $selectedGroup) { selection in
-            MuscleGroupDetailSheet(
-                result: hardSets, groupIndex: selection.index, unit: prefs.unit, measure: .hardSets
-            )
-        }
-        .onAppear(perform: refresh)
-    }
-
-    private func refresh() {
-        guard let block else {
-            summary = nil
-            hardSets = .empty
-            return
-        }
-        let profileID = block.profile?.id
-        let snapshots = allPhysiology.filter { $0.profile?.id == profileID }
-        summary = BlockSystemicLoad.summary(
-            of: block,
-            blocks: blocks.filter { $0.profile?.id == profileID },
-            allMetrics: allMetrics,
-            snapshots: snapshots
-        )
-        hardSets = TonnageDistribution.distribution(
-            days: block.allDays, allMetrics: allMetrics, snapshots: snapshots,
-            increment: prefs.effectiveStepKg, values: .actual, measure: .hardSets
-        )
     }
 
     // MARK: - Weeks
@@ -89,8 +46,15 @@ struct SystemicLoadScreen: View {
         let leading = summary.breakdown(leading: SystemicLoadStyle.leadingCount).leading
         return CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                HStack(alignment: .firstTextBaseline) {
+                // What systemic load is, behind an ⓘ beside the title like the other cards (#1009).
+                HStack(spacing: 0) {
                     StatsCardTitle("Per week")
+                    CapyInfoButton(
+                        "What systemic load means",
+                        lines: "How much a hard set (RPE 7 or more) taxes the whole body beyond its muscles.",
+                        "Each exercise has a value from 0.05 (lateral raise) to 1.0 (squat), weighted by RPE.",
+                        "The mean per training week leaves out deload weeks."
+                    )
                     Spacer(minLength: CapyTheme.space8)
                     Text("\(IOSFormat.systemicLoad(summary.perWeek)) per training week")
                         .font(.capyCaption)
@@ -115,7 +79,7 @@ struct SystemicLoadScreen: View {
 
     // MARK: - Muscles
 
-    private var musclesCard: some View {
+    private func musclesCard(_ hardSets: TonnageDistribution.Result) -> some View {
         CapyRowGroup {
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
                 // #1009: what the band means, behind an ⓘ beside the title.
@@ -129,6 +93,8 @@ struct SystemicLoadScreen: View {
                 MuscleSetStrip(hardSets: hardSets)
                     .frame(height: 44)
             }
+            // The strip's readout box reaches down over the first rows of the list.
+            .zIndex(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, CapyTheme.cardPadding)
             .padding(.top, CapyTheme.cardPadding)
@@ -189,7 +155,9 @@ private struct DashedMark: View {
 
 /// One column per week of the block: the done load stacked by the leading exercises (bottom up,
 /// the most load at the bottom) and the rest on top, the planned load as a dashed mark across the
-/// column. Each column is one accessibility element with its numbers.
+/// column. Each column is one accessibility element with its numbers. Touch and hold, then move,
+/// reads a week's numbers like every other chart (issue #865): its exercises, the rest, done and
+/// planned.
 private struct SystemicLoadWeekColumns: View {
     let summary: BlockSystemicLoad.Summary
     let leadingIDs: [UUID]
@@ -197,28 +165,85 @@ private struct SystemicLoadWeekColumns: View {
     private static let labelHeight: CGFloat = 16
     private static let columnGap: CGFloat = 8
 
+    private var scale: Double {
+        max(summary.weeks.map { max($0.done, $0.planned) }.max() ?? 0, 0.001) * 1.08
+    }
+
     var body: some View {
-        let scale = max(summary.weeks.map { max($0.done, $0.planned) }.max() ?? 0, 0.001) * 1.08
+        let scale = self.scale
         GeometryReader { proxy in
             let chartHeight = max(0, proxy.size.height - Self.labelHeight - CapyTheme.space4)
-            HStack(alignment: .bottom, spacing: Self.columnGap) {
-                ForEach(Array(summary.weeks.enumerated()), id: \.element.id) { index, week in
-                    VStack(spacing: CapyTheme.space4) {
+            VStack(spacing: CapyTheme.space4) {
+                HStack(alignment: .bottom, spacing: Self.columnGap) {
+                    ForEach(Array(summary.weeks.enumerated()), id: \.element.id) { index, week in
                         column(week, scale: scale, height: chartHeight)
+                            .frame(maxWidth: .infinity)
                             .frame(height: chartHeight, alignment: .bottom)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(verbatim: accessibilityText(week, index: index)))
+                    }
+                }
+                .frame(height: chartHeight)
+                .canvasReadout(sized: { fraction, size in readout(at: fraction, width: size.width, scale: scale) })
+                HStack(spacing: Self.columnGap) {
+                    ForEach(Array(summary.weeks.enumerated()), id: \.element.id) { index, week in
                         Text(verbatim: label(week, index: index))
                             .font(.capyMicro)
                             .foregroundStyle(CapyTheme.muted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity)
                             .frame(height: Self.labelHeight)
                     }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: accessibilityText(week, index: index)))
                 }
+                .accessibilityHidden(true)
             }
         }
+    }
+
+    /// The centre of each column as a fraction of the width, the same layout as the `HStack`.
+    private func centres(width: CGFloat) -> [Double] {
+        let count = summary.weeks.count
+        guard count > 0, width > 0 else { return [] }
+        let columnWidth = max(0, (width - Self.columnGap * CGFloat(count - 1)) / CGFloat(count))
+        return (0..<count).map { index in
+            Double((CGFloat(index) * (columnWidth + Self.columnGap) + columnWidth / 2) / width)
+        }
+    }
+
+    /// The week nearest the finger: each named exercise and the rest with their load, then done
+    /// (a dot on the column's top) and planned (a dot on the dashed mark).
+    private func readout(at fraction: Double, width: CGFloat, scale: Double) -> ChartReadoutContent<Double>? {
+        let centres = centres(width: width)
+        guard let index = ChartReadout.nearestIndex(to: fraction, in: centres) else { return nil }
+        let week = summary.weeks[index]
+        let segments = summary.segments(of: week, for: leadingIDs)
+        let names = summary.breakdown(leading: SystemicLoadStyle.leadingCount).leading.map(\.name)
+        var rows: [ChartReadoutRow] = zip(names, segments.named).enumerated().compactMap { offset, entry in
+            entry.1 > 0
+                ? ChartReadoutRow(entry.0, IOSFormat.systemicLoad(entry.1), color: SystemicLoadStyle.fill(offset))
+                : nil
+        }
+        if segments.rest > 0 {
+            rows.append(ChartReadoutRow(
+                String(localized: "Other"), IOSFormat.systemicLoad(segments.rest), color: SystemicLoadStyle.restFill
+            ))
+        }
+        let top = { (value: Double) -> Double in 1 - min(value / scale, 1) }
+        rows.append(ChartReadoutRow(
+            String(localized: "Done"), IOSFormat.systemicLoad(week.done), color: CapyTheme.ink,
+            y: week.done > 0 ? top(week.done) : nil
+        ))
+        if week.planned > 0 {
+            rows.append(ChartReadoutRow(
+                String(localized: "Plan"), IOSFormat.systemicLoad(week.planned), color: CapyTheme.muted,
+                y: top(week.planned)
+            ))
+        }
+        return ChartReadoutContent(
+            x: centres[index], title: label(week, index: index), rows: rows,
+            isPeak: TouchDetent.isPeak(week.done, in: summary.weeks.map(\.done))
+        )
     }
 
     private func label(_ week: BlockSystemicLoad.Week, index: Int) -> String {
@@ -258,19 +283,27 @@ private struct SystemicLoadWeekColumns: View {
 
 /// Every muscle group's hard sets per week as a dot on one axis from 0 to 20 (further when a
 /// muscle gets more), the band from 10 to 20 drawn quietly behind, the most and the fewest named.
-/// Decorative for VoiceOver: the list below carries the same numbers.
+/// Decorative for VoiceOver: the list below carries the same numbers. Touch and hold, then move,
+/// names the muscles under the finger with their sets (issue #865), every dot that overlaps the
+/// nearest one, so a cluster can be told apart.
 private struct MuscleSetStrip: View {
     let hardSets: TonnageDistribution.Result
 
     private static let dot: CGFloat = 10
 
+    private var groups: [TonnageDistribution.GroupSlice] { hardSets.groups.filter { $0.group != nil } }
+    private var top: Double { max(20, (groups.map(\.tonnage).max() ?? 0).rounded(.up)) }
+
+    /// Where a value's dot centre sits in a strip `total` points wide.
+    private func position(_ value: Double, total: CGFloat) -> CGFloat {
+        Self.dot / 2 + max(1, total - Self.dot) * CGFloat(min(value, top) / top)
+    }
+
     var body: some View {
-        let groups = hardSets.groups.filter { $0.group != nil }
-        let top = max(20, (groups.map(\.tonnage).max() ?? 0).rounded(.up))
+        let groups = self.groups
         let spread = BlockSystemicLoad.muscleSpread(hardSets)
         GeometryReader { proxy in
-            let width = max(1, proxy.size.width - Self.dot)
-            let x = { (value: Double) -> CGFloat in Self.dot / 2 + width * CGFloat(min(value, top) / top) }
+            let x = { (value: Double) -> CGFloat in position(value, total: proxy.size.width) }
             ZStack(alignment: .topLeading) {
                 Capsule()
                     .fill(CapyTheme.surfaceRaised)
@@ -296,7 +329,32 @@ private struct MuscleSetStrip: View {
                 }
             }
         }
+        .canvasReadout(sized: { fraction, size in readout(at: fraction, size: size) })
         .accessibilityHidden(true)
+    }
+
+    /// The muscles at the dot nearest the finger: that one and every dot it overlaps, most sets first.
+    private func readout(at fraction: Double, size: CGSize) -> ChartReadoutContent<Double>? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let groups = self.groups
+        let centres = groups.map { Double(position($0.tonnage, total: size.width)) }
+        guard let index = ChartReadout.nearestIndex(to: fraction * size.width, in: centres) else { return nil }
+        let rows = groups.indices
+            .filter { abs(centres[$0] - centres[index]) < Double(Self.dot) }
+            .sorted { groups[$0].tonnage > groups[$1].tonnage }
+            .compactMap { other -> ChartReadoutRow? in
+                groups[other].group.map { group in
+                    ChartReadoutRow(
+                        group.displayName, IOSFormat.setsPerWeek(groups[other].tonnage),
+                        color: CapyTheme.strength, y: Double(Self.dot / 2 / size.height)
+                    )
+                }
+            }
+        guard !rows.isEmpty else { return nil }
+        return ChartReadoutContent(
+            x: centres[index] / Double(size.width), title: String(localized: "Hard sets per week"), rows: rows,
+            isPeak: TouchDetent.isPeak(groups[index].tonnage, in: groups.map(\.tonnage))
+        )
     }
 
     private func marker(_ name: String, at position: CGFloat, width: CGFloat) -> some View {

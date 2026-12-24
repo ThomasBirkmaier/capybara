@@ -53,7 +53,7 @@ struct CoachedAthletesSection: View {
                                 card: false
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.capyPress)
                     }
                 }
             }
@@ -95,6 +95,7 @@ struct CoachedAthletesSection: View {
         guard !Task.isCancelled else { return }
         do {
             let events = try AthleteRoster.deleteCoachedAthlete(id, container: modelContext.container)
+            ClaudeExchangeController.deletedAthletes.insert(id)
             events.forEach { calendarSync.removeEvent(identifier: $0) }
         } catch {
             failure = Failure(
@@ -147,6 +148,7 @@ struct AthleteNameSheet: View {
                     .submitLabel(.done)
                     .focused($focused)
                     .onSubmit(save)
+                    .capyListRow()
             }
             .textCase(nil)
             .capyListBackground()
@@ -186,7 +188,6 @@ struct CoachedAthleteScreen: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
-    @Environment(CalendarSync.self) private var calendarSync
     @Environment(ClaudeExchangeController.self) private var exchange
     @Query private var profiles: [AthleteProfile]
     @Query private var blocks: [TrainingBlock]
@@ -273,9 +274,19 @@ struct CoachedAthleteScreen: View {
                     Label("Delete athlete", systemImage: "trash")
                 }
             } label: {
-                Label("Athlete actions", systemImage: "ellipsis.circle")
+                Label("Athlete actions", systemImage: "ellipsis")
             }
             .disabled(athlete == nil)
+            // Issue #1098: the question hangs on the menu that asked it.
+            .confirmationDialog(
+                "Delete “\(athlete?.name ?? "")”?",
+                isPresented: $showDelete,
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) { deleteAthlete() }
+            } message: {
+                Text("Their blocks, 1RMs and exercises go for good; your own training stays.")
+            }
         }
     }
 
@@ -296,32 +307,6 @@ struct CoachedAthleteScreen: View {
             }
             .sheet(item: $sharedFile) { file in
                 ShareSheet(activityItems: [file.url])
-            }
-            .scheduleBlockDialog(request: $scheduleRequest).startEarlyDialog(request: $startEarlyRequest)
-            .confirmationDialog(
-                "Delete “\(athlete?.name ?? "")”?",
-                isPresented: $showDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Delete athlete", role: .destructive) { deleteAthlete() }
-            } message: {
-                Text("""
-                    Their blocks, 1RMs and exercises are deleted. This can't be undone. \
-                    Your own training is not affected.
-                    """)
-            }
-            .confirmationDialog(
-                "Delete “\(blockToDelete?.name ?? "")”?",
-                isPresented: Binding(get: { blockToDelete != nil }, set: { if !$0 { blockToDelete = nil } }),
-                titleVisibility: .visible,
-                presenting: blockToDelete
-            ) { block in
-                Button("Delete block", role: .destructive) { delete(block) }
-            } message: { _ in
-                Text("""
-                    All weeks and days of this block are deleted. This can't be undone. \
-                    The 1RM history is kept.
-                    """)
             }
             .alert(
                 "That didn't work.",
@@ -385,7 +370,7 @@ struct CoachedAthleteScreen: View {
             .capyGroupRow()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityElement(children: .combine)
     }
 
@@ -440,7 +425,7 @@ struct CoachedAthleteScreen: View {
                         if index > 0 {
                             CapyRowDivider()
                         }
-                        EarlierBlockRow(block: block, card: false) { blockToDelete = block }
+                        EarlierBlockRow(block: block, card: false)
                     }
                 }
             }
@@ -469,7 +454,7 @@ struct CoachedAthleteScreen: View {
                 card: false
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .contextMenu {
             BlockScheduleMenuButtons(
                 block: block, onSchedule: { scheduleRequest = block }, onStartEarly: { startEarlyRequest = block }
@@ -480,6 +465,8 @@ struct CoachedAthleteScreen: View {
                 Label("Delete block", systemImage: "trash")
             }
         }
+        .blockDeleteQuestion(block, pending: $blockToDelete)
+        .blockScheduleQuestions(for: block, schedule: $scheduleRequest, startEarly: $startEarlyRequest)
     }
 
     // MARK: - Actions
@@ -514,11 +501,5 @@ struct CoachedAthleteScreen: View {
             router.progressPath = []
             router.progressAthleteID = nil
         }
-    }
-
-    private func delete(_ block: TrainingBlock) {
-        CapyHaptics.play(.deleteConfirmed)
-        router.delete(block, context: modelContext, calendarSync: calendarSync)
-        blockToDelete = nil
     }
 }

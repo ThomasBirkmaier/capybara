@@ -13,6 +13,8 @@ struct BackupScreen: View {
     /// The backup read from the folder and waiting for the confirmation.
     @State private var pendingRestore: TrainingBackupController.LoadedBackup?
     @State private var loadingEntry: String?
+    /// Issue #1098: the row that was tapped, where the restore question appears.
+    @State private var restoreEntryID: String?
     @State private var restoredAt: Date?
     /// Issue #637: asking before the missing curves are given up.
     @State private var confirmStopWaiting = false
@@ -45,25 +47,6 @@ struct BackupScreen: View {
                 backup.selectFolder(url)
             }
             .ignoresSafeArea()
-        }
-        .confirmationDialog(
-            "Replace all data on this iPhone?",
-            isPresented: restoreDialogBinding,
-            titleVisibility: .visible,
-            presenting: pendingRestore
-        ) { candidate in
-            Button("Replace with backup", role: .destructive) {
-                if backup.restore(candidate) { restoredAt = candidate.backup.createdAt }
-                pendingRestore = nil
-            }
-            Button("Cancel", role: .cancel) {
-                pendingRestore = nil
-            }
-        } message: { candidate in
-            Text(verbatim: Self.restoreMessage(
-                candidate.backup.summary,
-                missingSeries: candidate.missingSeriesCount, expectedSeries: candidate.expectedSeriesCount
-            ))
         }
         .onAppear {
             backup.refreshBackups()
@@ -188,12 +171,7 @@ struct BackupScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
-                """
-                The rides stay with their summary. Only do this when their files are gone for good: \
-                curves that turn up later aren't put back.
-                """
-            )
+            Text("The rides keep their summary; curves that turn up later aren't put back.")
         }
     }
 
@@ -204,19 +182,7 @@ struct BackupScreen: View {
                     .capyListRow()
             }
             ForEach(backup.backups) { entry in
-                Button {
-                    load(entry)
-                } label: {
-                    HStack(spacing: CapyTheme.space12) {
-                        Text(verbatim: entry.date.formatted(date: .abbreviated, time: .shortened))
-                        Spacer(minLength: 0)
-                        if loadingEntry == entry.id {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(!backup.canRestore || loadingEntry != nil)
-                .capyListRow()
+                entryRow(entry)
             }
         } header: {
             Text("Restore")
@@ -235,19 +201,7 @@ struct BackupScreen: View {
     private var safetyCopySection: some View {
         Section {
             ForEach(backup.safetyCopies) { entry in
-                Button {
-                    load(entry)
-                } label: {
-                    HStack(spacing: CapyTheme.space12) {
-                        Text(verbatim: entry.date.formatted(date: .abbreviated, time: .shortened))
-                        Spacer(minLength: 0)
-                        if loadingEntry == entry.id {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(!backup.canRestore || loadingEntry != nil)
-                .capyListRow()
+                entryRow(entry)
             }
         } header: {
             Text("Kept before a restore")
@@ -256,10 +210,48 @@ struct BackupScreen: View {
         }
     }
 
+    /// A backup or a kept copy; a tap reads it, then the question to replace everything asks at
+    /// this row (issue #1098), where the finger is.
+    private func entryRow(_ entry: TrainingBackupFiles.Entry) -> some View {
+        Button {
+            load(entry)
+        } label: {
+            HStack(spacing: CapyTheme.space12) {
+                Text(verbatim: entry.date.formatted(date: .abbreviated, time: .shortened))
+                Spacer(minLength: 0)
+                if loadingEntry == entry.id {
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(!backup.canRestore || loadingEntry != nil)
+        .capyListRow()
+        .confirmationDialog(
+            "Replace all data on this iPhone?",
+            isPresented: restoreDialogBinding(for: entry),
+            titleVisibility: .visible,
+            presenting: pendingRestore
+        ) { candidate in
+            Button("Replace", role: .destructive) {
+                if backup.restore(candidate) { restoredAt = candidate.backup.createdAt }
+                pendingRestore = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRestore = nil
+            }
+        } message: { candidate in
+            Text(verbatim: Self.restoreMessage(
+                candidate.backup.summary,
+                missingSeries: candidate.missingSeriesCount, expectedSeries: candidate.expectedSeriesCount
+            ))
+        }
+    }
+
     // MARK: - Actions
 
     private func load(_ entry: TrainingBackupFiles.Entry) {
         loadingEntry = entry.id
+        restoreEntryID = entry.id
         restoredAt = nil
         Task {
             pendingRestore = await backup.loadBackup(entry)
@@ -267,8 +259,12 @@ struct BackupScreen: View {
         }
     }
 
-    private var restoreDialogBinding: Binding<Bool> {
-        Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })
+    /// The restore question of `entry`'s row: up once its backup is read.
+    private func restoreDialogBinding(for entry: TrainingBackupFiles.Entry) -> Binding<Bool> {
+        Binding(
+            get: { pendingRestore != nil && restoreEntryID == entry.id },
+            set: { if !$0 { pendingRestore = nil } }
+        )
     }
 
     // MARK: - Values
@@ -357,21 +353,27 @@ struct BackupScreen: View {
 
     private static func baseRestoreMessage(_ summary: TrainingBackup.Summary) -> String {
         let date = summary.createdAt.formatted(date: .abbreviated, time: .shortened)
+        let blocks = CountText.blocks(summary.blockCount)
+        let sessions = summary.completedDayCount == 1
+            ? String(localized: "1 finished session")
+            : String(localized: "\(summary.completedDayCount) finished sessions")
+        let sets = CountText.sets(summary.loggedSetCount)
         // Issue #592: imported activities are named only when the backup has any.
         guard summary.activityCount > 0 else {
             return String(
                 localized: """
-                The backup from \(date) holds \(summary.blockCount) blocks, \(summary.completedDayCount) \
-                finished sessions and \(summary.loggedSetCount) sets. Everything on this iPhone now is \
-                replaced by it.
+                The backup from \(date) holds \(blocks), \(sessions) and \(sets). Everything on this \
+                iPhone now is replaced by it.
                 """
             )
         }
+        let activities = summary.activityCount == 1
+            ? String(localized: "1 imported activity")
+            : String(localized: "\(summary.activityCount) imported activities")
         return String(
             localized: """
-            The backup from \(date) holds \(summary.blockCount) blocks, \(summary.completedDayCount) \
-            finished sessions, \(summary.loggedSetCount) sets and \(summary.activityCount) imported \
-            activities. Everything on this iPhone now is replaced by it.
+            The backup from \(date) holds \(blocks), \(sessions), \(sets) and \(activities). \
+            Everything on this iPhone now is replaced by it.
             """
         )
     }

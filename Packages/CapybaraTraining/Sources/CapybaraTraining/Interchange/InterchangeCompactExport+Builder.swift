@@ -63,10 +63,11 @@ nonisolated extension InterchangeCompactExport {
 
     // MARK: - Selection
 
-    /// Active and planning blocks, plus the closed one that started last (archived or not).
-    /// Keeps the snapshot's order (by start date).
+    /// Active and planning blocks, plus the training block that started last among the closed ones
+    /// (archived or not). Keeps the snapshot's order (by start date). Review import 5: the
+    /// free-rides container is closed too and starts on its first ride, but it is no training block.
     static func contextBlocks(_ blocks: [InterchangeExport.Block]) -> [InterchangeExport.Block] {
-        let lastClosed = blocks.last { $0.status == .closed }?.id
+        let lastClosed = blocks.last { $0.status == .closed && $0.holdsFreeRides != true }?.id
         return blocks.filter { $0.status != .closed || $0.id == lastClosed }
     }
 
@@ -221,8 +222,17 @@ nonisolated extension InterchangeCompactExport {
             exercises: day.exercises.isEmpty ? nil : day.exercises.map { slot($0, timeBase: base) },
             cycling: cycling,
             checksum: InterchangeDayChecksum.checksum(of: day),
-            startTime: day.startTime
+            startTime: day.startTime,
+            ratedPerSet: ratedPerSet(day)
         )
+    }
+
+    /// Issue #1091: whether a strength day's logged sets are rated per set; nil for a day without
+    /// logged sets or a ride.
+    static func ratedPerSet(_ day: InterchangeExport.Day) -> Bool? {
+        let stamps = day.exercises.flatMap(\.loggedSets).map(\.completedAt)
+        guard day.cycling == nil, !stamps.isEmpty else { return nil }
+        return SetPosition.isRatedPerSet(startedAt: day.startedAt, date: day.date, completedAt: stamps)
     }
 
     static func slot(_ slot: InterchangeExport.ExerciseSlot, timeBase: Date?) -> Slot {
@@ -249,7 +259,8 @@ nonisolated extension InterchangeCompactExport {
             status: slot.status,
             note: slot.note.isEmpty ? nil : slot.note,
             plan: plan,
-            log: log.isEmpty ? nil : log
+            log: log.isEmpty ? nil : log,
+            dailyForm: slot.dailyForm
         )
     }
 

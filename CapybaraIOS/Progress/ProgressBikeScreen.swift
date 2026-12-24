@@ -97,6 +97,6 @@ struct ProgressLinkRow: View {
             }
             .capyGroupRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 }

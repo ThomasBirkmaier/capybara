@@ -23,15 +23,18 @@ RELIABLE_MIN_RPE = 7.0
 RELIABLE_MAX_REPS = 8
 
 
-def day_readings(measurements: list[tuple], slope: float = 0.0) -> list[tuple]:
+def day_readings(measurements: list[tuple], slope: float = 0.0, fatigue: float = 0.0) -> list[tuple]:
     """(day, log value, variance) per calendar day of the reliable `measurements`
-    (`strength.lift_measurements`): the 1 / error²-weighted mean of their logs, with the variance
-    of the day's most precise set."""
+    (`strength.lift_measurements`, read after their sets before with `fatigue`, #1091): the
+    1 / error²-weighted mean of their logs, with the variance of the day's most precise set (its
+    own error, without the day factor)."""
     by_day: dict = {}
-    for day, weight, reps, rpe, group in measurements:
+    for entry in measurements:
+        day, weight, reps, rpe, group, prior, _, _ = strength.measurement(entry)
         if rpe < RELIABLE_MIN_RPE or not 1 <= reps <= RELIABLE_MAX_REPS:
             continue
-        value = math.log(rpe_table.estimated_one_rep_max(weight, reps, rpe, slope=slope))
+        value = math.log(rpe_table.estimated_one_rep_max(
+            weight, reps, rpe, slope=slope, fatigue=fatigue, prior=prior))
         noise = strength._measurement_error(reps, rpe, group) ** 2
         by_day.setdefault(day, []).append((value, noise))
     result = []
@@ -98,10 +101,12 @@ def is_learnable(exercise: dict, exercises: dict) -> bool:
             and base.get("kind") == "main_lift")
 
 
-def learned(export, slopes: dict[str, float]) -> dict[str, dict]:
+def learned(export, slopes: dict[str, float], fatigues: dict[str, float] | None = None) -> dict[str, dict]:
     """Variation id → {"base", "entered", "factor", "deviation", "days", "proposed"} for every
-    learnable variation with a measured day; `slopes` are the curves in force
-    (`strength.curve_slopes`)."""
+    learnable variation with a measured day; `slopes` and `fatigues` are the curves in force
+    (`strength.curve_slopes`, `strength.curve_fatigues`; default the export's)."""
+    if fatigues is None:
+        fatigues = strength.curve_fatigues(export)
     exercises = export.exercises
     states: dict[str, list[tuple]] = {}
     result = {}
@@ -110,9 +115,11 @@ def learned(export, slopes: dict[str, float]) -> dict[str, dict]:
             continue
         base = exercise["baseExerciseId"]
         slope = slopes.get(base, 0.0)
+        fatigue = fatigues.get(base, strength.general_fatigue(export))
         if base not in states:
-            states[base] = strength.estimate_states(strength.lift_measurements(export, base), slope=slope)
-        days = day_readings(strength.lift_measurements(export, variation_id), slope=slope)
+            states[base] = strength.estimate_states(
+                strength.lift_measurements(export, base), slope=slope, fatigue=fatigue)
+        days = day_readings(strength.lift_measurements(export, variation_id), slope=slope, fatigue=fatigue)
         entered = exercise["oneRepMaxFactor"]
         own = learn(entered, days, states[base])
         if own is None:

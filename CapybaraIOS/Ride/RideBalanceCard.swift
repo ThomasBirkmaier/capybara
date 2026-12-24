@@ -68,10 +68,10 @@ struct RideBalanceCard: View {
                     .foregroundStyle(CapyTheme.ink)
             }
             Spacer()
-            // A tag (design language §6): success on its wash, else the caution text on yellow.
+            // A tag (design language §6): success text on its wash, else the caution text on yellow.
             Text(RideBalanceText.verdict(left))
                 .font(.capyTag)
-                .foregroundStyle(RideBalance.isBalanced(left) ? CapyTheme.success : CapyTheme.cautionText)
+                .foregroundStyle(RideBalance.isBalanced(left) ? CapyTheme.successText : CapyTheme.cautionText)
                 .padding(.horizontal, CapyTheme.space8)
                 .padding(.vertical, CapyTheme.space4)
                 .capyTagBackground(
@@ -151,8 +151,8 @@ struct RideBalanceSplitBar: View {
 
 /// The left share as 10-second means around the dashed 50 % line: up is more left, down more
 /// right. The balanced band (48–52 %) is green, the intervals sit behind as quieter yellow
-/// stripes. The scale spans at least ±5 % so a calm ride stays calm. The line draws in once (not
-/// with Reduce Motion).
+/// stripes. The scale spans at least ±5 % so a calm ride stays calm. It stands still when it
+/// appears (design language §8).
 struct RideBalanceChart: View {
     let trace: [Double?]
     var blocks: [RideAnalysis.Block] = []
@@ -162,9 +162,6 @@ struct RideBalanceChart: View {
     /// balanced band, which is what the eye should find first.
     private static let intervalStripeOpacity = 0.12
     private static let balancedBandOpacity = 0.18
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress: CGFloat = 0
 
     private var totalSeconds: Int {
         max(blocks.map(\.end).max() ?? 0, trace.count * 10, 1)
@@ -178,21 +175,24 @@ struct RideBalanceChart: View {
 
     var body: some View {
         VStack(spacing: CapyTheme.space4) {
-            ZStack {
-                Canvas { context, size in
-                    drawBackground(context, size)
-                    drawLine(context, size)
-                }
-                .mask(alignment: .leading) {
-                    GeometryReader { proxy in
-                        Rectangle().frame(width: proxy.size.width * (reduceMotion ? 1 : progress))
+            // Issue #1094: "50 %" stands beside the chart at its dashed line, not on the curve.
+            HStack(spacing: CapyTheme.space4) {
+                ZStack {
+                    Canvas { context, size in
+                        drawBackground(context, size)
+                        drawLine(context, size)
                     }
+                    labels
                 }
-                labels
+                .frame(height: height)
+                .canvasReadout { fraction in readout(at: fraction) }
+                middleLabel
             }
-            .frame(height: height)
-            .canvasReadout { fraction in readout(at: fraction) }
-            axis
+            HStack(spacing: CapyTheme.space4) {
+                axis
+                // Keeps the time marks under the chart, not under the label beside it.
+                middleLabel.hidden()
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Left share of the power over the ride"))
@@ -201,10 +201,6 @@ struct RideBalanceChart: View {
             yTitle: String(localized: "Left share in percent"),
             series: [.init(name: String(localized: "Left"), points: LineChartAudioDescriptor.points(trace, step: 10))]
         ))
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.4)) { progress = 1 }
-        }
     }
 
     /// The 10-second mean under the finger (issue #865): the ride time, the left and right share.
@@ -282,16 +278,21 @@ struct RideBalanceChart: View {
         VStack(alignment: .leading) {
             Text("more left")
             Spacer()
-            HStack {
-                Spacer()
-                Text(verbatim: "50 %")
-            }
-            Spacer()
             Text("more right")
         }
         .font(.capyMicro)
         .foregroundStyle(CapyTheme.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .allowsHitTesting(false)
+    }
+
+    /// The dashed line's value, beside the chart and level with it (the line runs through the
+    /// chart's middle).
+    private var middleLabel: some View {
+        Text(verbatim: "50 %")
+            .font(.capyMicro)
+            .foregroundStyle(CapyTheme.muted)
+            .fixedSize()
     }
 
     /// Time marks at 0, a third, two thirds and the end, as on the trace.

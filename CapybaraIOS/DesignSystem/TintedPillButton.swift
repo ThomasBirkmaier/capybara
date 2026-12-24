@@ -33,7 +33,7 @@ struct TintedPillButton: View {
                 .background(CapyTheme.surfaceRaised, in: shape)
                 .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 
     @ViewBuilder

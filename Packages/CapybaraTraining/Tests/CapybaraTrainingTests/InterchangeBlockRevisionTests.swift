@@ -18,7 +18,7 @@ struct InterchangeBlockRevisionTests {
         InterchangeWeekPlanTests.date(day, hour: hour)
     }
 
-    private struct Graph {
+    struct Graph {
         let container: ModelContainer
         let profile: AthleteProfile
         let block: TrainingBlock
@@ -73,7 +73,7 @@ struct InterchangeBlockRevisionTests {
         }
     }
 
-    private func exercise(
+    func exercise(
         _ name: String, _ kind: ExerciseKind, profile: AthleteProfile, context: ModelContext
     ) -> Exercise {
         let exercise = Exercise()
@@ -84,7 +84,7 @@ struct InterchangeBlockRevisionTests {
         return exercise
     }
 
-    private func day(
+    func day(
         _ offset: Int, hour: Int = 18, sortOrder: Int, cycle: TrainingCycle, slots: [Exercise] = [],
         cycling: Bool = false, context: ModelContext
     ) -> TrainingDay {
@@ -110,7 +110,7 @@ struct InterchangeBlockRevisionTests {
         return day
     }
 
-    private func makeGraph() throws -> Graph {
+    func makeGraph() throws -> Graph {
         let container = try TestSchema.makeContainer()
         let context = container.mainContext
         let profile = AthleteProfile()
@@ -155,7 +155,7 @@ struct InterchangeBlockRevisionTests {
         )
     }
 
-    private func sets(
+    func sets(
         _ reps: Int, _ rpe: Double, weight: Double? = nil, count: Int = 3
     ) -> [InterchangePlan.PlannedSet] {
         Array(
@@ -166,11 +166,11 @@ struct InterchangeBlockRevisionTests {
         )
     }
 
-    private func slot(_ exercise: Exercise, _ sets: [InterchangePlan.PlannedSet]) -> InterchangePlan.Slot {
+    func slot(_ exercise: Exercise, _ sets: [InterchangePlan.PlannedSet]) -> InterchangePlan.Slot {
         InterchangePlan.Slot(exerciseId: exercise.id, newExerciseKey: nil, note: nil, sets: sets)
     }
 
-    private func change(
+    func change(
         _ day: TrainingDay, week: String? = nil, to offset: Int? = nil, note: String? = nil,
         exercises: [InterchangePlan.Slot]? = nil, remove: Bool? = nil
     ) -> InterchangeBlockRevision.Day {
@@ -181,12 +181,12 @@ struct InterchangeBlockRevisionTests {
         )
     }
 
-    private func errorCodes(_ validation: InterchangeBlockRevisionValidation) -> [InterchangePlanIssue.Code] {
+    func errorCodes(_ validation: InterchangeBlockRevisionValidation) -> [InterchangePlanIssue.Code] {
         guard case .invalid(let errors, _) = validation else { return [] }
         return errors.map(\.code)
     }
 
-    private func validated(
+    func validated(
         _ validation: InterchangeBlockRevisionValidation
     ) throws -> InterchangeValidatedBlockRevision {
         guard case .valid(let revision) = validation else {
@@ -304,6 +304,35 @@ struct InterchangeBlockRevisionTests {
         #expect(untouched.sortedExercises.compactMap { $0.exercise?.name } == ["Squat"])
         let blocks = try ModelContext(graph.container).fetch(FetchDescriptor<TrainingBlock>())
         #expect(blocks.first?.plannedOneRepMaxes == [graph.bench.id: 100, graph.squat.id: 140])
+    }
+
+    @Test("A revision of a scheduled and of a draft block passes and leaves the block scheduled or a draft (#1140)")
+    func sr_41b96989_ak_z6dk_revisionOfScheduledAndDraftBlock() throws {
+        for isDraft in [false, true] {
+            let graph = try makeGraph()
+            // Nothing trained yet, and today lies before the block's first day.
+            graph.trained.status = .planned
+            let logged = graph.trained.exercises.flatMap(\.loggedSets)
+            for planned in graph.trained.exercises { planned.loggedSets.removeAll() }
+            for set in logged { graph.context.delete(set) }
+            graph.block.isPlanningFinished = !isDraft
+            graph.context.saveChanges()
+            let now = Self.date(-3)
+            let plan = graph.revision([
+                change(graph.wednesday, note: "Later", exercises: [slot(graph.squat, sets(5, 7))])
+            ])
+            let revision = try validated(try graph.validate(plan, now: now))
+            #expect(revision.operations.map(\.dayId) == [graph.wednesday.id])
+            let diff = try #require(revision.diff)
+            #expect(!diff.weeks.isEmpty)
+            let applied = try graph.apply(revision, now: now)
+            #expect(applied.blockID == graph.block.id)
+            let revised = try #require(try graph.reloaded(graph.wednesday.id))
+            #expect(revised.note == "Later")
+            #expect(revised.sortedExercises.compactMap { $0.exercise?.name } == ["Squat"])
+            let blocks = try ModelContext(graph.container).fetch(FetchDescriptor<TrainingBlock>())
+            #expect(blocks.first?.isPlanningFinished == !isDraft)
+        }
     }
 
     // MARK: - What stays locked

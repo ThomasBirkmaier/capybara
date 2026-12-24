@@ -36,7 +36,7 @@ struct BlockExerciseScreen: View {
                 BlockPageScroll {
                     let inBlock = isInBlock
                     if inBlock {
-                        scopeChips
+                        LiftProgressionScopeChips(scope: $scope)
                     }
                     if inBlock && scope == .block {
                         LiftProgressionContent(block: block, selectedExerciseID: exerciseID, scope: .block)
@@ -50,18 +50,5 @@ struct BlockExerciseScreen: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var scopeChips: some View {
-        HStack(spacing: CapyTheme.space8) {
-            CapyFilterChip(title: String(localized: "Block"), isSelected: scope == .block) {
-                withAnimation(CapyTheme.Motion.tap) { scope = .block }
-            }
-            CapyFilterChip(title: String(localized: "All time"), isSelected: scope == .allTime) {
-                withAnimation(CapyTheme.Motion.tap) { scope = .allTime }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Range"))
     }
 }

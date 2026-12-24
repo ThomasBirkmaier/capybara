@@ -80,6 +80,34 @@ class LoadCurves(unittest.TestCase):
         self.assertAlmostEqual(rpe.estimated_one_rep_max(80, 5, 8, slope=-0.1), 80 / (0.811 * math.exp(-0.06)))
         self.assertEqual(rpe.curve_percent(5, 5, -0.1), rpe.curve_percent(5, 6, -0.1))
 
+    def test_fatigue_lowers_the_share_of_a_later_set(self):
+        self.assertAlmostEqual(rpe.curve_percent(5, 8, 0.0, 0.02, 3), 81.1 * math.exp(-0.06))
+        self.assertEqual(rpe.curve_percent(5, 8, 0.0, 0.02, 0), rpe.percent(5, 8))
+        self.assertAlmostEqual(rpe.estimated_one_rep_max(80, 5, 8, fatigue=0.02, prior=2), 80 / (0.811 * math.exp(-0.04)))
+
+    def straight_sets(self, one_rm: float, fatigue: float, days: int, rated: bool = True) -> list[tuple]:
+        """Five sets of five at RPE 8 a day, each at what a fresh 1RM gives after the sets before."""
+        result = []
+        for index in range(days):
+            day = date(2026, 1, 1) + timedelta(days=index * 3)
+            top = [(day, round(one_rm * rpe.curve_percent(3, 8.5) / 100 * 2) / 2, 3, 8.5)]
+            backs = [(day, round(one_rm * rpe.curve_percent(5, 8, 0.0, fatigue, prior) / 100 * 2) / 2, 5, 8)
+                     for prior in range(1, 5)]
+            for order, (when, weight, reps, rating) in enumerate(top + backs):
+                result.append((when, weight, reps, rating, order, order, rated, 5))
+        return result
+
+    def test_learns_a_known_fatigue_only_from_days_rated_per_set(self):
+        # The day's sets together weigh about as one, so it takes a while: after 80 days within 0.5 %.
+        for truth in (0.0, 0.035):
+            learned = curves.learn({"A": self.straight_sets(140, truth, 80), "B": self.straight_sets(100, truth, 80)})
+            for lift in ("A", "B"):
+                self.assertLess(abs(learned[lift]["fatigue"] - truth), 0.005, (truth, learned[lift]))
+                self.assertLess(abs(learned[lift]["slope"]), 0.05)
+        # Rows of an old record carry one rating for all their sets: they teach no fatigue.
+        rows = curves.learn({"A": self.straight_sets(140, 0.04, 40, rated=False)})
+        self.assertAlmostEqual(rows["A"]["fatigue"], 0.02, places=9)
+
     def test_learns_a_known_slope_and_counts_only_hard_sets(self):
         learned = curves.learn({"A": self.sessions(100, -0.1, 30), "B": self.sessions(150, -0.1, 30)})
         for lift in ("A", "B"):
@@ -146,6 +174,10 @@ class RideFigures(unittest.TestCase):
         self.assertEqual(midpoints[3], 252.5)
         intervals = rides.interval_indices(midpoints)
         self.assertEqual(intervals, {1, 3})
+        # An effort turned down by hand stays the interval it was.
+        by_hand = {"segmentIndex": 2, "atSecond": 330, "percent": 0, "effortPercent": -30, "effortSegments": [3]}
+        self.assertEqual(rides.ridden_power_midpoints(
+            cycling, {**result, "formChanges": [*result["formChanges"], by_hand]}), midpoints)
         # From a template the form is in the segments already.
         self.assertEqual(rides.ridden_power_midpoints({**cycling, "templateId": "t"}, {"scaling": {"overallPercent": 5}})[1],
                          250)
@@ -300,10 +332,13 @@ class StrengthRules(unittest.TestCase):
         self.assertIsNone(strength.working_one_rep_max("squat", {"status": "closed"}, early, export))
         self.assertEqual(strength.working_one_rep_max("squat", {"status": "active"}, early, export), 150)
 
-    def _deloads(self, hard_sets: list[int], rules_version: int) -> list[int]:
+    def _deloads(self, hard_sets: list[int], rules_version: int, flags: list | None = None) -> list[int]:
         cycles = [{"id": f"c{index}", "name": f"Week {index}",
                    "days": [strength_day(f"d{index}", index * 7, [(5, 100, 8)] * count)]}
                   for index, count in enumerate(hard_sets)]
+        for cycle, flag in zip(cycles, flags or []):
+            if flag is not None:
+                cycle["deload"] = flag
         export = make_export(cycles, weeklySeries={"rulesVersion": rules_version})
         table = strength.weekly_lift_rows(export)
         return [table[("squat", cycle["id"])]["deload"] for cycle in cycles]
@@ -311,6 +346,14 @@ class StrengthRules(unittest.TestCase):
     def test_deload_against_the_median_of_the_weeks(self):
         self.assertEqual(self._deloads([8, 8, 4, 2], 3), [0, 0, 0, 1])    # median 6
         self.assertEqual(self._deloads([8, 8, 4, 2], 2), [0, 0, 1, 1])    # upper middle week: 8
+
+    def test_a_marked_block_is_not_guessed_by_volume(self):
+        # A short first week marked as none, the last as a deload: only the flags count.
+        self.assertEqual(self._deloads([2, 8, 8, 2], 13, [False, False, False, True]), [0, 0, 0, 1])
+        # One marked week is enough: the unmarked light week isn't guessed either.
+        self.assertEqual(self._deloads([2, 8, 8, 2], 13, [None, None, None, True]), [0, 0, 0, 1])
+        # Before rulesVersion 13 the unmarked light week was guessed.
+        self.assertEqual(self._deloads([2, 8, 8, 2], 12, [None, None, None, True]), [1, 0, 0, 1])
 
 
 class LoadRules(unittest.TestCase):
@@ -341,9 +384,40 @@ class LoadRules(unittest.TestCase):
         self.assertEqual(session.detail["performedSets"], 1)
         self.assertEqual(session.detail["meanRpe"], 8)
 
+    def test_a_block_that_ended_early_stops_after_its_last_trained_day(self):
+        early_days = [strength_day("e0", 0, [(5, 100, 8)]), strength_day("e2", 2, [(5, 100, 8)])]
+        early_days += [{"id": f"o{day}", "date": stamp(day, 0), "type": "strength", "status": "planned"}
+                       for day in (4, 7, 9, 11)]
+        export = make_export([{"id": "c1", "name": "Week 1", "days": early_days}])
+        export.context["blocks"].append({
+            "id": "next", "name": "Next", "startDate": stamp(4, 0), "status": "active",
+            "cycles": [{"id": "n1", "name": "Week 1",
+                        "days": [strength_day(f"n{day}", day, [(5, 100, 8)]) for day in (4, 7)]}]})
+        rows = [{"date": stamp(day), "kind": "strength", "load": 10, "minutes": 60} for day in (0, 2, 4, 7)]
+        table = load.block_rows(export, rows, {})
+        self.assertEqual(table["block"]["end"], datetime(2026, 1, 8, tzinfo=UTC))
+        self.assertAlmostEqual(table["block"]["strengthLoadPerWeek"], 20)
+        self.assertEqual(table["next"]["end"], datetime(2026, 1, 13, tzinfo=UTC))
+
     def test_ride_load_and_cap(self):
         self.assertAlmostEqual(load.intensity_load(3600, 200, 200), 100)
         self.assertAlmostEqual(load.intensity_load(3600, 400, 200), 225)
+
+    def test_a_ride_logged_by_hand_and_imported_counts_once(self):
+        def logged(day_id: str, day: int, seconds: int, **result) -> dict:
+            return {"id": day_id, "date": stamp(day, 0), "type": "cycling", "status": "completed",
+                    "cycling": {"result": {"source": "manual", "startedAt": stamp(day, 12),
+                                           "durationSeconds": seconds, **result}}}
+        days = [logged("sunday", 0, 7200), logged("monday", 1, 3600),
+                logged("ridden", 2, 3600, segments=[{"index": 0, "actualSeconds": 3600}])]
+        export = make_export([{"id": "c1", "name": "Week 1", "days": days}],
+                             activities=[["edge", stamp(0, 7), "ride", "", 7000, 7500, 180, None, None],
+                                         ["run", stamp(1, 7), "run", "", 3600, 3600, None, 140, None],
+                                         ["twice", stamp(2, 7), "ride", "", 3600, 3600, 180, None, None]])
+        # Sunday's log is the Edge's ride; Monday's run isn't a ride; a ride recorded live has segments.
+        self.assertEqual(load.covered_logs(export), {"sunday"})
+        self.assertTrue(load.similar_duration(7200, 7500))
+        self.assertFalse(load.similar_duration(7200, 3600))
 
     def test_curves_start_with_the_mean_of_the_first_42_days(self):
         first = date(2026, 1, 5)
@@ -516,7 +590,25 @@ class FocusRules(unittest.TestCase):
         measured = strength.lift_measurements(export, "squat")
         # The second 5 x 100 belongs to the first group, the unrated triple measures nothing, the
         # single at RPE 5 and the set of 14 are outside what the table can read.
-        self.assertEqual([entry[1:] for entry in measured], [(100, 5, 8, 0), (110, 3, 8.5, 1)])
+        self.assertEqual([entry[1:5] for entry in measured], [(100, 5, 8, 0), (110, 3, 8.5, 1)])
+        # #1091: a group is read after the rated sets before it (the unrated triple tires nothing),
+        # and the day (rated per row) teaches no fatigue.
+        self.assertEqual([entry[5:] for entry in measured], [(0, False, 1), (2, False, 1)])
+
+    def test_a_day_rated_per_set_measures_every_rated_set_after_the_sets_before(self):
+        sets = [(5, 100, 8), (5, 100, 8.5), (5, 100, None), (5, 100, 9)]
+        cycles = [{"id": "c0", "name": "Week 0", "days": [strength_day("d0", 0, sets, ratedPerSet=True)]}]
+        measured = strength.lift_measurements(make_export(cycles), "squat")
+        self.assertEqual([entry[1:] for entry in measured],
+                         [(100, 5, 8, 0, 0, True, 3), (100, 5, 8.5, 1, 1, True, 3), (100, 5, 9, 2, 2, True, 3)])
+        # The day together weighs about as one set: each error is widened by the square root of three.
+        self.assertAlmostEqual(strength._measurement_error(5, 8, 0, 3), 0.056 * math.sqrt(3))
+        # An export of older rules reads it in groups and as fresh sets, as its app computed.
+        old = make_export(cycles, weeklySeries={"rulesVersion": 10})
+        self.assertEqual([entry[1:] for entry in strength.lift_measurements(old, "squat")],
+                         [(100, 5, 8, 0, 0, False, 1)])
+        self.assertEqual(strength.general_fatigue(old), 0.0)
+        self.assertEqual(strength.general_fatigue(make_export(cycles)), 0.02)
 
     def test_the_running_estimate_weighs_and_ages(self):
         export = self._export()

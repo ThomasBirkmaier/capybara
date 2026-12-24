@@ -27,6 +27,8 @@ public enum ExerciseHistory {
     /// Which chart an exercise's axes support, in display order.
     nonisolated public enum Chart: Hashable, Sendable {
         case loggedMax, estimatedOneRM, maxReps, longestHold
+        /// Bodyweight + weight (review 53): the day's top added weight, which the reps follow.
+        case addedWeight
     }
 
     /// One calendar day's reading. A field is nil when that value isn't worth showing — never
@@ -53,6 +55,10 @@ public enum ExerciseHistory {
         public var isRecord: Bool
         /// Most reps in one set (bodyweight reps exercise).
         public var maxReps: Int?
+        /// Bodyweight + weight (review 53): the added weight of the day's top set, ranked by added
+        /// weight, then reps (`LiftProgression.firstWorkingSet`); its reps are `topReps`. nil when
+        /// the day added no weight.
+        public var topAddedWeight: Double?
         /// Longest hold in seconds (`.time` exercise).
         public var longestHold: Double?
 
@@ -200,7 +206,7 @@ public enum ExerciseHistory {
         let context = LiftProgression.RecordContext(
             allMetrics: allMetrics, timeline: sources.timeline, estimate: sources.estimate(for: exercise),
             increment: exercise.resolvedWeightStepKg(global: increment),
-            oneRMIncrement: oneRMIncrement, calendar: calendar
+            oneRMIncrement: oneRMIncrement, calendar: calendar, testsRecords: sources.testsRecords
         )
         var result = buckets.keys.sorted().compactMap { key -> Point? in
             guard let bucket = buckets[key] else { return nil }
@@ -234,6 +240,10 @@ public enum ExerciseHistory {
         }
         guard axis.isLoaded else {
             point.maxReps = sets.map(\.reps).filter { $0 > 0 }.max()
+            if axis.isAddedWeight, let top = LiftProgression.firstWorkingSet(of: sets, axis: axis), top.weight > 0 {
+                point.topAddedWeight = top.weight
+                point.topReps = top.reps > 0 ? top.reps : nil
+            }
             return point
         }
 
@@ -259,10 +269,14 @@ public enum ExerciseHistory {
     // MARK: - Charts
 
     /// The charts the exercise's axes support: a `.time` target shows the longest hold, bodyweight
-    /// reps the max reps; loaded reps lead with the logged max and add the estimated 1RM for a
-    /// main lift or once any day carries an estimate.
+    /// reps the max reps, bodyweight + weight leads with the added weight once a day added some
+    /// (review 53); loaded reps lead with the logged max and add the estimated 1RM for a main lift
+    /// or once any day carries an estimate.
     public static func charts(for exercise: Exercise, points: [Point]) -> [Chart] {
         if exercise.target == .time { return [.longestHold] }
+        if exercise.load.isAddedWeight, points.contains(where: { $0.topAddedWeight != nil }) {
+            return [.addedWeight, .maxReps]
+        }
         guard exercise.isLoaded else { return [.maxReps] }
         var result: [Chart] = [.loggedMax]
         if exercise.kind == .mainLift || points.contains(where: { $0.estimatedOneRM != nil }) {
@@ -350,6 +364,16 @@ public enum ExerciseHistory {
         let day: TimeInterval = 86_400
         let padding = max(last.timeIntervalSince(first) * 0.03, day)
         return first.addingTimeInterval(-padding)...last.addingTimeInterval(padding)
+    }
+
+    /// The x-axis domain of a chart that also marks the changes of the tracked 1RM: the sessions'
+    /// own (`dateDomain`), reaching on to a change after the last session, so its marker stands
+    /// inside the plot as well; no sessions → nil.
+    nonisolated public static func trackedDomain(
+        sessions: [Date], changes: [OneRepMax.OneRepMaxChange]
+    ) -> ClosedRange<Date>? {
+        guard let last = sessions.max() else { return nil }
+        return dateDomain(dates: sessions + changes.map(\.date).filter { $0 > last })
     }
 
     /// The point closest to `date` (the chart's drag/tap selection); nil when empty. Points sit

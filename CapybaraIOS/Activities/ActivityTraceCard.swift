@@ -34,10 +34,9 @@ import CapybaraTraining
 /// "Over the ride" on an imported ride's page (issue #593, mockup "Outdoor ride"): power, heart
 /// rate, cadence and speed as lines over the elevation profile, along the time or the distance.
 /// Each line is scaled to its own range, so their shapes stand side by side; the numbers come
-/// up where a finger rests, and that place is handed to the map (`RideSelection`). The lines
-/// draw in from the left once the card scrolls into view, like a ride's curves in Capybara (not
-/// with Reduce Motion). Issue #628: a ride trained in Capybara shows its planned power targets
-/// behind the power line, as soft corridors in the zone's color, along the time.
+/// up where a finger rests, and that place is handed to the map (`RideSelection`). Issue #628: a
+/// ride trained in Capybara shows its planned power targets behind the power line, as soft
+/// corridors in the zone's color, along the time.
 struct ActivityTraceCard: View {
     let points: [ActivityAnalysis.TracePoint]
     let selection: RideSelection
@@ -52,8 +51,6 @@ struct ActivityTraceCard: View {
     @State private var shown: Set<Curve> = [.power, .heartRate]
     @State private var cursor = TraceCursor()
     @State private var drawings = TraceDrawingCache()
-    @State private var progress: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Curve: String, CaseIterable, Identifiable {
         case power, heartRate, cadence, speed
@@ -138,17 +135,18 @@ struct ActivityTraceCard: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: CapyTheme.space8) {
                             ForEach(curves) { curve in
-                                CapyFilterChip(title: curve.title, isSelected: drawing.curves.contains(curve)) {
+                                // Issue #1094: each chip in its line's color.
+                                CapyFilterChip(
+                                    title: curve.title, isSelected: drawing.curves.contains(curve),
+                                    lineColor: curve.tint
+                                ) {
                                     toggle(curve)
                                 }
                             }
                         }
                     }
                 }
-                TraceChart(
-                    drawing: drawing, progress: reduceMotion ? 1 : progress,
-                    cursor: cursor, selection: selection
-                )
+                TraceChart(drawing: drawing, cursor: cursor, selection: selection)
                 .equatable()
                 .frame(height: 180)
                 TraceReadout(cursor: cursor, curves: curves, hasMap: hasMap)
@@ -158,12 +156,6 @@ struct ActivityTraceCard: View {
         .onChange(of: shown) { move(to: nil) }
         // A rebuilt trace under a resting finger: the readout and the map follow the new points.
         .onChange(of: points) { move(to: cursor.position) }
-        // The card usually sits below the fold, so the lines draw in once half of it is on
-        // screen rather than on appear, where the reveal would run unseen.
-        .onScrollVisibilityChange(threshold: 0.5) { visible in
-            guard visible, progress == 0, !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.4)) { progress = 1 }
-        }
     }
 
     private func move(to position: Double?) {
@@ -359,7 +351,7 @@ private struct TraceDrawing: Equatable {
                 high = middle + Self.minimumTargetHeight / 2
             }
             return TargetPlot(
-                id: block.index, start: Double(block.start) / 60, end: Double(block.end) / 60,
+                id: block.start, start: Double(block.start) / 60, end: Double(block.end) / 60,
                 low: low, high: high, color: RideZoneStyle.color(zone), isInterval: block.isInterval
             )
         }
@@ -373,7 +365,6 @@ private struct TraceDrawing: Equatable {
 /// `TraceSelectionMarker` on top.
 private struct TraceChart: View, Equatable {
     let drawing: TraceDrawing
-    let progress: CGFloat
     let cursor: TraceCursor
     let selection: RideSelection
 
@@ -382,7 +373,7 @@ private struct TraceChart: View, Equatable {
     nonisolated static func == (lhs: TraceChart, rhs: TraceChart) -> Bool {
         guard Thread.isMainThread else { return false }
         return MainActor.assumeIsolated {
-            lhs.drawing == rhs.drawing && lhs.progress == rhs.progress && lhs.cursor === rhs.cursor
+            lhs.drawing == rhs.drawing && lhs.cursor === rhs.cursor
                 && lhs.selection === rhs.selection
         }
     }
@@ -438,23 +429,12 @@ private struct TraceChart: View, Equatable {
         ))
         .chartOverlay { proxy in
             GeometryReader { geometry in
-                // Not over the part still drawing in, which the plot's mask hides.
-                if progress >= 1 {
-                    TraceSelectionMarker(
-                        cursor: cursor, drawing: drawing, proxy: proxy,
-                        plotFrame: proxy.plotFrame.map { geometry[$0] } ?? .zero
-                    )
-                }
+                TraceSelectionMarker(
+                    cursor: cursor, drawing: drawing, proxy: proxy,
+                    plotFrame: proxy.plotFrame.map { geometry[$0] } ?? .zero
+                )
             }
             .allowsHitTesting(false)
-        }
-        // Only the plot is masked, so the axis labels stand from the start.
-        .chartPlotStyle { plot in
-            plot.mask(alignment: .leading) {
-                GeometryReader { proxy in
-                    Rectangle().frame(width: proxy.size.width * progress)
-                }
-            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibilitySummary))
@@ -508,6 +488,8 @@ private struct TraceSelectionMarker: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Issue #1092: the rule clicks as it moves along the ride, like every chart's reading.
+            .readoutClicks(x: plotFrame.minX + x)
         }
     }
 }

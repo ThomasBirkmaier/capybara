@@ -5,7 +5,8 @@ import OSLog
 import SwiftData
 import WidgetKit
 
-/// Keeps the "This week" widget's snapshot current (issue #962): builds it from the running block
+/// Keeps the "This week" widget's snapshot current (issue #962), which the "Next session" Lock
+/// Screen widget reads too (issue #1093): builds it from the running block
 /// (`WeekSnapshotBuilder`) and writes it into the App Group container the widget extension reads
 /// (`WeekSnapshotFile`), then asks WidgetKit to draw the widget again — only when the week
 /// changed. Runs where the backup is triggered (a finished or skipped session, the app going to
@@ -27,6 +28,8 @@ enum WeekWidgetSnapshot {
         do {
             guard try WeekSnapshotFile.write(snapshot, to: directory) else { return }
             WidgetCenter.shared.reloadTimelines(ofKind: WeekSnapshot.widgetKind)
+            // Issue #1093: the Lock Screen widget reads the same snapshot.
+            WidgetCenter.shared.reloadTimelines(ofKind: WeekSnapshot.lockScreenWidgetKind)
         } catch {
             log.error("Week snapshot could not be written: \(error.localizedDescription, privacy: .public)")
         }

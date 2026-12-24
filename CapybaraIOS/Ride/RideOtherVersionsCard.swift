@@ -34,7 +34,7 @@ struct RideOtherVersionsCard: View {
                         NavigationLink(value: RideRoute.history(version.key)) {
                             row(version)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.capyPress)
                     }
                 }
             }
@@ -44,12 +44,13 @@ struct RideOtherVersionsCard: View {
 
     private func row(_ version: RideHistory.Version) -> some View {
         let last = version.lastRide.formatted(.dateTime.day().month(.abbreviated))
+        let segments = CountText.segments(version.segmentSeconds.count)
         return HStack(spacing: CapyTheme.space8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: version.name.isEmpty ? String(localized: "Ride") : version.name)
                     .font(.capyRowTitle)
                     .foregroundStyle(CapyTheme.ink)
-                Text("\(version.totalSeconds / 60) min · \(version.segmentSeconds.count) segments · last \(last)")
+                Text("\(version.totalSeconds / 60) min · \(segments) · last \(last)")
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
             }

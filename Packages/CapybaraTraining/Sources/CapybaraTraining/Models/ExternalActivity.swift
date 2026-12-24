@@ -81,6 +81,18 @@ public final class ExternalActivity {
 
     public var hasSeries: Bool { seriesData != nil }
 
+    /// Issue #1116 (review F9): an activity whose file named no sport, kept with its series, can
+    /// be counted as the ride it most often is; then it gets the ride's page, its load and its
+    /// place among the rides.
+    public var canCountAsRide: Bool { sport == .other && hasSeries }
+
+    /// Counts the activity as an outdoor ride (`canCountAsRide`); its route fingerprint follows
+    /// at the next refresh, as for a newly imported ride.
+    public func countAsRide() {
+        guard canCountAsRide else { return }
+        sport = .ride
+    }
+
     /// The decoded series; nil without one or for an undecodable blob.
     public var series: ActivitySeries? {
         seriesCache.resolve(seriesData, fallback: nil) { data -> ActivitySeries?? in
@@ -96,6 +108,12 @@ public final class ExternalActivity {
             guard let fingerprint = RideFingerprint(data: data) else { return nil }
             return .some(fingerprint)
         }
+    }
+
+    /// Whether the stored fingerprint was made with today's rules, without decoding it
+    /// (`RideFingerprint.isCurrent(data:)`).
+    public var hasCurrentFingerprint: Bool {
+        fingerprintData.map(RideFingerprint.isCurrent(data:)) ?? false
     }
 
     /// Sets the series and drops the figures made from the old one. Every write of the series

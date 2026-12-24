@@ -29,6 +29,16 @@ final class SimulatedSensorBackend: SensorBackend {
     static let strapID = UUID(uuidString: "5A1E0000-0000-4000-8000-00000000BEA7") ?? UUID()
     static let rightPedalID = UUID(uuidString: "5A1E0000-0000-4000-8000-00000000A552") ?? UUID()
     static let shiftingID = UUID(uuidString: "5A1E0000-0000-4000-8000-0000000D1200") ?? UUID()
+    /// The trainer, the left pedal and the strap paired, as Settings › Devices would pair them
+    /// (DEBUG `-pairSimulatedSensors`, issue #1078).
+    static var pairedForTour: PairedSensors {
+        var paired = PairedSensors()
+        paired.pair(.init(id: trainerID, name: "KICKR (simulated)"), as: .trainer)
+        paired.pair(.init(id: pedalsID, name: "ASSIOMA SIM L"), as: .powerMeter)
+        paired.pair(.init(id: strapID, name: "Polar H10 (simulated)"), as: .heartRate)
+        return paired
+    }
+
     /// The batteries' simulated levels.
     private static let batteryLevels = [pedalsID: 41, rightPedalID: 49, strapID: 100, shiftingID: 22]
 

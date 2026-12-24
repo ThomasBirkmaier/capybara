@@ -6,18 +6,18 @@ import CapybaraTraining
 /// (`RideActivityCards`): the result in one sentence, then the page's figures, curves, bests,
 /// zones and balance, with what only a ride in Capybara has woven in: its planned targets behind
 /// the power line, time in target, new bests to apply (issue #469) and the intervals. Below the
-/// page: the comparison with the last ride of the same unit and its history (issue #627), the profile values
+/// page: the comparison with the last ride of the same session and its history (issue #627), the profile values
 /// it was ridden with (issue #486) and "How hard was it?". Shown by `RideDayScreen` for a
 /// ridden day, right after "Finish" and from History. The cards fade in one after another (not
 /// with Reduce Motion). Issue #1043: no buttons under the page; the share image is in the ride's
 /// menu ("As image", "Save to Photos"), and back is the navigation bar's back or the swipe.
 struct RiddenRidePage: View {
     let day: TrainingDay
-    /// Issue #831: the RPE was given at the finish, so the scale here is locked until the
-    /// ride's menu asks for "Edit RPE"; "Done" in the card locks it again.
-    @Binding var editsRPE: Bool
     /// Issue #1043: the share image the ride's menu asks for, and the answer of "Save to Photos".
     @Binding var image: RideImageControl
+    /// Issue #1092: right after the ride was saved on this screen the cards come up one after the
+    /// other, once; opened later, the page stands as it is (design language §8).
+    var playsEntrance = false
 
     @Query private var days: [TrainingDay]
     @Query private var activities: [ExternalActivity]
@@ -25,11 +25,19 @@ struct RiddenRidePage: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
 
+    /// Issue #831: the RPE was given at the finish, so here it is one line ("7 · hard") until
+    /// "Edit" beside it opens the scale (issue #1094); "Done" closes it again.
+    @State private var editsRPE = false
     @State private var analysis: Analysis?
     @State private var note = ""
     @State private var shown = false
+    /// The cards stand unless the entrance plays.
+    private var isShown: Bool { shown || !playsEntrance }
     @State private var sharedImage: SharedImage?
+    /// Issue #1098: Photos refused "Save to Photos"; the alert leads to the Settings app.
+    @State private var needsPhotosAccess = false
     /// Issue #627: the unit and how many rides its history shows; nil with no other ride.
     @State private var history: (key: String, count: Int)?
     /// Issue #946: the RPO 1-12 test of this ride; nil when it is none.
@@ -65,13 +73,13 @@ struct RiddenRidePage: View {
                 Text(RideSummaryText.headline(analysis.headline))
                     .font(.capyRowTitle)
                     .foregroundStyle(CapyTheme.muted)
-                    .appear(0, shown, reduceMotion)
+                    .appear(0, isShown, reduceMotion)
                 if let test {
-                    testCard(test).appear(1, shown, reduceMotion)
+                    testCard(test).appear(1, isShown, reduceMotion)
                 }
                 RideActivityCards(
                     rideID: day.id, riddenAt: RideHistory.riddenAt(day), page: analysis.page,
-                    extraTiles: extraTiles(summary),
+                    inTarget: summary.inTarget, cadenceInTarget: summary.cadenceInTarget,
                     hint: summary.cadenceFades ? String(localized: "Your cadence dropped towards the end.") : nil,
                     ride: summary.isRecorded ? summary : nil, profile: profile,
                     bestSuggestions: bestSuggestions(summary), onApplyBest: applyBest, compares: isOwnRide
@@ -80,30 +88,30 @@ struct RiddenRidePage: View {
                         intervalsCard(summary)
                     }
                 }
-                .appear(1, shown, reduceMotion)
+                .appear(1, isShown, reduceMotion)
                 if let comparison = analysis.comparison, !comparison.isEmpty {
-                    comparisonCard(comparison, since: analysis.previousDate).appear(2, shown, reduceMotion)
+                    comparisonCard(comparison, since: analysis.previousDate).appear(2, isShown, reduceMotion)
                 }
                 if let history {
-                    RideHistoryLink(key: history.key, rideCount: history.count).appear(2, shown, reduceMotion)
+                    RideHistoryLink(key: history.key, rideCount: history.count).appear(2, isShown, reduceMotion)
                 }
             }
             // Issue #486: the profile values and form the ride was ridden with.
             let settings = RideSettings.rows(day.rideScaling)
             if !settings.isEmpty || !day.rideFormChanges.isEmpty {
-                settingsCard(settings).appear(3, shown, reduceMotion)
+                settingsCard(settings).appear(3, isShown, reduceMotion)
             }
-            feedbackCard.appear(4, shown, reduceMotion)
+            feedbackCard.appear(4, isShown, reduceMotion)
             // Issue #521: the block's last ride leads to its review.
             BlockEndCard(day: day)
         }
         .onAppear {
             analyze()
             note = day.rideResult?.note ?? ""
-            if reduceMotion {
+            if reduceMotion || !playsEntrance {
                 shown = true
             } else {
-                withAnimation(.easeOut(duration: 0.4)) { shown = true }
+                withAnimation(CapyTheme.Motion.move) { shown = true }
             }
         }
         // RPE and note change the result too; only a new finish needs a new analysis.
@@ -126,6 +134,14 @@ struct RiddenRidePage: View {
         }
         .sheet(item: $sharedImage) { shared in
             ShareSheet(activityItems: [shared.item])
+        }
+        .alert("Photos access needed", isPresented: $needsPhotosAccess) {
+            Button("Open Settings") {
+                if let url = OpenSystemSettingsButton.url(.app) { openURL(url) }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Capybara can't save the image without access to Photos.")
         }
     }
 
@@ -166,19 +182,6 @@ struct RiddenRidePage: View {
             .foregroundStyle(CapyTheme.ink)
     }
 
-    /// What only a ride against a plan has: the share of the time in the power and the cadence
-    /// target.
-    private func extraTiles(_ summary: RideAnalysis.Summary) -> [ActivityFiguresCard.Tile] {
-        var tiles: [ActivityFiguresCard.Tile] = []
-        if let inTarget = summary.inTarget {
-            tiles.append(.init(title: String(localized: "In target"), value: RideSummaryText.percent(inTarget)))
-        }
-        if let cadence = summary.cadenceInTarget {
-            tiles.append(.init(title: String(localized: "Cadence in target"), value: RideSummaryText.percent(cadence)))
-        }
-        return tiles
-    }
-
     private func settingsCard(_ rows: [RideSettings.Row]) -> some View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
@@ -215,34 +218,33 @@ struct RiddenRidePage: View {
                         .foregroundStyle(CapyTheme.muted)
                 }
                 CapyTileRow {
-                    deltaTile(
-                        String(localized: "Efficiency"), comparison.efficiency, higherIsBetter: true, step: 0.01
-                    ) { String(format: "%+.2f", locale: .current, $0) }
-                    deltaTile(
-                        String(localized: "Heart rate"), comparison.heartRate, higherIsBetter: false, step: 1
-                    ) { String(format: "%+.0f bpm", $0) }
-                    deltaTile(
-                        String(localized: "Decoupling"), comparison.decoupling, higherIsBetter: false, step: 0.1
-                    ) { String(format: "%+.1f %%", locale: .current, $0) }
+                    deltaTile(String(localized: "Efficiency"), comparison.efficiency, .efficiency, step: 0.01) {
+                        IOSFormat.signedChange($0, fractionDigits: 2)
+                    }
+                    deltaTile(String(localized: "Heart rate"), comparison.heartRate, .heartRate, step: 1) {
+                        "\(IOSFormat.signedChange($0)) bpm"
+                    }
+                    deltaTile(String(localized: "Decoupling"), comparison.decoupling, .decoupling, step: 0.1) {
+                        "\(IOSFormat.signedChange($0, fractionDigits: 1)) %"
+                    }
                 }
             }
         }
     }
 
-    /// The change, green when better, caution when worse; a change that rounds to nothing at the
-    /// shown `step` reads "±0" in grey.
+    /// The change, green when better, caution when worse. Issue #1094: only a change beyond the
+    /// ride-to-ride noise takes a colour (`RideComparisonTone`), a smaller one stays grey, and a
+    /// change that rounds to nothing at the shown `step` reads "±0".
     private func deltaTile(
-        _ title: String, _ delta: RideAnalysis.Delta?, higherIsBetter: Bool, step: Double,
+        _ title: String, _ delta: RideAnalysis.Delta?, _ figure: RideComparisonTone.Figure, step: Double,
         format: (Double) -> String
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let delta {
                 let change = (delta.change / step).rounded() * step
-                let better = higherIsBetter ? change > 0 : change < 0
-                let tint: Color = change == 0 ? CapyTheme.muted : better ? CapyTheme.success : CapyTheme.cautionText
                 Text(verbatim: change == 0 ? "±0" : format(change))
                     .font(.capyNum)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(change == 0 ? CapyTheme.muted : Self.tint(of: delta, figure))
             } else {
                 Text(verbatim: "—").font(.capyNum).foregroundStyle(CapyTheme.muted)
             }
@@ -254,69 +256,55 @@ struct RiddenRidePage: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - How hard was it?
+    private static func tint(of delta: RideAnalysis.Delta, _ figure: RideComparisonTone.Figure) -> Color {
+        switch RideComparisonTone.tone(of: delta, figure) {
+        case .better: CapyTheme.success
+        case .worse: CapyTheme.cautionText
+        case .steady: CapyTheme.muted
+        }
+    }
 
-    /// The scroll target of "Edit RPE" in the ride's menu.
-    static let feedbackCardID = "rideFeedbackCard"
+    // MARK: - How hard was it?
 
     private var currentRPE: Int? { day.rideResult?.rpe.map { Int($0.rounded()) } }
 
+    /// Issue #1094: the RPE as one line with "Edit"; the scale shows only while editing.
     private var feedbackCard: some View {
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                HStack {
+                HStack(spacing: CapyTheme.space8) {
                     overline("How hard was it?")
-                    Spacer()
+                    Spacer(minLength: 0)
                     if let rpe = currentRPE {
                         Text(verbatim: RideSummaryText.rpe(rpe))
                             .font(.capyLabel)
-                            .foregroundStyle(CapyTheme.accentText)
+                            .foregroundStyle(editsRPE ? CapyTheme.accentText : CapyTheme.ink)
                             .accessibilityIdentifier("rideRPEValue")
                     }
-                    if editsRPE {
-                        Button {
-                            editsRPE = false
-                        } label: {
-                            Text("Done")
-                                .font(.capyLabel)
-                                .foregroundStyle(CapyTheme.accentText)
-                                .contentShape(Rectangle().inset(by: -12))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.leading, CapyTheme.space8)
-                        .accessibilityIdentifier("rideRPEDone")
+                    Button {
+                        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) { editsRPE.toggle() }
+                    } label: {
+                        Text(editsRPE ? LocalizedStringKey("Done") : "Edit")
+                            .font(.capyLabel.weight(.semibold))
+                            .foregroundStyle(CapyTheme.accentText)
+                            .padding(.leading, CapyTheme.space8)
+                            .frame(minHeight: CapyTheme.minTarget)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.capyPress)
+                    .accessibilityLabel(Text(editsRPE ? LocalizedStringKey("Done") : "Edit RPE"))
+                    .accessibilityIdentifier(editsRPE ? "rideRPEDone" : "rideRPEEdit")
                 }
-                CapyScaleRow {
-                    ForEach(1...10, id: \.self) { value in
-                        let isSelected = currentRPE == value
-                        Button {
-                            saveFeedback(rpe: isSelected ? nil : value)
-                        } label: {
-                            Text(verbatim: "\(value)")
-                                .font(.capyLabel.weight(isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
-                                .frame(maxWidth: .infinity, minHeight: 40)
-                                .background(
-                                    RoundedRectangle(cornerRadius: CapyTheme.radiusSegment, style: .continuous)
-                                        .fill(isSelected ? CapyTheme.tint : CapyTheme.surfaceRaised)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: RideSummaryText.rpe(value)))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
+                if editsRPE {
+                    RideRPEScale(value: currentRPE) { saveFeedback(rpe: $0) }
+                        .transition(.opacity)
                 }
-                .disabled(!editsRPE)
-                .opacity(editsRPE ? 1 : 0.45)
-                .animation(.easeOut(duration: 0.2), value: editsRPE)
                 TextField("Note", text: $note, axis: .vertical)
                     .font(.capyRowTitle)
                     .lineLimit(1...4)
                     .focused($noteFocused)
             }
         }
-        .id(Self.feedbackCardID)
     }
 
     private func saveFeedback(rpe: Int?) {
@@ -538,7 +526,7 @@ extension RiddenRidePage {
         Task {
             switch await RidePhotoSaver.save(card) {
             case .saved: image.status = String(localized: "Saved to Photos.")
-            case .denied: image.status = String(localized: "Capybara may not add photos. Allow it in Settings.")
+            case .denied: needsPhotosAccess = true
             case .failed: image.status = String(localized: "The image could not be saved.")
             }
         }
@@ -571,10 +559,10 @@ struct RideImageControl: Equatable {
 }
 
 private extension View {
-    /// Staggered fade-in of the page's cards.
+    /// Issue #1092: the cards rise one after the other with the one spring, only on the entrance.
     func appear(_ index: Int, _ shown: Bool, _ reduceMotion: Bool) -> some View {
         opacity(shown ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 12)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(Double(index) * 0.06), value: shown)
+            .animation(reduceMotion ? nil : CapyTheme.Motion.move.delay(Double(index) * 0.06), value: shown)
     }
 }

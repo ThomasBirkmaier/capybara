@@ -20,6 +20,17 @@ enum RideFormat {
         String(localized: "\(Int(clampingRounded: Double(seconds) / 60)) min")
     }
 
+    /// A ridden day's result for its list row: "45 min · 182 W"; empty without either.
+    @MainActor
+    static func resultLine(_ day: TrainingDay) -> String {
+        var parts: [String] = []
+        if let seconds = day.rideResult?.durationSeconds ?? day.durationSeconds {
+            parts.append(minutes(Int(clampingRounded: seconds)))
+        }
+        if let power = day.rideResult?.avgPower { parts.append("\(Int(clampingRounded: power)) W") }
+        return parts.joined(separator: " · ")
+    }
+
     /// "250–270 W" / "Free" — a segment's power target for lists.
     static func range(_ range: TargetCorridor.Range?, unit: String, none: String) -> String {
         guard let range else { return none }
@@ -58,15 +69,6 @@ enum RideFormat {
             parts.append(range(heartRate, unit: TargetCorridor.Metric.heartRate.unit, none: ""))
         }
         return parts.joined(separator: " · ")
-    }
-
-    /// One-line summary for day lists: "Threshold 3 × 8 · 50 min".
-    @MainActor
-    static func daySummary(_ day: TrainingDay) -> String {
-        let name = day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
-        let total = day.plannedRideSeconds
-        let line = total > 0 ? "\(name) · \(minutes(total))" : name
-        return holdsHeartRate(day) ? "\(line) · \(String(localized: "♥ HR hold"))" : line
     }
 
     /// Whether the day's plan holds the heart rate somewhere (#936): its own segments, else its

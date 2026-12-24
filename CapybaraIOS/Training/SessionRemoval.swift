@@ -47,36 +47,27 @@ enum SessionRemoval {
         RestTimerController.shared.endSession(dayID: dayID)
     }
 
-    /// The confirmation's message: what goes with the day, and that it can't be undone.
+    /// The confirmation's message, in one sentence (issue #1098): what goes for good with the day,
+    /// its calendar entry included.
     static func message(for day: TrainingDay) -> String {
-        var parts: [String] = []
-        switch TrainingDayRemoval.loss(of: day) {
-        case .nothing:
-            parts.append(String(localized: "It's taken out of the plan."))
-        case .sets(1):
-            parts.append(String(
-                localized: "Its logged set is deleted with it and no longer counts in your statistics."
-            ))
-        case .sets(let count):
-            parts.append(String(
-                localized: "Its \(count) logged sets are deleted with it and no longer count in your statistics."
-            ))
-        case .ride:
-            parts.append(String(
-                localized: "What was ridden is deleted with it and no longer counts in your statistics."
-            ))
+        switch (TrainingDayRemoval.loss(of: day), day.calendarEventIdentifier != nil) {
+        case (.nothing, false): String(localized: "It's taken out of the plan for good.")
+        case (.nothing, true): String(localized: "It's taken out of the plan and your calendar for good.")
+        case (.sets(1), false): String(localized: "Its logged set goes for good.")
+        case (.sets(1), true): String(localized: "Its logged set and its calendar entry go for good.")
+        case (.sets(let count), false): String(localized: "Its \(count) logged sets go for good.")
+        case (.sets(let count), true):
+            String(localized: "Its \(count) logged sets and its calendar entry go for good.")
+        case (.ride, false): String(localized: "What was ridden goes for good.")
+        case (.ride, true): String(localized: "What was ridden and its calendar entry go for good.")
         }
-        if day.calendarEventIdentifier != nil {
-            parts.append(String(localized: "Its calendar entry is removed too."))
-        }
-        parts.append(String(localized: "This can't be undone."))
-        return parts.joined(separator: " ")
     }
 }
 
 extension View {
     /// Issue #569: "Delete this session?" for the day `day` holds; nil shows nothing. Confirming
-    /// deletes it through `SessionRemoval`.
+    /// deletes it through `SessionRemoval`. Attach it to the button that asks (issue #1095), so the
+    /// question opens there.
     func sessionDeleteConfirmation(_ day: Binding<TrainingDay?>) -> some View {
         modifier(SessionDeleteConfirmation(day: day))
     }
@@ -102,10 +93,8 @@ private struct SessionDeleteConfirmation: ViewModifier {
             titleVisibility: .visible,
             presenting: day
         ) { target in
-            Button(
-                target.isCycling ? String(localized: "Delete ride") : String(localized: "Delete session"),
-                role: .destructive
-            ) {
+            // Issue #1095: the title asks, the button says one short word.
+            Button(String(localized: "Delete"), role: .destructive) {
                 CapyHaptics.play(.deleteConfirmed)
                 let dayID = target.id
                 day = nil

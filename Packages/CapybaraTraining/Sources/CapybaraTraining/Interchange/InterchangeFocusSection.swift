@@ -1,8 +1,8 @@
 import Foundation
 
-/// The `focus` section of the context file (issue #658): the focus that applies now (absent before
-/// the first one), where each main lift and the bike stand (now and best, so Claude never guesses
-/// a goal or floor), and the last 12 weeks' ride hours, rides and strength sessions (what the
+/// The `focus` section of the context file (issue #658): the newest focus (absent before the first
+/// one) and, while it waits for its start day, the one in force (#1146); where each main lift and
+/// the bike stand (now and best, so Claude never guesses a goal or floor); and the last 12 weeks' ride hours, rides and strength sessions (what the
 /// weekly goals count). Small on purpose: the context file is read in every planning conversation.
 /// Not in the history file. See `docs/interchange/export-v2.md` › "Focus".
 nonisolated public struct InterchangeFocusSection: Codable, Equatable, Sendable {
@@ -66,12 +66,17 @@ nonisolated public struct InterchangeFocusSection: Codable, Equatable, Sendable 
         }
     }
 
+    /// The newest focus, Claude's latest word; with a `focus.from` still ahead it hasn't begun yet.
     public var current: Current?
+    /// Issue #1146: the focus in force when it isn't `current` (while `current` waits for its start
+    /// day); absent otherwise, and while none is in force yet.
+    public var inForce: Current?
     public var standing: [Standing]
     public var weeks: [Week]
 
-    public init(current: Current?, standing: [Standing], weeks: [Week]) {
+    public init(current: Current?, inForce: Current? = nil, standing: [Standing], weeks: [Week]) {
         self.current = current
+        self.inForce = inForce
         self.standing = standing
         self.weeks = weeks
     }
@@ -81,7 +86,8 @@ nonisolated public struct InterchangeFocusSection: Codable, Equatable, Sendable 
     /// estimate (issue #748) and the training-load weeks. The bike appears once there is a ride
     /// with a 20-minute best or the focus names it.
     public static func make( // swiftlint:disable:this function_parameter_count
-        current: AthleteFocusHistory.Version?, mainLifts: [(id: UUID, name: String)],
+        current: AthleteFocusHistory.Version?, inForce: AthleteFocusHistory.Version? = nil,
+        mainLifts: [(id: UUID, name: String)],
         liftSamples: [UUID: [ProgressTrend.Sample]], liftEstimates: [UUID: FocusStanding.Estimate] = [:],
         rides: [FocusStanding.RideMark], rideEstimate: FocusStanding.RideEstimate? = nil,
         weeks: [FocusStanding.WeekCounts], now: Date, calendar: Calendar
@@ -96,8 +102,12 @@ nonisolated public struct InterchangeFocusSection: Codable, Equatable, Sendable 
             rides: rides, rideEstimate: rideEstimate, weeks: weeks, now: now, calendar: calendar
         )
         let names = Dictionary(mainLifts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        func entry(_ version: AthleteFocusHistory.Version) -> Current {
+            Current(appliedAt: version.appliedAt, createdBy: version.createdBy, focus: version.focus)
+        }
         return InterchangeFocusSection(
-            current: current.map { Current(appliedAt: $0.appliedAt, createdBy: $0.createdBy, focus: $0.focus) },
+            current: current.map(entry),
+            inForce: inForce.flatMap { $0.id == current?.id ? nil : entry($0) },
             standing: standing.items.map { item in
                 let id = item.subject.liftID
                 return Standing(

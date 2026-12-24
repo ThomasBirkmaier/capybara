@@ -7,8 +7,8 @@ import Foundation
 ///   `startedAt`, or the documented estimate for an older day), unrounded and unbuffered; the end
 ///   is the last exported set (else start + duration). Moving time is `durationSeconds`, which is
 ///   pause-aware.
-/// - **Sets.** Every performed set of every exercise that wasn't skipped, in the order the sets
-///   were checked off. A set has no recorded start, so its working time is estimated: the held
+/// - **Sets.** Every performed set, also those of an exercise skipped after them (the statistics
+///   count them too), in the order the sets were checked off. A set has no recorded start, so its working time is estimated: the held
 ///   duration for a time-targeted set, else `secondsPerRep` per rep — never more than the time
 ///   since the previous set ended. The gap between two sets becomes a rest set, which is how
 ///   Strava shows rest.
@@ -31,8 +31,7 @@ public enum StrengthFitBuilder {
 
         let sets = workoutSets(of: day, sessionStart: resolvedStart)
         let start = min(resolvedStart, sets.first?.start ?? resolvedStart)
-        // The last exported set, not `latestCompletedAt`: that also covers sets of a skipped
-        // exercise, which the file leaves out.
+        // The last exported set, not `latestCompletedAt`, which may be a set that wasn't done.
         let end = max(sets.last?.end ?? resolvedStart.addingTimeInterval(day.durationSeconds ?? 0), start)
         guard end > start else { return nil }
 
@@ -70,7 +69,6 @@ public enum StrengthFitBuilder {
     /// Working sets with rest sets between them, in check-off order.
     private static func workoutSets(of day: TrainingDay, sessionStart: Date) -> [FitWorkout.WorkoutSet] {
         let performed = day.sortedExercises
-            .filter { $0.status != .skipped }
             .flatMap { planned in
                 planned.performedSets.compactMap { set in
                     set.completedAt.map {

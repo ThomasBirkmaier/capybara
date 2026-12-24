@@ -149,7 +149,8 @@ import SwiftData
         let recordsWeight = exercise.effectiveExercise?.recordsWeight ?? true
         set.weight = recordsWeight ? (values.weight ?? 0) : 0
         set.reps = values.reps
-        set.rpe = values.rpe
+        // 0 is "no RPE" (a lighter row, issue #1117): stored as none, not as a rating.
+        set.rpe = values.rpe > 0 ? values.rpe : nil
         set.durationSeconds = values.durationSeconds
         set.completedAt = now()
         model.clearPending(for: set.id)
@@ -265,7 +266,8 @@ import SwiftData
         let recordsWeight = exercise.effectiveExercise?.recordsWeight ?? true
         set.weight = recordsWeight ? (values.weight ?? 0) : 0
         set.reps = values.reps
-        set.rpe = values.rpe
+        // 0 is "no RPE" (a lighter row, issue #1117): stored as none, not as a rating.
+        set.rpe = values.rpe > 0 ? values.rpe : nil
         set.durationSeconds = values.durationSeconds
         model.clearPending(for: set.id)
         ctx.context.saveChanges()
@@ -276,7 +278,7 @@ import SwiftData
         model.pending[set.id] = TrainingSessionModel.PendingSet(
             weight: set.weight > 0 ? set.weight : nil,
             reps: set.reps,
-            rpe: set.rpe ?? exercise.plan(forSet: set.setIndex).rpe,
+            rpe: set.rpe ?? exercise.plan(for: set).rpe,
             durationSeconds: set.durationSeconds
         )
         model.touched.insert(set.id)
@@ -441,6 +443,13 @@ import SwiftData
         if canClaimSlot, duration != nil {
             day.durationSeconds = nil
         }
+        // Review 20: reps logged before check-offs were stored count only on a finished day, so
+        // the sets that count get a check-off before the day is open again.
+        if LoggedSet.isLoggedBeforeCheckOffs(day) {
+            let stamp = day.startedAt ?? day.date
+            let counted = day.exercises.flatMap(\.loggedSets).filter { !$0.isSkipped }
+            for set in counted { set.completedAt = stamp }
+        }
         day.startedAt = nil
         day.status = .planned
         ctx.context.saveChanges()
@@ -547,14 +556,18 @@ import SwiftData
     // MARK: - Shared suggestion lookup
 
     /// Thin wrapper around `SessionSuggestions.range`, resolving the day's owning block through
-    /// the exercise's day (mirrors `TrainingSessionScreen.suggestion(for:set:on:)`).
+    /// the exercise's day (mirrors `TrainingSessionScreen.suggestion(for:set:on:)`); a set's row
+    /// is read after the sets before it that day.
     func suggestion(
         for exercise: PlannedExercise, set: LoggedSet?, on date: Date, in ctx: SessionContext
     ) -> WeightSuggestion.Range? {
-        let plan = set.map { exercise.plan(forSet: $0.setIndex) } ?? exercise.baseSetPlan
+        let plan = set.map { exercise.plan(for: $0) } ?? exercise.baseSetPlan
+        // Issue #1091: a later row at the same RPE is planned lighter by the sets before it.
+        let priorSets = set.map { SetPosition.priorSets(beforeRow: $0.setIndex, of: exercise) } ?? 0
         return SessionSuggestions.range(
             for: exercise, plan: plan, allMetrics: ctx.allMetrics, snapshots: ctx.snapshots,
-            block: exercise.day?.cycle?.block, date: date, increment: ctx.increment, curves: ctx.curves
+            block: exercise.day?.cycle?.block, date: date, increment: ctx.increment, curves: ctx.curves,
+            priorSets: priorSets
         )
     }
 

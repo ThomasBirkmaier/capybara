@@ -210,7 +210,7 @@ struct RideProfileChart<Bars: View>: View {
 
     private var accessibilitySummary: String {
         let minutes = Int((Double(totalSeconds) / 60).rounded())
-        return String(localized: "Ride profile, \(widths.count) segments, \(minutes) minutes")
+        return String(localized: "Ride profile, \(CountText.segments(widths.count)), \(minutes) minutes")
     }
 
     private func readoutText(_ index: Int) -> String {

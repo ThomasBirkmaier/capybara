@@ -146,12 +146,11 @@ extension InterchangePlanValidator.Run {
 
 extension TrainingBlock {
     /// Issue #720: whether a Claude plan may replace this block. It may while the block is open and
-    /// nothing of it has begun (`hasTrainingRecord`, a started day, a ride with a result).
+    /// nothing of it has begun (`hasTrainingRecord`).
     @MainActor
     public var planReplaceability: InterchangePlanLibrary.Replaceability {
         if holdsFreeRides || BlockLifecycle.isClosed(lifecycleCandidate) { return .closed }
-        let begun = hasTrainingRecord || allDays.contains { $0.startedAt != nil || $0.rideResult != nil }
-        return begun ? .started : .replaceable
+        return hasTrainingRecord ? .started : .replaceable
     }
 }
 

@@ -10,6 +10,13 @@ enum RideSummaryText {
     /// The one sentence at the top.
     static func headline(_ headline: RideAnalysis.Headline) -> String {
         switch headline {
+        // One interval, like a 20-minute test: "All 1 intervals" is no sentence.
+        case .allInTarget(1, true):
+            return String(localized: "The interval was in target, and your best efficiency on this ride so far.")
+        case .allInTarget(1, false):
+            return String(localized: "The interval was in target.")
+        case .someInTarget(_, 1):
+            return String(localized: "The interval was not in target.")
         case let .allInTarget(count, best):
             return best
                 ? String(localized: "All \(count) intervals in target, and your best efficiency on this ride so far.")
@@ -81,17 +88,11 @@ enum RideSummaryText {
 // MARK: - Trace
 
 /// Power (yellow) and heart rate (red) over the whole ride, in front of the segments' target
-/// blocks as soft zone areas with hairlines, above a time axis in minutes. The lines draw in
-/// once (not with Reduce Motion).
+/// blocks as soft zone areas with hairlines, above a time axis in minutes.
 struct RideTraceView: View {
     let summary: RideAnalysis.Summary
     let profile: PowerProfile?
     var height: CGFloat = 120
-    /// Off for the share image, which renders once.
-    var animates = true
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress: CGFloat = 0
 
     private var totalSeconds: Int {
         max(summary.blocks.map(\.end).max() ?? 0, summary.powerTrace.count * 10, 1)
@@ -99,7 +100,7 @@ struct RideTraceView: View {
 
     private var powerTop: Double {
         let values = summary.powerTrace.compactMap { $0 }.map(Double.init)
-            + summary.blocks.compactMap { $0.power?.upper }
+            + summary.targetBlocks.compactMap { $0.power?.upper }
         return max(values.max() ?? 0, 100) * 1.1
     }
 
@@ -117,11 +118,6 @@ struct RideTraceView: View {
                 }
             }
             .frame(height: height)
-            .mask(alignment: .leading) {
-                GeometryReader { proxy in
-                    Rectangle().frame(width: proxy.size.width * (animates && !reduceMotion ? progress : 1))
-                }
-            }
             axis
         }
         .accessibilityElement(children: .ignore)
@@ -140,10 +136,6 @@ struct RideTraceView: View {
                 )
             ]
         ))
-        .onAppear {
-            guard animates, !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.4)) { progress = 1 }
-        }
     }
 
     private func x(_ second: Int, _ width: CGFloat) -> CGFloat {
@@ -151,7 +143,7 @@ struct RideTraceView: View {
     }
 
     private func drawBlocks(_ context: GraphicsContext, _ size: CGSize) {
-        for block in summary.blocks {
+        for block in summary.targetBlocks {
             guard let power = block.power else { continue }
             let mid = (power.lower + power.upper) / 2
             let zone = TrainingZones.powerZone(for: mid, profile: profile)?.number ?? 3
@@ -212,14 +204,9 @@ struct RideTraceView: View {
 
 // MARK: - Zone bar
 
-/// The time in zones as one bar in the zone colours, the minutes per zone below. The bar grows
-/// in once (not with Reduce Motion).
+/// The time in zones as one bar in the zone colours, the minutes per zone below.
 struct RideZoneBar: View {
     let seconds: [Int]
-    var animates = true
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var grown = false
 
     private var total: Int { max(seconds.reduce(0, +), 1) }
 
@@ -236,7 +223,6 @@ struct RideZoneBar: View {
                     }
                 }
                 .frame(width: proxy.size.width, alignment: .leading)
-                .scaleEffect(x: grown || !animates || reduceMotion ? 1 : 0.001, anchor: .leading)
             }
             .frame(height: 14)
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -256,9 +242,40 @@ struct RideZoneBar: View {
                 }
             }
         }
-        .onAppear {
-            guard animates, !reduceMotion else { return }
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.9).delay(0.2)) { grown = true }
+    }
+}
+
+// MARK: - RPE scale (issue #1094)
+
+/// The RPE as a row of 1 to 10 (two rows at the accessibility sizes): a tap picks a value, a tap
+/// on the picked one clears it. Used where the RPE is given, at "Finish ride", and on a ridden
+/// page after "Edit" (#831). Each value is a button of its own with the pressed look every control
+/// has (`.capyPress`, design language §8), so a row of a `Form` doesn't fire all ten at once.
+struct RideRPEScale: View {
+    let value: Int?
+    let onSelect: (Int?) -> Void
+
+    var body: some View {
+        CapyScaleRow {
+            ForEach(1...10, id: \.self) { number in
+                let isSelected = value == number
+                Button {
+                    onSelect(isSelected ? nil : number)
+                } label: {
+                    Text(verbatim: "\(number)")
+                        .font(.capyLabel.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(
+                            RoundedRectangle(cornerRadius: CapyTheme.radiusSegment, style: .continuous)
+                                .fill(isSelected ? CapyTheme.tint : CapyTheme.surfaceRaised)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.capyPress)
+                .accessibilityLabel(Text(verbatim: RideSummaryText.rpe(number)))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
         }
     }
 }

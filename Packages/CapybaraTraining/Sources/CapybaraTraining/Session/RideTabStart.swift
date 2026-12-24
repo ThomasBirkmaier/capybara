@@ -101,16 +101,24 @@ public enum RideTabStart {
                 return cycles[index]
             }
         }
-        let today = calendar.startOfDay(for: now)
+        return freeRidesCycle(of: profile, from: calendar.startOfDay(for: now), context: context)
+    }
+
+    /// The week of the profile's "Free rides" container (created on first use), which begins on
+    /// `firstDay` at the latest.
+    @MainActor
+    private static func freeRidesCycle(
+        of profile: AthleteProfile, from firstDay: Date, context: ModelContext
+    ) -> TrainingCycle {
         if let container = profile.blocks.first(where: \.holdsFreeRides), let cycle = container.sortedCycles.first {
-            if container.startDate > today { container.startDate = today }
+            if container.startDate > firstDay { container.startDate = firstDay }
             return cycle
         }
         let container = TrainingBlock()
         container.name = containerName
         container.holdsFreeRides = true
         container.isClosed = true
-        container.startDate = today
+        container.startDate = firstDay
         container.sortOrder = (profile.blocks.map(\.sortOrder).max() ?? -1) + 1
         container.profile = profile
         context.insert(container)
@@ -120,6 +128,31 @@ public enum RideTabStart {
         cycle.block = container
         context.insert(cycle)
         return cycle
+    }
+
+    // MARK: - Rides of a deleted block
+
+    /// The rides from the Ride tab in `block`, which outlive it: they never were part of its plan.
+    @MainActor
+    public static func ridesToKeep(of block: TrainingBlock) -> [TrainingDay] {
+        guard !block.holdsFreeRides, block.profile != nil else { return [] }
+        return block.allDays.filter { $0.isCycling && $0.rideOrigin != nil }
+    }
+
+    /// Moves `block`'s rides from the Ride tab into the "Free rides" container, by date, before the
+    /// block is deleted (issue #1114). Saved on its own, so the delete's cascade no longer finds them.
+    @MainActor
+    static func keepRides(of block: TrainingBlock, context: ModelContext) {
+        let rides = ridesToKeep(of: block)
+        guard let profile = block.profile, let first = rides.map(\.date).min() else { return }
+        let week = freeRidesCycle(of: profile, from: first, context: context)
+        for ride in rides {
+            ride.cycle?.days.removeAll { $0.id == ride.id }
+            ride.cycle = week
+        }
+        let ordered = week.days.sorted { ($0.date, $0.sortOrder) < ($1.date, $1.sortOrder) }
+        for (order, day) in ordered.enumerated() { day.sortOrder = order }
+        context.saveChanges()
     }
 
     // MARK: - Abandoned rides

@@ -150,6 +150,15 @@ public struct PlanTools {
                     plan.rideTemplates, custom: exchange.planLibrary.customRideTemplates
                 ),
                 "muscleWeeks": exchange.planMuscleWeeks(plan),
+                "rides": Self.rides(
+                    Self.planRides(plan), plan: plan.rideTemplates, library: exchange.planLibrary, calendar: calendar
+                ),
+                "limitBreaches": limitBreaches(
+                    rides: Self.planRides(plan), slots: days.map { ($0.date, $0.exercises ?? []) },
+                    decisions: limitedDecisions(), templates: plan.rideTemplates, library: exchange.planLibrary
+                ),
+                // Issue #1075: the numbers around the plan, no verdict.
+                "context": blockContext(plan, validated: validation.validatedPlan, exchange: exchange, now: now),
                 "muscleNote": exchange.context.columns.exercises.contains("systemicLoad") ? .null
                     : .string("This export has no systemic load yet, so the weeks count kind defaults; "
                         + "update Capybara and tap \"Export now\".")
@@ -174,11 +183,17 @@ public struct PlanTools {
                     "startTime": Self.startTime(changes: change.changesStart, to: change.newStartMinute)
                 ])
             }
+            // Testing round 2: the whole week after the plan, with each ride's watts.
+            let after = ExchangeQueries(data: exchange, calendar: calendar, now: now).weekAfterPlan(plan)
             let value: JSONValue = .object([
                 "kind": "week", "valid": true, "errors": [], "warnings": Self.issues(plan.warnings),
                 "summary": .compact([
                     "block": .string(plan.blockName), "week": .string(plan.weekName), "changes": .array(changes),
-                    "factorChanges": Self.factorChanges(plan.factorChanges)
+                    "weekAfter": after?.week ?? .null,
+                    "pastBlockEnd": after.map { $0.notes.isEmpty ? .null : .array($0.notes.map(JSONValue.string)) }
+                        ?? .null,
+                    "factorChanges": Self.factorChanges(plan.factorChanges),
+                    "context": PlanContextBuilder(data: exchange, calendar: calendar, now: now).week(plan)
                 ])
             ])
             return Verdict(isValid: true, value: value, suggestedName: "\(plan.blockName) \(plan.weekName)")
@@ -200,6 +215,16 @@ public struct PlanTools {
         switch validation {
         case .valid(let revision):
             let days = revision.operations.map { revisionDay($0, of: revision, library: library) }
+            let weeks = exchange.weekPlanState.blocks.first { $0.id == revision.blockId }?.weeks ?? []
+            let rides = revision.operations.compactMap { operation -> PlannedRide? in
+                guard case .ride(let session)? = operation.content else { return nil }
+                let index = operation.weekIndex
+                let name = revision.weekNames.indices.contains(index) ? revision.weekNames[index] : "W\(index + 1)"
+                return PlannedRide(
+                    week: name, date: operation.newDate, session: session,
+                    weekPercent: weeks.indices.contains(index) ? weeks[index].rideScalePercent : nil
+                )
+            }
             let value: JSONValue = .object([
                 "kind": "revision", "valid": true, "errors": [], "warnings": Self.issues(revision.warnings),
                 "summary": .compact([
@@ -217,6 +242,11 @@ public struct PlanTools {
                     "rideTemplates": Self.templateVersions(
                         revision.plan.rideTemplates, custom: library.customRideTemplates
                     ),
+                    "rides": Self.rides(
+                        rides, plan: revision.plan.rideTemplates, library: library, calendar: calendar
+                    ),
+                    "limitBreaches": revisionLimitBreaches(revision, rides: rides, library: library),
+                    "context": revisionContext(revision, exchange: exchange, now: now),
                     "note": "Show the athlete these changes and save only what they agreed to."
                 ])
             ])
@@ -264,13 +294,6 @@ public struct PlanTools {
             "exercises": exercises,
             "ride": ride
         ])
-    }
-
-    /// Issue #942: the start time a plan gives a day (`"HH:mm"`), `"none"` when it takes it away,
-    /// null when it stays.
-    static func startTime(changes: Bool, to minute: Int?) -> JSONValue {
-        guard changes else { return .null }
-        return .string(minute.map(PlannedStartTime.text) ?? "none")
     }
 
     /// Issue #590: past training with its performed sets, checked against the library and every
@@ -389,21 +412,13 @@ public struct PlanTools {
             members["summary"] = .compact([
                 "changedEntries": .array(entries),
                 "changedWeeklyGoals": .array(weekly),
-                "noteChanged": focus.noteChanged ? .bool(true) : .null
+                "noteChanged": focus.noteChanged ? .bool(true) : .null,
+                // Issue #1146: the day the focus begins; absent = at once.
+                "startsOn": focus.focus.from.map { .string(ExchangeDates.day($0, calendar: calendar)) } ?? .null
             ])
         }
         let name = "focus " + ExchangeDates.day(now, calendar: calendar)
         return Verdict(isValid: validation.errors.isEmpty, value: .object(members), suggestedName: name)
-    }
-
-    static func issues(_ issues: [InterchangePlanIssue]) -> JSONValue {
-        .array(issues.map { issue in
-            .compact([
-                "path": issue.path.isEmpty ? .null : .string(issue.path),
-                "message": .string(issue.message),
-                "code": .string(issue.code.rawValue)
-            ])
-        })
     }
 
     // MARK: - File names

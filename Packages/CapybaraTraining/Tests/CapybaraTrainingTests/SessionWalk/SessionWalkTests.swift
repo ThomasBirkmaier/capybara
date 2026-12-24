@@ -73,10 +73,9 @@ struct SessionWalkTests {
         // A ride skipped while under way kept the stopwatch, its timeline and its recording.
         lab.play([.open(.ride), .startRide, .leave, .todaySkip(.ride)], days: [.ride, .ride2])
         lab.play([.open(.ride), .startRide, .leave, .menuSkipRide(.ride)], days: [.ride, .ride2])
-        // A ride logged by hand while under way left its recording file behind.
-        lab.play(
-            [.open(.ride), .startRide, .endAndCancel, .leave, .menuLogRide(.ride)], days: [.ride, .ride2]
-        )
+        // A ride logged by hand while under way left its recording file behind. Since issue #1112
+        // "Log ride" isn't offered while a ride is under way, so that sequence can't be played
+        // any more (`sr_4a61786b_ak_f4fv_logRideWaitsUntilTheRideLetsGo`).
         // A ride taking the stopwatch from a strength day discarded that day's time.
         lab.play(
             [.open(.strengthA), .start, long, .leave, .open(.ride), .startRide], days: [.strengthA, .ride]

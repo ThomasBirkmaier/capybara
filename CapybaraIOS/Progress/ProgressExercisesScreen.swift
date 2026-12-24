@@ -133,22 +133,6 @@ struct ProgressExercisesScreen: View {
                 promote(exercise)
             }
         }
-        .confirmationDialog(
-            "Delete “\(exerciseToDelete?.name ?? "")”?",
-            isPresented: Binding(
-                get: { exerciseToDelete != nil },
-                set: { if !$0 { exerciseToDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: exerciseToDelete
-        ) { exercise in
-            Button("Delete exercise", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                delete(exercise)
-            }
-        } message: { exercise in
-            Text(deleteMessage(for: exercise))
-        }
         .task(id: storeChanges.generation) {
             withHistory = Set(self.library.filter { ExerciseHistory.hasHistory(for: $0) }.map(\.id))
         }
@@ -189,7 +173,7 @@ struct ProgressExercisesScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .capyRowCard()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         }
         if shown.isEmpty {
             if !listsLibrary {
@@ -230,7 +214,7 @@ struct ProgressExercisesScreen: View {
         } label: {
             row(exercise, showsBuiltIn: showsBuiltIn, snapshot: snapshot)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .capyRowMenu(isEnabled: !ExerciseCatalog.isBuiltIn(exercise)) {
             Button(role: .destructive) {
                 exerciseToDelete = exercise
@@ -241,6 +225,18 @@ struct ProgressExercisesScreen: View {
         .accessibilityActions {
             if !ExerciseCatalog.isBuiltIn(exercise) {
                 Button(String(localized: "Delete exercise")) { exerciseToDelete = exercise }
+            }
+        }
+        // Issue #1098: asked at the exercise's row.
+        .rowConfirmation(Text("Delete “\(exercise.name)”?"), pending: $exerciseToDelete, for: exercise) {
+            Button("Delete exercise", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                delete(exercise)
+            }
+        } message: {
+            // Counted only for the asked row: the message fetches every planned slot.
+            if exerciseToDelete?.id == exercise.id {
+                Text(deleteMessage(for: exercise))
             }
         }
     }
@@ -283,42 +279,38 @@ struct ProgressExercisesScreen: View {
             let factor = IOSFormat.weight(exercise.oneRMFactor ?? 0)
             return String(localized: "Variation · \(baseName) × \(factor)")
         }
-        return String(localized: "Accessory")
+        // Review CR20: warm-ups, mobility, stretches and rehab by their own kind.
+        return exercise.kind.displayName
     }
 
     // MARK: - Actions
 
-    /// Promotes `exercise` to `.mainLift`: deliberately the ONLY field this writes (like the
-    /// 1-rep max list's `promote`); the list shows it under Trained at once.
+    /// Promotes `exercise` to `.mainLift`: deliberately the ONLY field this writes; the list
+    /// shows it under Trained at once.
     private func promote(_ exercise: Exercise) {
         exercise.kind = .mainLift
         modelContext.saveChanges()
     }
 
-    /// Planned-exercise slots (plan or substitution) referencing this exercise.
-    private func referenceCount(of exercise: Exercise) -> Int {
-        let planned = (try? modelContext.fetch(FetchDescriptor<PlannedExercise>())) ?? []
-        return planned.count {
+    /// The question's one sentence (issue #1098): past blocks keep the name, but its logged sets count
+    /// for no exercise any more (issue #1114), and its 1RM history goes.
+    private func deleteMessage(for exercise: Exercise) -> String {
+        let slots = (try? modelContext.fetch(FetchDescriptor<PlannedExercise>())) ?? []
+        let references = slots.count {
             $0.exercise?.id == exercise.id || $0.loggedExercise?.id == exercise.id
         }
-    }
-
-    /// Confirmation copy: reassures that past blocks keep the name and warns about the 1RM.
-    private func deleteMessage(for exercise: Exercise) -> String {
-        var parts: [String] = []
-        let references = referenceCount(of: exercise)
-        if references > 0 {
-            parts.append(String(
-                localized: "Used in \(references) workout slots — they keep its name in past blocks."
-            ))
-        } else {
-            parts.append(String(localized: "Removes it from the library."))
+        let sets = ExerciseLibrary.recordedSetCount(of: exercise, in: slots)
+        // One word for a session; a slot is a planned exercise in one.
+        let stays = switch (sets, references) {
+        case (0, 0): String(localized: "It's taken out of the library")
+        case (0, 1): String(localized: "It's planned once, and that session keeps its name")
+        case (0, _): String(localized: "It's planned \(references) times, and those sessions keep its name")
+        case (1, _): String(localized: "Its logged set keeps the name but no longer counts in your load")
+        default: String(localized: "Its \(sets) logged sets keep the name but no longer count in your load")
         }
         let snapshots = allPhysiology.filter { $0.profile?.id == exercise.profile?.id }
-        if OneRepMax.hasOwnValue(for: exercise.id, snapshots: snapshots) {
-            parts.append(String(localized: "Its recorded 1RM history is deleted too."))
-        }
-        return parts.joined(separator: " ")
+        guard OneRepMax.hasOwnValue(for: exercise.id, snapshots: snapshots) else { return stays + "." }
+        return stays + "; " + String(localized: "its recorded 1RM history goes too.")
     }
 
     /// Issue #899: the name stays in past blocks, the 1RM entries go (`ExerciseLibrary.delete`).

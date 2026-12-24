@@ -215,11 +215,17 @@ public extension StrengthSessionFlow {
     /// Back to editable after an accidental finish. The stopwatch runs on where it stopped, but
     /// only when the slot is free or already this day's; the claim is decided before the store
     /// is called (issue #305), so a failed claim leaves the recorded duration on the day.
+    /// The store clears the start time; a stopwatch that runs on here is the same session, so it
+    /// keeps its start. `arm` would never stamp it again, as the slot is already this day's, and
+    /// the finish after the reopen had no start (review 28). Without the slot the day stays
+    /// without one until its stopwatch is armed.
     func reopen(now: Date) {
         let canClaim = WorkoutStopwatchSlot.canClaim(storedDayID: slots.workout?.dayId, forDayID: day.id)
+        let start = day.startedAt
         let old = store.reopen(day, in: ctx, canClaimSlot: canClaim)
         if let old, canClaim {
             slots.workoutRaw = ActiveWorkoutState(dayId: day.id, accumulated: old, runningSince: now).encoded()
+            store.stampStartedAt(day, at: start ?? now.addingTimeInterval(-old), in: ctx)
         }
     }
 

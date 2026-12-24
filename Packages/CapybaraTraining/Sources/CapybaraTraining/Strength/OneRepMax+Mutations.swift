@@ -32,6 +32,10 @@ public extension OneRepMax {
         source: OneRMSource = .entered
     ) -> StrengthSnapshot {
         let effectiveDate = date ?? now
+        let followers = unstartedFollowers(
+            unstartedBlocks(of: profile, in: context), of: exerciseId, from: effectiveDate,
+            snapshots: snapshots, calendar: calendar
+        )
         // The value being replaced (for the forward propagation below), read before mutating. It is
         // the value genuinely inherited from the PAST — an existing same-day snapshot's current
         // value, or the most recent *strictly-earlier* snapshot. Never a future-fallback (as
@@ -78,6 +82,8 @@ public extension OneRepMax {
             new: TaggedOneRM(value: value, source: value == nil ? nil : source),
             in: snapshots
         )
+        let after = snapshots.contains { $0 === target } ? snapshots : snapshots + [target]
+        follow(followers, exerciseId: exerciseId, snapshots: after, calendar: calendar)
         context.saveChanges()
         return target
     }
@@ -106,6 +112,11 @@ public extension OneRepMax {
     ) -> StrengthSnapshot {
         if let block, !block.plannedOneRepMaxes.isEmpty {
             var pins = block.plannedOneRepMaxes
+            // Review 19: the value it replaces, so taking the estimate back gives the block the
+            // 1RM it planned with before, not the history's.
+            var before = block.pinsBeforeAdoption
+            before[exerciseId, default: []].append(pins[exerciseId] ?? 0)
+            block.pinsBeforeAdoption = before
             pins[exerciseId] = value
             block.plannedOneRepMaxes = pins
         }
@@ -143,12 +154,31 @@ public extension OneRepMax {
         let previous = previousSnapshot?.oneRepMaxes[exerciseId]
         let previousSource = previousSnapshot?.oneRMSources[exerciseId] ?? .entered
 
-        if let previous, target.oneRMSources[exerciseId] == .estimated {
-            for block in blocks where block.plannedOneRepMaxes[exerciseId] == removedValue {
-                var pins = block.plannedOneRepMaxes
+        let followers = unstartedFollowers(
+            unstartedBlocks(of: target.profile, in: context), of: exerciseId, from: target.effectiveDate,
+            snapshots: snapshots, calendar: calendar
+        )
+        let wasEstimated = target.oneRMSources[exerciseId] == .estimated
+        for block in blocks {
+            var pins = block.plannedOneRepMaxes
+            var before = block.pinsBeforeAdoption
+            var replaced = before[exerciseId] ?? []
+            if pins[exerciseId] == removedValue, let last = replaced.popLast() {
+                // Review 19: what the block planned with before it took this value over, also a
+                // value the history never had (a plan from Claude), and none when it had none.
+                pins[exerciseId] = last > 0 ? last : nil
+            } else if pins[exerciseId] == removedValue, wasEstimated, let previous {
+                // Adopted before the block remembered what it replaced.
                 pins[exerciseId] = previous
-                block.plannedOneRepMaxes = pins
+            } else if let index = replaced.lastIndex(of: removedValue), index > 0 {
+                // An older adoption went: the one after it gives back what that one replaced.
+                replaced.remove(at: index)
+            } else {
+                continue
             }
+            before[exerciseId] = replaced.isEmpty ? nil : replaced
+            block.pinsBeforeAdoption = before
+            block.plannedOneRepMaxes = pins
         }
 
         var maxes = target.oneRepMaxes
@@ -165,7 +195,49 @@ public extension OneRepMax {
             new: TaggedOneRM(value: previous, source: previous == nil ? nil : previousSource),
             in: snapshots
         )
+        follow(followers, exerciseId: exerciseId, snapshots: snapshots, calendar: calendar)
         context.saveChanges()
+    }
+
+    /// Corrects the change-point `change` to `kilograms` on `date` (`OneRepMaxEditing.edit`): on
+    /// the same day it is recorded again in place, on another day removed there first and recorded
+    /// on the new one. A block that took the corrected value over (`adoptEstimate`) plans with the
+    /// new one from now on, so the correction reaches the running block and deleting it later
+    /// still gives the block what it planned with before (review 19).
+    static func correct( // swiftlint:disable:this function_parameter_count
+        _ change: OneRepMaxChange,
+        to kilograms: Double,
+        at date: Date,
+        for exerciseId: UUID,
+        profile: AthleteProfile,
+        snapshots: [StrengthSnapshot],
+        context: ModelContext,
+        blocks: [TrainingBlock] = [],
+        calendar: Calendar = .current
+    ) {
+        if !calendar.isDate(change.date, inSameDayAs: date) {
+            removeChangePoint(
+                for: exerciseId, at: change.date, snapshots: snapshots, context: context, calendar: calendar
+            )
+        }
+        for block in blocks {
+            var replaced = block.pinsBeforeAdoption[exerciseId] ?? []
+            if !replaced.isEmpty, block.plannedOneRepMaxes[exerciseId] == change.kilograms {
+                var pins = block.plannedOneRepMaxes
+                pins[exerciseId] = kilograms
+                block.plannedOneRepMaxes = pins
+            } else if let index = replaced.lastIndex(of: change.kilograms), index > 0 {
+                // An older adoption corrected: the one after it gives back the corrected value.
+                replaced[index] = kilograms
+                var before = block.pinsBeforeAdoption
+                before[exerciseId] = replaced
+                block.pinsBeforeAdoption = before
+            }
+        }
+        record(
+            kilograms, for: exerciseId, profile: profile, snapshots: snapshots, context: context, at: date,
+            calendar: calendar
+        )
     }
 
     /// Removes every trace of an exercise from the 1RM history: its value AND its provenance
@@ -197,6 +269,52 @@ public extension OneRepMax {
     private struct TaggedOneRM {
         let value: Double?
         let source: OneRMSource?
+    }
+
+    /// A block not trained yet that pins exactly the 1RM its start resolves to, and that day.
+    private struct Follower {
+        let block: TrainingBlock
+        let day: Date
+        let pinned: Double
+    }
+
+    /// Review 27: a block freezes its 1RMs when it is created, but until anything of it is
+    /// trained it follows the history, so a 1RM test between planning and the first session
+    /// reaches it. Read before a change dated `date`: every block of `profile` with nothing
+    /// trained whose pin matches the value in effect on its start (or on `date`, if that comes
+    /// later). A pin that differs was set on purpose, by a plan from Claude or an adopted
+    /// estimate, and stays.
+    private static func unstartedFollowers(
+        _ blocks: [TrainingBlock], of exerciseId: UUID, from date: Date, snapshots: [StrengthSnapshot],
+        calendar: Calendar
+    ) -> [Follower] {
+        blocks.compactMap { block in
+            guard let pinned = block.plannedOneRepMaxes[exerciseId] else { return nil }
+            let day = max(calendar.startOfDay(for: block.startDate), calendar.startOfDay(for: date))
+            let current = PhysiologyResolver.snapshot(for: day, in: snapshots, calendar: calendar)?
+                .oneRepMaxes[exerciseId]
+            return current == pinned ? Follower(block: block, day: day, pinned: pinned) : nil
+        }
+    }
+
+    /// The blocks of `profile` with nothing logged yet (`TrainingBlock.hasTrainingRecord`).
+    private static func unstartedBlocks(of profile: AthleteProfile?, in context: ModelContext) -> [TrainingBlock] {
+        guard let profile else { return [] }
+        return ((try? context.fetch(FetchDescriptor<TrainingBlock>())) ?? [])
+            .filter { $0.profile?.id == profile.id && !$0.hasTrainingRecord }
+    }
+
+    /// Gives each follower the value its day resolves to after the change; one whose pin the
+    /// change already moved (an adoption taken back) keeps that.
+    private static func follow(
+        _ followers: [Follower], exerciseId: UUID, snapshots: [StrengthSnapshot], calendar: Calendar
+    ) {
+        for follower in followers where follower.block.plannedOneRepMaxes[exerciseId] == follower.pinned {
+            var pins = follower.block.plannedOneRepMaxes
+            pins[exerciseId] = PhysiologyResolver.snapshot(for: follower.day, in: snapshots, calendar: calendar)?
+                .oneRepMaxes[exerciseId]
+            follower.block.plannedOneRepMaxes = pins
+        }
     }
 
     /// Carries `new` forward from `afterDate` across every later snapshot that still holds the

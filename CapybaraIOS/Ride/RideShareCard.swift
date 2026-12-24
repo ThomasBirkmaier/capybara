@@ -49,9 +49,9 @@ struct RideShareCard: View {
             Text(verbatim: durationLine)
                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .foregroundStyle(CapyTheme.muted)
-            RideTraceView(summary: summary, profile: profile, height: 120, animates: false)
+            RideTraceView(summary: summary, profile: profile, height: 120)
             if !zones.isEmpty {
-                RideZoneBar(seconds: zones, animates: false)
+                RideZoneBar(seconds: zones)
             }
             Spacer(minLength: 0)
             HStack {

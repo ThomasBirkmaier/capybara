@@ -7,6 +7,16 @@ struct RideBackGuard: ViewModifier {
     let isActive: Bool
     @Environment(\.dismiss) private var dismiss
 
+    /// The system Back button's chevron in its size and weight. The image brings both itself: a
+    /// toolbar drops the font, scale and color set on a button's label.
+    private static let chevron: Image = {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold, scale: .large)
+        guard let symbol = UIImage(systemName: "chevron.backward", withConfiguration: configuration) else {
+            return Image(systemName: "chevron.backward")
+        }
+        return Image(uiImage: symbol).renderingMode(.template)
+    }()
+
     func body(content: Content) -> some View {
         content
             // Hiding the system Back button also switches off the swipe-back gesture.
@@ -17,8 +27,15 @@ struct RideBackGuard: ViewModifier {
                         Button {
                             dismiss()
                         } label: {
-                            Label("Back", systemImage: "chevron.backward")
+                            Label {
+                                Text("Back")
+                            } icon: {
+                                Self.chevron
+                            }
                         }
+                        // In ink like the system's Back button it stands in for, not in the tint
+                        // of the bar's other buttons.
+                        .tint(CapyTheme.ink)
                         .accessibilityLabel(Text("Back"))
                     }
                 }

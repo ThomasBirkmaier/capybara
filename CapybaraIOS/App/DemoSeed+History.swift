@@ -26,8 +26,7 @@ extension DemoSeed {
         guard exercises.count > 1 else { return }
         let squat = exercises[0], bench = exercises[1]
         guard let start = calendar.date(byAdding: .day, value: -84, to: end) else { return }
-        let cycle = makeBlock(historyBlockName, profile: profile, startDate: start, context: context)
-        cycle.name = "W1–12"
+        let weeks = makeBlock(historyBlockName, profile: profile, startDate: start, weeks: 12, context: context)
         let kinds = [
             HistoryDay(reps: 8, rpe: 8, feltOffset: 0),
             HistoryDay(reps: 5, rpe: 8, feltOffset: 0.5),
@@ -41,9 +40,9 @@ extension DemoSeed {
             guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { continue }
             let day = TrainingDay()
             day.date = date
-            day.sortOrder = index
+            day.sortOrder = index % 2
             day.status = .completed
-            day.cycle = cycle
+            day.cycle = weeks[index / 2]
             context.insert(day)
             let kind = kinds[index % kinds.count]
             let progress = Double(index) / Double(dayCount - 1)

@@ -101,6 +101,7 @@ struct BlockRecipeSections: View {
                         .monospacedDigit()
                 }
             }
+            .capyListRow()
         } footer: {
             Text("Plan week 1, then create the other weeks from it in one go. Every week stays editable.")
         }
@@ -132,7 +133,9 @@ struct BlockRecipeSections: View {
                 Text("More sets").tag(ProgressionType.moreSets)
                 Text("More reps").tag(ProgressionType.moreReps)
             }
+            .capyListRow()
             stepper(role: role, type: type.wrappedValue, config: config)
+                .capyListRow()
         } header: {
             Text(header)
         } footer: {
@@ -201,25 +204,12 @@ struct BlockRecipeSections: View {
         )
     }
 
-    /// The progression in plain words, e.g. "+0.5 RPE per week".
+    /// What the picker and stepper don't already say (issue #1099): only that a higher RPE on a
+    /// main lift raises its weight from the 1RM. "Same as week 1" or "+1 sets per week" would
+    /// repeat the row above.
     private func summary(role: Role, type: ProgressionType, config: ProgressionConfig) -> String? {
-        switch type {
-        case .none:
-            return String(localized: "Every week repeats week 1.")
-        case .moreWeight:
-            switch role {
-            case .mainLifts:
-                let step = IOSFormat.rpe(-config.rirDelta)
-                return String(localized: "+\(step) RPE per week, so the weight from the 1RM rises.")
-            case .accessories:
-                let value = IOSFormat.weight(config.weightDeltaAbsolute, unit: prefs.unit)
-                return String(localized: "+\(value) \(prefs.unit.unitLabel) per week on the planned weight.")
-            }
-        case .moreSets:
-            return String(localized: "+\(config.setsDelta) sets per week.")
-        case .moreReps:
-            return String(localized: "+\(config.repsDelta) reps per week.")
-        }
+        guard type == .moreWeight, role == .mainLifts else { return nil }
+        return String(localized: "A higher RPE raises the weight from the 1RM.")
     }
 
     /// The form shows the RPE step as a positive "+0.5"; stored as a negative RIR delta (lower RIR
@@ -254,34 +244,38 @@ struct BlockRecipeSections: View {
     private var deloadSection: some View {
         Section {
             Toggle("Deload", isOn: hasDeload)
+                .tint(CapyTheme.controlTint)
                 .disabled(recipe.weeks < 2)
+                .capyListRow()
             if !recipe.visibleDeloadWeeks.isEmpty {
                 DeloadWeekPicker(weeks: recipe.weeks, selection: $recipe.deloadWeeks)
+                    .capyListRow()
                 Stepper(value: $recipe.deloadRule.setsPercent, in: DeloadRule.setsPercentRange, step: 10) {
                     LabeledContent("Sets") {
                         Text(verbatim: "−\(recipe.deloadRule.setsPercent) %")
                             .monospacedDigit()
                     }
                 }
+                .capyListRow()
                 Stepper(value: $recipe.deloadRule.weightPercent, in: DeloadRule.weightPercentRange, step: 5) {
                     LabeledContent("Planned weight") {
                         Text(verbatim: "−\(recipe.deloadRule.weightPercent) %")
                             .monospacedDigit()
                     }
                 }
+                .capyListRow()
                 Stepper(value: $recipe.deloadRule.rpeDrop, in: DeloadRule.rpeDropRange, step: 0.5) {
                     LabeledContent("RPE") {
                         Text(verbatim: "−\(IOSFormat.rpe(recipe.deloadRule.rpeDrop))")
                             .monospacedDigit()
                     }
                 }
+                .capyListRow()
             }
-        } header: {
-            Text("Deload")
         } footer: {
-            if recipe.visibleDeloadWeeks.isEmpty {
-                Text("A lighter week to recover, e.g. the last week of the block.")
-            } else {
+            // Issue #1099: the toggle names the section, so no header says "Deload" again, and
+            // the rule is explained once it is on.
+            if !recipe.visibleDeloadWeeks.isEmpty {
                 Text(
                     """
                     The deload week keeps the progression reached so far and makes it lighter. \
@@ -317,7 +311,7 @@ private struct DeloadWeekPicker: View {
                             .capyChipBackground(isSelected: isOn)
                             .foregroundStyle(isOn ? CapyTheme.accentText : CapyTheme.ink)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
                     .accessibilityLabel(String(localized: "Week \(week)"))
                     .accessibilityAddTraits(isOn ? .isSelected : [])
                 }

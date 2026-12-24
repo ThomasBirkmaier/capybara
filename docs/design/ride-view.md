@@ -27,11 +27,12 @@ Issues: #446 (data model), #447 (this), #448 (ride + manual log), #449 (Bluetoot
 | # | Block | Content |
 |---|---|---|
 | 1 | Navigation row | Back chevron (minimises like the strength session), session stopwatch centred (`num`, semibold), device chips right: **KICKR**, **Pedale**, **Gurt** |
-| 2 | Interval card | Eyebrow (`overline`): segment name left, "Intervall n von m" right · remaining time (`numRide`, §3) · **ERG \| Frei** segmented control right of it · interval progress bar (the screen's one gradient) · "Danach: <name> <duration> · <target>" (`label`) · whole-ride profile strip (bars = segments, width ∝ duration, height ∝ target power; done = accent 55 %, current = white fill to progress, upcoming = `surfaceRaised`) |
-| 3 | Power card | Target corridor (§4), source "Pedale" (or "Trainer" on fallback), target text "Ziel 250–270 W · ERG 260" |
+| 2 | Interval card | Eyebrow (`overline`): segment name left, right "Effort 5 of 16 · 18 min left", in a recovery "Effort 6 of 16 next · …", with fewer than two efforts "Interval n of m · …", after the last effort only the time left (issue #1144) · remaining time (`numRide`, §3) · **ERG \| Frei** segmented control right of it · interval progress bar (in the running segment's zone color, issue #1054) · whole-ride profile strip (bars = segments, width ∝ duration, height ∝ target power, each in its power zone color like the library, the ridden part veiled, an `ink` rule at the ridden second; issue #1054) |
+| 3 | Power card | Target corridor (§4), source "Pedale" (or "Trainer" on fallback), target large under the value (§11) |
 | 4 | Heart-rate card | Target corridor, "Ziel 150–165 bpm" |
 | 5 | Cadence card | Target corridor, source "Pedale", "Ziel 88–95 rpm" |
-| 6 | Action row (pinned to the bottom) | Two secondary capsules: **Pause** · **Intervall überspringen** |
+| 6 | Field at the foot (issue #1144, pinned, never hidden) | One card, always in the same place. Left "Next · 0:15" (caption, with the segment's zone color as a small square), its watts (22 pt) and cadence; "Last interval" at the end. Right − / + as 52 pt circles around "Efforts", "−10 %" ("Plan" at 0) and "260 → 235" (the watts now, a cut of the heart-rate brake included): 5 % of the plan a tap, −30 to +15 %, for the running and every later effort; no − / + before the start, in a test, in a heart-rate hold and after the last effort. A free ride has its trainer bar here (ERG \| Free, watts or resistance, − / +) |
+| 7 | Action row (pinned to the bottom) | Two secondary capsules: **Pause** · **Intervall überspringen**. Pulling the cards 90 pt past their top or bottom edge and letting go hides it together with the navigation bar and the device rings, and brings them back the same way; hints that need an answer and device problems stay (issue #1054) |
 
 Spacing uses the existing tokens: `screenMargin` 20, `cardPadding` 16, `rowGap` 12 between
 cards (tighter than `cardGap` 16 — a deliberate local choice so the stack fits; it stays a
@@ -117,7 +118,11 @@ Copy: the mockup and this spec quote German strings; the app ships English sourc
 At default text size on 440 × 956 (safe area top 62, bottom 34):
 nav 44 + interval card ≈ 190 + 3 × corridor card ≈ 134 + action row 52 + 5 gaps × 12
 ≈ 794 pt of 860 available. On the smallest supported portrait height the profile strip
-is the first element to go (hidden below 760 pt available), then the "Danach" line.
+is the first element to go (hidden below 760 pt available).
+
+Since #1144 the cards fill the screen: the graphs are 72 to 180 pt high and share what is left, and
+only when 72 pt don't fit does the page scroll. With the controls hidden everything fits from
+390 × 844 up; at 375 × 812 the last few points of the cadence card scroll, on an iPhone SE the card.
 
 ## 7. Controls
 
@@ -143,9 +148,9 @@ is the first element to go (hidden below 760 pt available), then the "Danach" li
   has cut: a quiet bar above the actions like the form hint, with the cut and "Off" (back to the
   plan for the rest of the ride). The form hint (#468) stays away from those segments.
 - **Heart-rate hold** (#936): a segment the plan marks to hold a heart-rate band (in % LTHR)
-  carries "♥ HR hold" in the heart-rate red beside its name while the hold steers; the "Next"
-  line names a coming hold. The power card's suffix reads "♥ ERG 120" (the target the hold set)
-  and the heart-rate card's "leads". A quiet bar above the actions, like the brake's, says what
+  carries "♥ HR hold" in the heart-rate red beside its name while the hold steers; the field at
+  the foot shows a coming hold by its band ("♥ 124–132 bpm"). The power card's target reads "♥ 120",
+  the watts the hold set. A quiet bar above the actions, like the brake's, says what
   the hold does ("Heart-rate hold starts at minute 8", "Heart rate in 124–132 bpm · holding
   125 W", "−5 W → 120 W · heading for 135 bpm", "No heart rate …") with "Off" (keep the watts
   for the rest of the ride); it lights up for a second on a step, without haptics. The brake and
@@ -188,12 +193,13 @@ interval card (§2 row 2) stays as it is. Heart rate is as large and prominent a
 
 1. **Header:** symbol in a 28 pt circle of its colour at 16 %, symbol 16 pt — power bolt
    `#F2C94C`, heart rate heart `#FF5A64`, cadence crank `#5CB8FF`. Name + source
-   (`label`, secondary), target text right ("Target 250–270 W · ERG 260"; cadence in a
-   planned ride "Target 88–95 rpm · from plan", not adjustable).
-2. **Middle:** left column 136 pt: value 40 pt heavy rounded, unit 15 pt; zone chip 12 pt
-   ("Z4 · Threshold", zone colour text on the zone colour at 16 %); status 14 pt ("On
-   target", "Holding" while ERG holds, "↑ Spin faster", "76 % HRmax" without a target).
-   Right: the graph, 86 pt high, no background (issue #932, replacing the five-minute line
+   (`label`, secondary); right (issue #1144) the status ("On target", "Holding" while ERG
+   holds, "↑ Spin faster", "76 % HRmax" without a target) and the zone chip ("Z4 · Threshold").
+   Too narrow, the source goes first, then the zone's name.
+2. **Middle:** left column 144 pt: value 40 pt, its unit small, and under it the target at 26 pt
+   semibold after a small "Target" (issue #1144: a target read from the saddle, not a caption):
+   the watts ERG holds as one number, else the range; a free ride's cadence without one "off".
+   Right: the graph, 72 to 180 pt high (§6), no background (issue #932, replacing the five-minute line
    of #466/#836, whose points all shifted every second). Each card answers its own question:
    - **Power — where am I, what comes next?** The full width is the whole ride from the start:
      a planned ride's total planned length (skips move nothing), a free ride's 30 minutes,
@@ -201,10 +207,9 @@ interval card (§2 row 2) stays as it is. Heart rate is as large and prominent a
      anchored to the ride clock, in its zone's colour at 80 %; a finished column never
      changes. A column that lay wholly inside one segment and off its target is dimmed to
      40 %. Behind the columns each segment's target band as a step (`rgba(141,126,255,.20)`,
-     past steps at 60 %, coming steps with 0.5 pt hairlines); a form change or a brake step
-     counts from its own second. A free ride shows its ERG settings as steps. A 1 pt rule
-     marks the ridden second. Top right `.caption2` semibold secondary: "02:28 → 250 W"
-     until the next segment. Scale from 0 W to the highest planned target, step or finished
+     past steps at 60 %, coming steps with 0.5 pt hairlines); a form change, a brake step
+     or efforts moved by hand count from their own second. A free ride shows its ERG settings as steps. A 1 pt rule
+     marks the ridden second. Scale from 0 W to the highest planned target, step or finished
      column (at least 100 W) × 1.1, rounded up to 50 W, so it only grows.
    - **Heart rate — how does the body respond?** The same columns over the same width in its
      zone colours, zone bands behind at 5 %, on the fixed zone scale (85 % of zone 2's lower
@@ -218,8 +223,8 @@ interval card (§2 row 2) stays as it is. Heart rate is as large and prominent a
      target band (`rgba(141,126,255,.14)`) columns in the text colour at 55 %, outside at 22 %,
      the column of the cadence now in the cadence colour (at the edge when beyond). Top left
      "82 % on target · this segment" ("· last 10 min" in a free ride).
-   The graphs are display only (`RideCardGraph` computes them); VoiceOver hears the next
-   segment and the share in the card's label. Unlike the charts after a ride they have no
+   The graphs are display only (`RideCardGraph` computes them); VoiceOver hears the
+   share in the card's label. Unlike the charts after a ride they have no
    finger readout.
 3. **Bar:** full width, 20 pt high: track 6 pt `#262736`, band 14 pt accent at 38 % with a
    1 pt edge at 80 %, marker 4 × 20 pt (white inside, `accentAlt` outside). The heart

@@ -20,8 +20,10 @@ struct BlockFormSheet: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(CalendarSync.self) private var calendarSync
     @Query private var profiles: [AthleteProfile]
     @Query private var allPhysiology: [StrengthSnapshot]
+    @Query private var blocks: [TrainingBlock]
 
     @State private var name = ""
     @State private var startDate = TrainingWeekdaySchedule.mondayOfWeek(for: Date())
@@ -48,8 +50,13 @@ struct BlockFormSheet: View {
 
     /// True while the block's schedule (start date + default weekdays) is still editable here:
     /// always when creating, and in edit mode only while the block has nothing beyond its root
-    /// cycle — see `BlockPlanner.canRescheduleRootCycle`.
+    /// cycle and no strength day of it is trained — see `BlockPlanner.canChangeSchedule`.
     private var canEditSchedule: Bool {
+        block.map { BlockPlanner.canChangeSchedule($0) } ?? true
+    }
+
+    /// The rule for the later weeks, editable until they exist, also once week 1 is trained.
+    private var canEditRecipe: Bool {
         block.map { BlockPlanner.canRescheduleRootCycle($0) } ?? true
     }
 
@@ -78,21 +85,26 @@ struct BlockFormSheet: View {
             List {
                 Section("Name") {
                     TextField("e.g. Hypertrophy 1", text: $name)
+                        .capyListRow()
                 }
                 if canEditSchedule {
                     Section {
                         CapyDatePicker("Start date", selection: startDateBinding)
+                            .capyListRow()
                     }
                 }
                 Section {
                     WeekdayPickerRow(selection: $weekdays)
                         .disabled(!canEditSchedule || copiesEveryWeek)
                         .opacity(canEditSchedule && !copiesEveryWeek ? 1 : 0.4)
+                        .capyListRow()
                 } header: {
                     Text("Training days")
                 } footer: {
                     if copiesEveryWeek {
                         Text("The weeks are copied on their own weekdays.")
+                    } else if !canEditSchedule && canEditRecipe {
+                        Text("Week 1 is already trained in part, so its days stay as they are.")
                     } else if !canEditSchedule {
                         Text(
                             """
@@ -100,14 +112,12 @@ struct BlockFormSheet: View {
                             Delete the later weeks to change the training days.
                             """
                         )
-                    } else {
-                        Text("\(weekdays.count) sessions per week, on these weekdays.")
                     }
                 }
                 if let repeating {
                     repeatSection(repeating)
                 }
-                if canEditSchedule && !copiesEveryWeek {
+                if canEditRecipe && !copiesEveryWeek {
                     BlockRecipeSections(recipe: $recipe)
                 }
             }
@@ -124,24 +134,20 @@ struct BlockFormSheet: View {
                         save()
                     }
                     .disabled(!canSave)
+                    // Issue #1098: asked at Save, which asked it.
+                    .confirmationDialog(
+                        "Remove a planned session?",
+                        isPresented: $showRemovalConfirmation,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Save anyway", role: .destructive) { performSave() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("A session with planned exercises no longer fits the new schedule and goes.")
+                    }
                 }
             }
             .onAppear(perform: loadOnce)
-            .confirmationDialog(
-                "Remove a planned training day?",
-                isPresented: $showRemovalConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button("Save anyway", role: .destructive) { performSave() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(
-                    """
-                    A training day with planned exercises (and any logged sets) no longer fits \
-                    the new schedule and will be removed.
-                    """
-                )
-            }
         }
     }
 
@@ -154,6 +160,7 @@ struct BlockFormSheet: View {
                 Image(systemName: "arrow.clockwise")
             }
             .font(.capyLabel)
+            .capyListRow()
         } footer: {
             Text(
                 """
@@ -167,7 +174,9 @@ struct BlockFormSheet: View {
     private func repeatSummary(_ source: TrainingBlock) -> String {
         let weeks = source.sortedCycles.count
         if copiesEveryWeek {
-            return String(localized: "All \(weeks) weeks of “\(source.name)” are copied as they were planned.")
+            return weeks == 1
+                ? String(localized: "The week of “\(source.name)” is copied as it was planned.")
+                : String(localized: "All \(weeks) weeks of “\(source.name)” are copied as they were planned.")
         }
         return String(localized: "Week 1 of “\(source.name)” is copied, the other weeks are created from it.")
     }
@@ -185,7 +194,14 @@ struct BlockFormSheet: View {
             recipe = BlockRecipe(prefill: prefill)
             return
         }
-        guard let block else { return }
+        guard let block else {
+            // Issue #1099: a name to start from, so "Create" works without the keyboard.
+            let profileID = profile?.id
+            name = BlockPlanner.suggestedName(
+                existing: blocks.filter { $0.profile?.id == profileID }.map(\.name)
+            )
+            return
+        }
         name = block.name
         startDate = block.startDate
         weekdays = Set(block.defaultTrainingWeekdays)
@@ -198,8 +214,9 @@ struct BlockFormSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         if let block {
-            if BlockPlanner.canRescheduleRootCycle(block)
-                && BlockPlanner.rescheduleWouldDiscardPlannedContent(of: block, weekdays: Array(weekdays)) {
+            if BlockPlanner.rescheduleWouldDiscardPlannedContent(
+                of: block, weekdays: Array(weekdays), startDate: startDate
+            ) {
                 showRemovalConfirmation = true
             } else {
                 performSave()
@@ -214,16 +231,14 @@ struct BlockFormSheet: View {
         guard !trimmed.isEmpty else { return }
         if let block {
             block.name = trimmed
-            if BlockPlanner.canRescheduleRootCycle(block) {
-                if let root = block.sortedCycles.first {
-                    recipe.apply(to: root)
-                }
-                BlockPlanner.rescheduleRootCycle(
-                    of: block, weekdays: Array(weekdays), startDate: startDate, context: modelContext
-                )
-            } else {
-                modelContext.saveChanges()
+            if canEditRecipe, let root = block.sortedCycles.first {
+                recipe.apply(to: root)
             }
+            // Only a changed schedule moves days, and never trained ones (issue #1114).
+            BlockPlanner.rescheduleRootCycle(
+                of: block, weekdays: Array(weekdays), startDate: startDate, context: modelContext
+            ).forEach { calendarSync.removeEvent(identifier: $0) }
+            modelContext.saveChanges()
         } else if let profile {
             let spec = BlockPlanner.NewBlockSpec(
                 name: trimmed, startDate: startDate,
@@ -272,7 +287,10 @@ struct WeekdayPickerRow: View {
                         .capyChipBackground(isSelected: isOn)
                         .foregroundStyle(isOn ? CapyTheme.accentText : CapyTheme.ink)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
+                // Review S11: the letters alone (two T, two S) can't be told apart by ear.
+                .accessibilityLabel(Text(verbatim: name(for: weekday)))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(.vertical, CapyTheme.space4)
@@ -281,6 +299,12 @@ struct WeekdayPickerRow: View {
     private func label(for weekday: Int) -> String {
         let symbols = Calendar.current.veryShortWeekdaySymbols
         guard symbols.indices.contains(weekday - 1) else { return "?" }
+        return symbols[weekday - 1]
+    }
+
+    private func name(for weekday: Int) -> String {
+        let symbols = Calendar.current.weekdaySymbols
+        guard symbols.indices.contains(weekday - 1) else { return label(for: weekday) }
         return symbols[weekday - 1]
     }
 }

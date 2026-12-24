@@ -105,6 +105,22 @@ struct PlanAdherenceTests {
         #expect(summary.days[0].dayID == completedDay.id)
     }
 
+    /// Code review E3: the app lays every planned row out when a session opens, so a set left out
+    /// is a row with weight 0, not a missing row. It must count as not done.
+    @Test("a laid-out row left at weight 0 counts as not done")
+    func sr_ea98d9eb_ak_q7sr_laidOutRowLeftOutIsNotDone() throws {
+        let store = try makeStore()
+        let squat = makeExercise("Squat", store: store)
+        let day = makeDay(store, status: .completed)
+        let slot = plan(squat, sets: 3, reps: 5, weight: 100, day: day, store: store)
+        logSet(slot, index: 0, reps: 5, weight: 100, store: store)
+        logSet(slot, index: 1, reps: 5, weight: 100, store: store)
+        logSet(slot, index: 2, store: store)  // laid out on opening, never done
+
+        let summary = PlanAdherence.summary(days: [day])
+        #expect(summary.planCompletion == 2.0 / 3.0)
+    }
+
     @Test("a skipped day adds its plan to the denominator but contributes nothing to actuals")
     func sr_ea98d9eb_ak_q7sr_skippedDayAddsDenominatorNoActuals() throws {
         let store = try makeStore()

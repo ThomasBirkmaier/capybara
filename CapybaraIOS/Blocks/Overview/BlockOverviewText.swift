@@ -29,7 +29,8 @@ struct BlockOverviewText {
         change.relativeChange.map { IOSFormat.signedPercent($0) } ?? "—"
     }
 
-    /// "122.5 → 130 kg", "100 kg × 5 → 105 kg × 5", "12 → 15 reps", "0:45 → 1:00".
+    /// "122.5 → 130 kg", "100 kg × 5 → 105 kg × 5", "+5 kg × 8 → +20 kg × 5", "12 → 15 reps",
+    /// "0:45 → 1:00".
     func startToEnd(_ change: BlockReview.ExerciseChange) -> String {
         "\(reading(change.start)) → \(reading(change.end))"
     }
@@ -47,8 +48,10 @@ struct BlockOverviewText {
             return String(localized: "e1RM \(strength.weight(strength.roundedToTenth(kilograms)))")
         case .topSet(let weight, let reps):
             return "\(strength.weight(weight)) × \(reps)"
+        case .addedWeight(let weight, let reps):
+            return "\(IOSFormat.addedWeight(weight, unit: unit)) \(unit.unitLabel) × \(reps)"
         case .reps(let reps):
-            return String(localized: "\(reps) reps")
+            return CountText.reps(reps)
         case .hold(let seconds):
             return IOSFormat.hold(seconds)
         }
@@ -61,6 +64,22 @@ struct BlockOverviewText {
         case .rising: CapyTheme.success
         case .falling: CapyTheme.cautionText
         case .flat: nil
+        }
+    }
+
+    /// The scale every change bar of the block shares (the tile and the "Stronger" page): the
+    /// largest change, at least ±5 %, so a block of small changes doesn't draw them as large.
+    static func barScale(_ progress: BlockReview.StrengthProgress) -> Double {
+        let changes = (progress.main + progress.accessories).compactMap(\.relativeChange).map(abs)
+        return max(0.05, changes.max() ?? 0)
+    }
+
+    /// A change bar's fill: up in `strength`, down in `caution`, flat `faint`.
+    static func barColor(_ direction: BlockReview.Direction) -> Color {
+        switch direction {
+        case .rising: CapyTheme.strength
+        case .falling: CapyTheme.caution
+        case .flat: CapyTheme.faint
         }
     }
 
@@ -80,7 +99,7 @@ struct BlockOverviewText {
 
     /// "12 sets"
     func sets(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 set") : String(localized: "\(count) sets")
+        CountText.sets(count)
     }
 
     /// "2 of 3", with what is left: "· 1 skipped", "· 1 open" (running) or "· 1 not trained"

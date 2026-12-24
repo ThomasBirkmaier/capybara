@@ -43,6 +43,9 @@ struct SetTableCard<Footer: View>: View {
     var tags: [CapyTag] = []
     /// A skipped exercise's rows step back.
     var isDimmed = false
+    /// The one plan every done set departed from (issue #1095): it stands once under the column
+    /// captions, and the rows keep their own note only for VoiceOver.
+    var sharedPlanNote: String?
     @ViewBuilder var footer: () -> Footer
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -57,6 +60,11 @@ struct SetTableCard<Footer: View>: View {
                 if !rows.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         captions
+                        if let sharedPlanNote {
+                            planLine(sharedPlanNote)
+                                .padding(.bottom, CapyTheme.space4)
+                                .accessibilityHidden(true)
+                        }
                         ForEach(rows) { row in
                             divider
                             rowView(row)
@@ -157,18 +165,23 @@ struct SetTableCard<Footer: View>: View {
                     }
                 }
             }
-            if let planNote = row.planNote {
-                Text(verbatim: planNote)
-                    .font(.capyCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(CapyTheme.muted)
-                    .padding(.leading, markerWidth + CapyTheme.space8)
+            if let planNote = row.planNote, sharedPlanNote == nil {
+                planLine(planNote)
             }
         }
         .padding(.vertical, 2)
         .frame(minHeight: CapyTheme.rowHeight)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel(row))
+    }
+
+    /// "Plan 72.5–75 kg · 6 · RPE 6" in one quiet line, aligned with the values.
+    private func planLine(_ note: String) -> some View {
+        Text(verbatim: note)
+            .font(.capyCaption)
+            .monospacedDigit()
+            .foregroundStyle(CapyTheme.muted)
+            .padding(.leading, markerWidth + CapyTheme.space8)
     }
 
     @ViewBuilder
@@ -192,7 +205,8 @@ struct SetTableCard<Footer: View>: View {
         VStack(alignment: .trailing, spacing: 0) {
             ValueUnitText(cell.text, unit: cell.text == "—" ? nil : cell.unit, size: .row, emphasis: emphasis)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                // A range ("107.5–112.5 kg") keeps its unit at the accessibility sizes too.
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.45 : 0.7)
             if let detail = cell.detail {
                 Text(verbatim: detail)
                     .font(.capyCaption)
@@ -208,10 +222,11 @@ struct SetTableCard<Footer: View>: View {
         if case .done = row.marker { parts.append(String(localized: "Done")) }
         for (index, column) in columns.enumerated() where row.cells.indices.contains(index) {
             let cell = row.cells[index]
-            let value = [cell.text, cell.unit].compactMap { $0 }.joined(separator: " ")
+            // Review CR30: an AMRAP plan's "5+" belongs to what is read ("AMRAP 5+ reps").
+            let value = [cell.text, cell.unit, cell.detail].compactMap { $0 }.joined(separator: " ")
             switch column {
             case .weight, .time: parts.append(value)
-            case .reps: parts.append(String(localized: "\(value) reps"))
+            case .reps: parts.append(value == "1" ? CountText.reps(1) : String(localized: "\(value) reps"))
             case .rpe: parts.append(String(localized: "RPE \(value)"))
             }
         }
@@ -223,11 +238,11 @@ struct SetTableCard<Footer: View>: View {
 extension SetTableCard where Footer == EmptyView {
     init(
         name: String, accent: ExerciseAccent, shortForm: String?, columns: [SetTable.Column],
-        rows: [SetTableRow], tags: [CapyTag] = [], isDimmed: Bool = false
+        rows: [SetTableRow], tags: [CapyTag] = [], isDimmed: Bool = false, sharedPlanNote: String? = nil
     ) {
         self.init(
             name: name, accent: accent, shortForm: shortForm, columns: columns, rows: rows,
-            tags: tags, isDimmed: isDimmed, footer: { EmptyView() }
+            tags: tags, isDimmed: isDimmed, sharedPlanNote: sharedPlanNote, footer: { EmptyView() }
         )
     }
 }

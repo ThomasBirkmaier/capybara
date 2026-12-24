@@ -275,8 +275,7 @@ public enum InterchangeBlockRevisionImporter {
             cycle.progressionType = .none
             cycle.sortOrder = next + offset
             cycle.isRoot = false
-            cycle.rideScalePercent = week.rideScalePercent == 0 ? nil : week.rideScalePercent
-            cycle.isDeload = week.deload == true ? true : nil
+            cycle.isDeload = week.deload
             cycle.block = block
             block.cycles.append(cycle)
             context.insert(cycle)

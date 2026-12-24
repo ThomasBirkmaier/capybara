@@ -9,8 +9,10 @@ nonisolated public struct GuideLibrary: Sendable {
     /// topic section at a time when the task needs it (issue #661).
     public static let guideFile = "claude-desktop-anleitung.md"
     public static let pasteHeading = "## Text zum Einfügen"
-    /// Issue #661: the guide's topics, each the `##` section "Thema <name>: …".
-    public static let topics = ["block", "methods", "concurrent", "injury", "week", "review", "history", "log"]
+    /// Issue #661: the guide's topics, each the `##` section "Thema <name>: …"; `coach` since #1072.
+    public static let topics = [
+        "block", "methods", "concurrent", "injury", "week", "review", "coach", "history", "log"
+    ]
 
     static func topicHeading(_ topic: String) -> String { "Thema \(topic):" }
     /// The format docs the guide refers to, by name without `.md`.
@@ -40,7 +42,7 @@ nonisolated public struct GuideLibrary: Sendable {
         PlanSection(name: "focus", headings: ["Ground rules", "Focus"], summary: "focus per main lift and the bike"),
         PlanSection(
             name: "revision", headings: ["Ground rules", "Structure", "Adjusting the running block"],
-            summary: "adjusting the running block (coaching mode)"
+            summary: "adjusting an open block's days (coaching mode)"
         ),
         PlanSection(name: "example", headings: ["Annotated example"], summary: "annotated example")
     ]
@@ -126,8 +128,11 @@ nonisolated public struct GuideLibrary: Sendable {
     }
 
     /// One format doc, by name with or without `.md`; for `plan-v1` optionally one `section`
-    /// (issue #649).
-    public func formatDoc(_ name: String?, section: String? = nil) throws(ExchangeError) -> String {
+    /// (issue #649), with `skipShared` (issue #1140) without the parts it shares with section block,
+    /// which Claude has read before.
+    public func formatDoc(
+        _ name: String?, section: String? = nil, skipShared: Bool = false
+    ) throws(ExchangeError) -> String {
         let available = Self.formatDocs.joined(separator: ", ")
         guard let name, !name.isEmpty else { throw ExchangeError("\"name\" is required: one of \(available).") }
         let base = name.hasSuffix(".md") ? String(name.dropLast(3)) : name
@@ -141,14 +146,25 @@ nonisolated public struct GuideLibrary: Sendable {
         guard let wanted = Self.planSections.first(where: { $0.name == section }) else {
             throw ExchangeError("Unknown section \"\(section)\" of plan-v1. Available: \(names).")
         }
+        let shared = skipShared ? Self.sharedHeadings(of: wanted) : []
         var parts: [String] = []
-        for heading in wanted.headings {
+        for heading in wanted.headings where !shared.contains(heading) {
             guard let part = Self.part(of: text, heading: heading) else {
                 throw ExchangeError("plan-v1.md has no heading \"\(heading)\"; rebuild the extension.")
             }
             parts.append(part)
         }
+        if !shared.isEmpty {
+            parts.append("Left out, as in section block: \(shared.joined(separator: ", ")).")
+        }
         return "# plan-v1.md, section \(wanted.name): \(wanted.summary)\n\n" + parts.joined(separator: "\n\n")
+    }
+
+    /// The headings `section` shares with section block; none for block itself and for example.
+    static func sharedHeadings(of section: PlanSection) -> [String] {
+        guard section.name != "block", section.name != "example",
+              let block = planSections.first(where: { $0.name == "block" }) else { return [] }
+        return section.headings.filter(block.headings.contains)
     }
 
     /// The text below the first `##`/`###` heading whose title starts with `heading`, up to the next

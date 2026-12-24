@@ -39,7 +39,7 @@ struct BlockSessionsScreen: View {
                         VStack(alignment: .leading, spacing: CapyTheme.space12) {
                             StatsCardTitle("Bike")
                             CapyTileRow {
-                                CapyFigure(title: String(localized: "Rides"), value: "\(ride.rides)")
+                                CapyFigure(title: CountCaption.rides(ride.rides), value: "\(ride.rides)")
                                 CapyFigure(
                                     title: String(localized: "Time"),
                                     value: IOSFormat.stopwatch(ride.durationSeconds)
@@ -61,8 +61,9 @@ struct BlockSessionsScreen: View {
     private func weeksCard(_ review: BlockReview.Review, block: TrainingBlock) -> some View {
         let weeks = review.sessions.strip.weeks
         // Issue #1013: the weeks lead to the sessions themselves, in the Plan tab. Issue #1020:
-        // from Progress that switches the tab, so they carry the arrow; on a review in Plan itself
-        // the tap stays there, with the chevron.
+        // from Progress that switches the tab, so they carry the arrow, and Back from the block
+        // there returns here (issue #1147); on a review in Plan itself the tap stays there, with
+        // the chevron.
         let switchesTab = router.selectedTab != .planning
         return CapyRowGroup {
             ForEach(Array(weeks.enumerated()), id: \.element.id) { index, week in
@@ -73,7 +74,7 @@ struct BlockSessionsScreen: View {
                 } label: {
                     weekRow(week, index: index, isClosed: review.isClosed, switchesTab: switchesTab)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(switchesTab ? Text("Shows the sessions in Plan") : Text("Shows the sessions"))
             }
@@ -88,7 +89,7 @@ struct BlockSessionsScreen: View {
                 .font(.capyRowTitle)
                 .foregroundStyle(CapyTheme.ink)
             if week.isDeload {
-                CapyTag(label: String(localized: "Deload"), tint: LoadText.deloadColor)
+                CapyTag(label: String(localized: "Deload"), fill: LoadText.deloadColor)
             }
             if week.isCurrent && !isClosed {
                 CapyTag(label: String(localized: "Now"))

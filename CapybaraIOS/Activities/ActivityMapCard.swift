@@ -28,7 +28,7 @@ struct ActivityMapCard: View {
                         .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                         .background(Circle().fill(.regularMaterial))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .padding(CapyTheme.space12)
                 .accessibilityLabel(Text("Show the map full screen"))
             }

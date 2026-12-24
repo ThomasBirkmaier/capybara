@@ -1,25 +1,23 @@
 import Foundation
 
 /// The rules a coach notebook has to keep (issue #662), shared by the Claude Desktop extension
-/// (before it writes the file) and the app's tests. The limits are what keeps the page readable:
-/// every text fits its place on the card, and the file stays around 2 KB of live content.
+/// (before it writes the file) and the app's tests. Since issue #1073 texts have no length limit of
+/// their own and sections no small count limit: what matters for the page is shown shortened and
+/// old entries stop counting by themselves (`CoachNotes+Currency`). The ceilings left are technical,
+/// against a broken or runaway file; the real bound is the file size the app reads
+/// (`FileLimits.coachNotesBytes`), which the extension checks before it writes.
 nonisolated public enum CoachNotesValidator {
     nonisolated public enum Limits {
-        public static let openIssues = 5
-        public static let issues = 12
-        public static let agreements = 8
-        public static let decisions = 40
-        public static let preferencesPerList = 8
+        /// Characters in any one text.
+        public static let text = 20_000
+        public static let issues = 200
+        public static let agreements = 200
+        public static let decisions = 1_000
+        public static let journal = 10_000
+        public static let preferencesPerList = 100
+        /// Figures in one journal entry.
+        public static let journalValues = 20
         public static let idLength = 40
-        public static let issueTitle = 40
-        public static let issueSummary = 200
-        public static let issueHelps = 120
-        public static let issueCheck = 80
-        public static let weekNote = 160
-        public static let agreementText = 160
-        public static let decisionTitle = 100
-        public static let decisionReason = 200
-        public static let preference = 40
     }
 
     /// One broken rule: where (`issues › left-knee › summary`) and what to do about it.
@@ -38,7 +36,7 @@ nonisolated public enum CoachNotesValidator {
         var check = Check(calendar: calendar)
         check.issues(notes.issues)
         if let week = notes.week {
-            check.text(week.note, path: "week › note", limit: Limits.weekNote, required: false)
+            check.text(week.note, path: "week › note", required: false)
         }
         check.agreements(notes.agreements)
         check.decisions(notes.decisions)
@@ -46,6 +44,7 @@ nonisolated public enum CoachNotesValidator {
             check.preferences(preferences.likes, path: "preferences › likes")
             check.preferences(preferences.avoids, path: "preferences › avoids")
         }
+        check.journal(notes.journal)
         return check.problems
     }
 
@@ -66,17 +65,25 @@ nonisolated public enum CoachNotesValidator {
             problems.append(Problem(path: path, message: message))
         }
 
-        mutating func text(_ value: String?, path: String, limit: Int, required: Bool) {
+        /// `oneLine` for titles and list entries, which the page shows as one heading or chip.
+        mutating func text(_ value: String?, path: String, required: Bool, oneLine: Bool = false) {
             let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
                 if required { add(path, "Must not be empty.") }
                 return
             }
-            if trimmed.count > limit {
-                add(path, "Too long (\(trimmed.count) characters, at most \(limit)). Shorten it.")
+            if trimmed.count > Limits.text {
+                add(path, "Longer than \(Limits.text) characters: split it or move the detail to the journal.")
             }
-            if trimmed.contains(where: \.isNewline) {
-                add(path, "One line only, no line breaks.")
+            if oneLine, trimmed.contains(where: \.isNewline) {
+                add(path, "A title is one line, no line breaks.")
+            }
+        }
+
+        mutating func key(_ value: String?, path: String) {
+            guard let value else { return }
+            if !CoachNotesValidator.isValidID(value) {
+                add(path, "Lowercase letters, digits and hyphens, at most \(Limits.idLength) long.")
             }
         }
 
@@ -108,22 +115,22 @@ nonisolated public enum CoachNotesValidator {
         mutating func issues(_ issues: [CoachNotes.Issue]) {
             ids(issues.map(\.id), section: "issues")
             if issues.count > Limits.issues {
-                add("issues", "At most \(Limits.issues) entries. Remove the oldest resolved ones.")
-            }
-            let open = issues.count { $0.status != .resolved }
-            if open > Limits.openIssues {
-                add("issues", "At most \(Limits.openIssues) open complaints. Resolve or merge some.")
+                add("issues", "More than \(Limits.issues) entries. Remove the oldest resolved ones.")
             }
             for issue in issues {
                 let path = "issues › \(issue.id)"
-                text(issue.title, path: "\(path) › title", limit: Limits.issueTitle, required: true)
-                text(issue.summary, path: "\(path) › summary", limit: Limits.issueSummary, required: true)
-                text(issue.helps, path: "\(path) › helps", limit: Limits.issueHelps, required: false)
-                text(issue.check, path: "\(path) › check", limit: Limits.issueCheck, required: false)
+                text(issue.title, path: "\(path) › title", required: true, oneLine: true)
+                text(issue.summary, path: "\(path) › summary", required: true)
+                text(issue.helps, path: "\(path) › helps", required: false)
+                text(issue.check, path: "\(path) › check", required: false)
                 day(issue.since, path: "\(path) › since", required: false)
+                day(issue.recheckOn, path: "\(path) › recheckOn", required: false)
                 day(issue.resolvedOn, path: "\(path) › resolvedOn", required: issue.status == .resolved)
                 if issue.status != .resolved, issue.resolvedOn != nil {
                     add("\(path) › resolvedOn", "Only a resolved complaint has a resolvedOn date.")
+                }
+                if issue.status == .resolved, issue.recheckOn != nil {
+                    add("\(path) › recheckOn", "Only an open complaint has a recheck day.")
                 }
             }
         }
@@ -131,37 +138,87 @@ nonisolated public enum CoachNotesValidator {
         mutating func agreements(_ agreements: [CoachNotes.Agreement]) {
             ids(agreements.map(\.id), section: "agreements")
             if agreements.count > Limits.agreements {
-                add("agreements", "At most \(Limits.agreements) agreements. Remove ones that no longer hold.")
+                add("agreements", "More than \(Limits.agreements) agreements. Remove ones that no longer hold.")
             }
             for agreement in agreements {
                 let path = "agreements › \(agreement.id)"
-                text(agreement.text, path: "\(path) › text", limit: Limits.agreementText, required: true)
+                text(agreement.text, path: "\(path) › text", required: true)
                 day(agreement.since, path: "\(path) › since", required: false)
+                day(agreement.until, path: "\(path) › until", required: false)
             }
         }
 
         mutating func decisions(_ decisions: [CoachNotes.Decision]) {
             ids(decisions.map(\.id), section: "decisions")
             if decisions.count > Limits.decisions {
-                add("decisions", "At most \(Limits.decisions) decisions. Remove the oldest.")
+                add("decisions", "More than \(Limits.decisions) decisions. Remove the oldest.")
             }
             for decision in decisions {
                 let path = "decisions › \(decision.id)"
-                text(decision.title, path: "\(path) › title", limit: Limits.decisionTitle, required: true)
-                text(decision.reason, path: "\(path) › reason", limit: Limits.decisionReason, required: false)
+                text(decision.title, path: "\(path) › title", required: true, oneLine: true)
+                text(decision.reason, path: "\(path) › reason", required: false)
                 day(decision.date, path: "\(path) › date", required: true)
+                day(decision.until, path: "\(path) › until", required: false)
+                if let limit = decision.limit { self.limit(limit, path: "\(path) › limit") }
             }
+        }
+
+        /// A limit names one workout or one exercise and caps it with what fits it.
+        mutating func limit(_ limit: CoachNotes.Limit, path: String) {
+            let ride = !(limit.templateId ?? "").isEmpty
+            guard ride != (limit.exerciseId != nil) else {
+                return add(path, "Name either a ride workout (templateId) or an exercise (exerciseId).")
+            }
+            if ride {
+                guard let watts = limit.maxWatts, (1...2_000).contains(watts) else {
+                    return add(path, "A ride workout's limit needs maxWatts between 1 and 2000.")
+                }
+                if limit.maxKg != nil || limit.maxRPE != nil { add(path, "A ride workout takes only maxWatts.") }
+                return
+            }
+            if limit.maxWatts != nil { add(path, "An exercise takes maxKg or maxRPE, not maxWatts.") }
+            guard limit.maxKg != nil || limit.maxRPE != nil else {
+                return add(path, "An exercise's limit needs maxKg or maxRPE.")
+            }
+            if let kg = limit.maxKg, !(kg > 0 && kg <= 1_000) { add(path, "maxKg must lie above 0 and at most 1000.") }
+            if let rpe = limit.maxRPE, !(6...10).contains(rpe) { add(path, "maxRPE must lie between 6 and 10.") }
         }
 
         mutating func preferences(_ entries: [String], path: String) {
             if entries.count > Limits.preferencesPerList {
-                add(path, "At most \(Limits.preferencesPerList) entries.")
+                add(path, "More than \(Limits.preferencesPerList) entries.")
             }
             var seen: Set<String> = []
             for entry in entries {
-                text(entry, path: "\(path) › \(entry)", limit: Limits.preference, required: true)
+                text(entry, path: "\(path) › \(entry)", required: true, oneLine: true)
                 if !seen.insert(entry.lowercased()).inserted {
                     add("\(path) › \(entry)", "Listed twice.")
+                }
+            }
+        }
+
+        /// Issue #1073: the coach's journal.
+        mutating func journal(_ entries: [CoachNotes.JournalEntry]) {
+            ids(entries.map(\.id), section: "journal")
+            if entries.count > Limits.journal {
+                add("journal", "More than \(Limits.journal) entries. Remove the oldest.")
+            }
+            for entry in entries {
+                let path = "journal › \(entry.id)"
+                day(entry.date, path: "\(path) › date", required: true)
+                key(entry.kind, path: "\(path) › kind")
+                key(entry.issueId, path: "\(path) › issueId")
+                text(entry.text, path: "\(path) › text", required: true)
+                if let dayId = entry.dayId, dayId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    add("\(path) › dayId", "Must not be empty; leave it out instead.")
+                }
+                let values = entry.values ?? [:]
+                if values.count > Limits.journalValues {
+                    add("\(path) › values", "More than \(Limits.journalValues) figures.")
+                }
+                for (name, value) in values.sorted(by: { $0.key < $1.key }) {
+                    key(name, path: "\(path) › values › \(name)")
+                    if !value.isFinite { add("\(path) › values › \(name)", "Must be a number.") }
                 }
             }
         }
@@ -171,43 +228,53 @@ nonisolated public enum CoachNotesValidator {
 // MARK: - Reading (issue #892, review L28)
 
 nonisolated public extension CoachNotes {
-    /// The notebook as the page shows it: every list cut to the length the extension writes it
-    /// within, and every text to its limit. The extension never writes more, but the app reads
-    /// whatever file lies in the folder, and a hand-made one with thousands of entries or a
-    /// megabyte of text mustn't hang the page.
+    /// The notebook as the page shows it: every list cut to its ceiling and every text to
+    /// `Limits.text`. The extension never writes more, but the app reads whatever file lies in the
+    /// folder, and a hand-made one with millions of entries or a megabyte of text mustn't hang the
+    /// page.
     func boundedForDisplay() -> CoachNotes {
         typealias Limits = CoachNotesValidator.Limits
-        func cut(_ text: String, _ limit: Int) -> String { text.count > limit ? String(text.prefix(limit)) : text }
+        func cut(_ text: String) -> String { text.count > Limits.text ? String(text.prefix(Limits.text)) : text }
         var notes = self
         notes.issues = issues.prefix(Limits.issues).map { issue in
             var issue = issue
-            issue.title = cut(issue.title, Limits.issueTitle)
-            issue.summary = cut(issue.summary, Limits.issueSummary)
-            issue.helps = issue.helps.map { cut($0, Limits.issueHelps) }
-            issue.check = issue.check.map { cut($0, Limits.issueCheck) }
+            issue.title = cut(issue.title)
+            issue.summary = cut(issue.summary)
+            issue.helps = issue.helps.map(cut)
+            issue.check = issue.check.map(cut)
             return issue
         }
         if var week = week {
-            week.note = week.note.map { cut($0, Limits.weekNote) }
+            week.note = week.note.map(cut)
             let days = week.days.sorted { $0.key < $1.key }.prefix(Self.weekDayLimit)
             week.days = Dictionary(uniqueKeysWithValues: days.map { ($0.key, $0.value) })
             notes.week = week
         }
         notes.agreements = agreements.prefix(Limits.agreements).map { agreement in
             var agreement = agreement
-            agreement.text = cut(agreement.text, Limits.agreementText)
+            agreement.text = cut(agreement.text)
             return agreement
         }
         notes.decisions = decisions.prefix(Limits.decisions).map { decision in
             var decision = decision
-            decision.title = cut(decision.title, Limits.decisionTitle)
-            decision.reason = decision.reason.map { cut($0, Limits.decisionReason) }
+            decision.title = cut(decision.title)
+            decision.reason = decision.reason.map(cut)
             return decision
         }
         if var preferences = preferences {
-            preferences.likes = preferences.likes.prefix(Limits.preferencesPerList).map { cut($0, Limits.preference) }
-            preferences.avoids = preferences.avoids.prefix(Limits.preferencesPerList).map { cut($0, Limits.preference) }
+            preferences.likes = preferences.likes.prefix(Limits.preferencesPerList).map(cut)
+            preferences.avoids = preferences.avoids.prefix(Limits.preferencesPerList).map(cut)
             notes.preferences = preferences
+        }
+        // The journal grows at its end: keep the newest.
+        notes.journal = journal.suffix(Limits.journal).map { entry in
+            var entry = entry
+            entry.text = cut(entry.text)
+            if let values = entry.values, values.count > Limits.journalValues {
+                let kept = values.sorted { $0.key < $1.key }.prefix(Limits.journalValues)
+                entry.values = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+            }
+            return entry
         }
         return notes
     }

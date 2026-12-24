@@ -259,6 +259,10 @@ nonisolated public enum InterchangeCompactExport {
         public var checksum: String?
         /// Issue #942: the planned start time, `"HH:mm"`, of a planned day that has one.
         public var startTime: String?
+        /// Issue #1091: on a strength day with logged sets, whether its ratings are per set (logged
+        /// in the app) or one per row of equal sets (an imported record or a scanned weekly sheet,
+        /// `SetPosition.isRatedPerSet`); absent elsewhere and in older exports.
+        public var ratedPerSet: Bool?
     }
 
     nonisolated public struct Slot: Codable, Equatable, Sendable {
@@ -273,6 +277,9 @@ nonisolated public enum InterchangeCompactExport {
         public var plan: [[Cell]]
         /// Rows as in `columns.loggedSets`; absent when nothing was logged.
         public var log: [[Cell]]?
+        /// The athlete's answer to the day-form suggestion, `accepted` or `dismissed`; absent while
+        /// unanswered (`InterchangeExport.ExerciseSlot.dailyForm`).
+        public var dailyForm: String?
     }
 
     /// One table cell: a number, a string or `null`. Flags are 0/1.

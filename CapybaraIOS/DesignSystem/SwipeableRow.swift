@@ -1,4 +1,5 @@
 import SwiftUI
+import CapybaraTraining
 
 /// Horizontal swipe actions for rows outside a `List` (swipe-right = primary/complete,
 /// swipe-left = destructive/remove). Attached as `.simultaneousGesture` so the surrounding
@@ -9,7 +10,9 @@ import SwiftUI
 /// the threshold a partial swipe; the caller decides whether either asks first (the
 /// training screen asks for both, issue #828). If the SwiftUI feel ever proves insufficient, the escape hatch is
 /// `UIGestureRecognizerRepresentable` wrapping a `UIPanGestureRecognizer` with a velocity
-/// direction check.
+/// direction check. Issue #1092: the drag clicks where letting go starts to act and knocks where
+/// it acts in full (`TouchDetent`), and the revealed symbol grows there, so the athlete feels and
+/// sees the point without looking for it.
 struct SwipeableRow<Content: View>: View {
     var rightSystemImage = "checkmark.circle.fill"
     var rightTint: Color = CapyTheme.success
@@ -30,13 +33,17 @@ struct SwipeableRow<Content: View>: View {
         case vertical
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var offsetX: CGFloat = 0
     @State private var rowWidth: CGFloat = 0
     @State private var axis: DragAxis?
+    /// Issue #1092: the detents of the drag to the left (remove) and to the right (complete).
+    @State private var leftDetent = TouchDetent.Drag.row(width: 0, towardFull: true)
+    @State private var rightDetent = TouchDetent.Drag.row(width: 0, towardFull: false)
 
-    private let threshold: CGFloat = 80
+    private let threshold = CGFloat(TouchDetent.rowThreshold)
     /// Fraction of the row width beyond which a left swipe counts as a full swipe.
-    private let fullSwipeFraction: CGFloat = 0.6
+    private let fullSwipeFraction = CGFloat(TouchDetent.rowFullFraction)
 
     var body: some View {
         accessibleContent(
@@ -45,13 +52,14 @@ struct SwipeableRow<Content: View>: View {
                     proxy.size.width
                 } action: { width in
                     rowWidth = width
+                    leftDetent = .row(width: Double(width), towardFull: true)
                 }
                 .offset(x: offsetX)
                 .background(alignment: .leading) {
-                    revealIcon(rightSystemImage, tint: rightTint, visible: offsetX > 12)
+                    revealIcon(rightSystemImage, tint: rightTint, visible: offsetX > 12, armed: rightDetent.level > 0)
                 }
                 .background(alignment: .trailing) {
-                    revealIcon(leftSystemImage, tint: leftTint, visible: offsetX < -12)
+                    revealIcon(leftSystemImage, tint: leftTint, visible: offsetX < -12, armed: leftDetent.level > 0)
                 }
                 .simultaneousGesture(dragGesture)
         )
@@ -77,10 +85,13 @@ struct SwipeableRow<Content: View>: View {
         }
     }
 
-    private func revealIcon(_ systemImage: String, tint: Color, visible: Bool) -> some View {
+    private func revealIcon(_ systemImage: String, tint: Color, visible: Bool, armed: Bool) -> some View {
         Image(systemName: systemImage)
             .font(.title3)
             .foregroundStyle(tint)
+            // Issue #1092: past the point where letting go acts, the symbol grows a little.
+            .scaleEffect(armed && !reduceMotion ? 1.25 : 1)
+            .animation(reduceMotion ? nil : CapyTheme.Motion.tap, value: armed)
             // Issue #956: the revealed symbol stands at the card's text inset.
             .padding(.horizontal, CapyTheme.textInset)
             .opacity(visible ? 1 : 0)
@@ -95,9 +106,14 @@ struct SwipeableRow<Content: View>: View {
                 }
                 guard axis == .horizontal else { return }
                 offsetX = rubberBanded(value.translation.width)
+                feelDetents(value.translation.width)
             }
             .onEnded { value in
-                defer { axis = nil }
+                defer {
+                    axis = nil
+                    leftDetent.released()
+                    rightDetent.released()
+                }
                 guard axis == .horizontal else { return }
                 let translation = value.translation.width
                 if translation > threshold {
@@ -112,6 +128,17 @@ struct SwipeableRow<Content: View>: View {
                 }
                 withAnimation(CapyTheme.Motion.move) { offsetX = 0 }
             }
+    }
+
+    /// Issue #1092: plays the detent the drag just crossed. A right swipe is felt only where it
+    /// does something (a caller with no right action leaves its label nil).
+    private func feelDetents(_ translation: CGFloat) {
+        if leftActionLabel != nil, let cue = leftDetent.moved(to: Double(max(0, -translation))) {
+            CapyHaptics.play(CapyHaptics.moment(for: cue))
+        }
+        if rightActionLabel != nil, let cue = rightDetent.moved(to: Double(max(0, translation))) {
+            CapyHaptics.play(CapyHaptics.moment(for: cue))
+        }
     }
 
     private func isFullSwipe(_ translation: CGFloat) -> Bool {

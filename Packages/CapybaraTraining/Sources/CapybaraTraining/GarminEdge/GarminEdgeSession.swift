@@ -26,11 +26,12 @@ nonisolated public enum GarminEdgeError: Error, Equatable, Sendable, LocalizedEr
     public var errorDescription: String? {
         switch self {
         case .notPaired:
-            String(localized: "No Garmin Edge is paired. Pair it in Settings › Devices.")
+            String(localized: "No Garmin Edge is paired. Pair it under Devices.")
         case .bluetoothOff:
             String(localized: "Bluetooth is off. Turn it on in Control Center and try again.")
         case .bluetoothNotAllowed:
-            String(localized: "Capybara may not use Bluetooth. Allow it in Settings › Capybara and try again.")
+            // Issue #1098: the screens showing it add "Open Settings".
+            String(localized: "Capybara may not use Bluetooth.")
         case .notReachable:
             String(localized: "The Edge is out of reach. Switch it on, keep it next to the phone and try again.")
         case .channelRefused:

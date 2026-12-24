@@ -3,13 +3,14 @@ import SwiftData
 import CapybaraTraining
 
 /// The Today tab (issue #512): what the running block plans for today, startable with one tap.
-/// Top to bottom: a calm note for each missed day (catch up, skip, move to today), today's
+/// Top to bottom: a calm note for a missed day (catch up, skip, move to today), or one card for
+/// two or more with "Skip all" (issue #1099), today's
 /// session(s) with their exercises and weights or the ride's length and power, the next session
 /// when nothing is planned today, and "This week" as a Monday-to-Sunday row whose planned days
 /// open a read-only preview. Nothing is locked: every planned day can be opened at any time.
 ///
-/// Shows the one running block (`PlanOverview`, issue #515). "Block" next to "This week" opens it
-/// in the Plan tab, its one screen (issue #595; "Close block" lives in its menu, issue #523), and
+/// Shows the one running block (`PlanOverview`, issue #515). The block card under "This week" opens
+/// it in the Plan tab, its one screen (issue #595; "Close block" lives in its menu, issue #523), and
 /// its statistics live in Progress; Settings sits behind the gear in the header (the only one, issue #572).
 /// While no block runs, the next scheduled one shows with its start date and first session (issue #613).
 /// Pulling the screen down checks the Claude folder for new plans (issue #729).
@@ -17,17 +18,19 @@ struct TodayScreen: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.modelContext) private var modelContext
     @Environment(SensorHub.self) private var sensors
+    @Environment(CalendarSync.self) private var calendarSync
+    @Environment(TrainingBackupController.self) private var trainingBackup: TrainingBackupController?
     @Environment(ClaudeExchangeController.self) private var exchange
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \TrainingBlock.sortOrder) private var blocks: [TrainingBlock]
     @Query private var profiles: [AthleteProfile]
     /// All live training days (unpredicated → every profile's), read only to detect a stranded
-    /// minimized session whose day was deleted (issue #254) so its stale peek can self-heal.
+    /// minimized session whose day was deleted (issue #254) so its stale resume bar can self-heal.
     @Query private var days: [TrainingDay]
     @Query private var allPhysiology: [StrengthSnapshot]
     @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
-    /// Mirrors `TrainingSessionScreen`/`RootTabView`'s storage — read for the minimized-session
-    /// peek bar (issue #178), cleared only when a skip here ends this day's own stopwatch.
+    /// Mirrors `TrainingSessionScreen`/`RootTabView`'s storage — read for the stale check (issue
+    /// #254), cleared only when a skip here ends this day's own stopwatch.
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
     @AppStorage(ActiveRideState.storageKey) private var rideStateRaw = ""
     var prefs = WeightUnitPreference()
@@ -41,15 +44,12 @@ struct TodayScreen: View {
     /// The day the preview's start button asked for, opened once the sheet has dismissed so the
     /// push never races the dismissal.
     @State private var pendingStartDayID: UUID?
-    /// The missed day whose "Skip" confirmation is showing.
-    @State private var dayToSkip: TrainingDay?
-    /// Issue #784: the scheduled block "Start now" was tapped for, until confirmed.
-    @State private var startEarlyRequest: TrainingBlock?
-    /// Issue #569: the day the preview's "Delete" asked for, confirmed once the sheet is gone.
+    /// Issue #1099: what the last skip from Today cleared, while its "Undo" shows.
+    @State private var lastSkip: SkipUndo?
+    /// Issue #569: the day the preview's "Delete" confirmed (issue #1098), deleted once the sheet is gone.
     @State private var pendingDeleteDayID: UUID?
     /// The day the preview's "Skip" asked for, skipped once the sheet is gone.
     @State private var pendingSkipDayID: UUID?
-    @State private var dayToDelete: TrainingDay?
     #if DEBUG
     /// Issue #399 finding 2: `.task` below is torn down and restarted whenever this screen is
     /// pushed away and popped back (issue #389 made the training session a push onto this same
@@ -61,6 +61,12 @@ struct TodayScreen: View {
 
     private struct PreviewTarget: Identifiable {
         let id: UUID
+    }
+
+    /// One skip from Today (issue #1099) and what "Undo" puts back; a new skip replaces it.
+    private struct SkipUndo: Identifiable {
+        let id = UUID()
+        let days: [SessionLogStore.SkippedDay]
     }
 
     private var profile: AthleteProfile? {
@@ -122,24 +128,11 @@ struct TodayScreen: View {
     }
 
     /// True when the stored workout session points at a day that no longer exists (issue #254):
-    /// its owning block/day was deleted out from under the minimized peek. Drives the self-heal.
+    /// its owning block/day was deleted out from under the resume bar. Drives the self-heal.
     private var isStoredSessionStale: Bool {
         StaleWorkoutSession.isStale(
             state: ActiveWorkoutState.decode(workoutStateRaw), liveDayIDs: liveDayIDs
         )
-    }
-
-    /// The minimized session's peek bar target — only when the peek conditions actually hold
-    /// (a paused/running workout exists, its day still exists, the training screen isn't pushed,
-    /// Today is showing). A stale state (deleted day, issue #254) yields no peek.
-    private var peekState: ActiveWorkoutState? {
-        let state = ActiveWorkoutState.decode(workoutStateRaw)
-        guard let state, !StaleWorkoutSession.isStale(state: state, liveDayIDs: liveDayIDs),
-              SessionPeekResolver.shouldShowPeek(
-                  state: state, isSessionPresented: router.workoutRoute != nil,
-                  isStartTab: router.selectedTab == .start
-              ) else { return nil }
-        return state
     }
 
     // MARK: - Body
@@ -155,7 +148,7 @@ struct TodayScreen: View {
                 } else if let upcoming = nextScheduledBlock {
                     UpcomingBlockSection(
                         block: upcoming, today: now, lines: lines(for:),
-                        onStartEarly: canStartEarly(upcoming) ? { startEarlyRequest = upcoming } : nil
+                        canStartEarly: canStartEarly(upcoming)
                     ) {
                         router.openBlockInPlan(upcoming.id)
                     }
@@ -173,7 +166,9 @@ struct TodayScreen: View {
         // import sheet (also "Update block", #720) comes up as the spinner goes, the rest of a
         // batch follows one by one. As at launch, never on top of a running training.
         .refreshable {
-            guard router.workoutRoute == nil else { return }
+            guard AppTabRouting.mayOfferPlans(workoutStateRaw: workoutStateRaw, rideStateRaw: rideStateRaw) else {
+                return
+            }
             await exchange.refreshPlans()
         }
         .monospacedDigit()
@@ -192,39 +187,34 @@ struct TodayScreen: View {
             if let previewed = trainingDay(target.id) {
                 DayPreviewSheet(
                     day: previewed, lines: lines(for: previewed),
+                    isMissed: isMissed(previewed),
                     onStart: { pendingStartDayID = previewed.id },
                     onSkip: { pendingSkipDayID = previewed.id },
-                    onDelete: { pendingDeleteDayID = previewed.id }
+                    onDelete: { pendingDeleteDayID = previewed.id },
+                    onMoveToToday: canMoveToToday(previewed) ? { moveToToday(previewed) } : nil
                 )
             }
         }
-        .sessionDeleteConfirmation($dayToDelete)
-        .startEarlyDialog(request: $startEarlyRequest)
-        .confirmationDialog(
-            "Skip this session?",
-            isPresented: Binding(get: { dayToSkip != nil }, set: { if !$0 { dayToSkip = nil } }),
-            titleVisibility: .visible,
-            presenting: dayToSkip
-        ) { day in
-            Button(String(localized: "Skip — mark as missed"), role: .destructive) { skip(day) }
-            Button(String(localized: "Keep it"), role: .cancel) {}
-        } message: { _ in
-            Text("This session will be marked as missed and won't count toward your training.")
-        }
+        // The resume bar sits on every tab's first page (`sessionResumeBar`, issue #1097).
         .safeAreaInset(edge: .bottom) {
-            if let peekState {
-                SessionPeekBar(state: peekState) {
-                    router.openWorkout(dayID: peekState.dayId, readOnly: false)
-                }
-                .padding(.horizontal, CapyTheme.screenMargin)
-                .padding(.bottom, CapyTheme.space8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            // Issue #1099: the undo after a skip stands at the bottom, so it is in view wherever
+            // the skip was pressed (the missed card, a preview from the week).
+            if let lastSkip {
+                MissedSkipUndoBar(count: lastSkip.days.count) { undo(lastSkip) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    // It goes by itself after a few seconds; a new skip starts the time again.
+                    .task(id: lastSkip.id) {
+                        try? await Task.sleep(for: .seconds(6))
+                        guard !Task.isCancelled, self.lastSkip?.id == lastSkip.id else { return }
+                        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) { self.lastSkip = nil }
+                    }
+                    .padding(.horizontal, CapyTheme.screenMargin)
+                    .padding(.bottom, CapyTheme.space8)
             }
         }
-        .animation(CapyTheme.Motion.move(reduceMotion: reduceMotion), value: peekState != nil)
         // Self-heal a stranded minimized session (issue #254): if the stored workout points at a
         // day that no longer exists (its block was deleted), drop the state, and what else that
-        // day held, so the peek disappears instead of sticking forever. `initial: true` also
+        // day held, so the resume bar disappears instead of sticking forever. `initial: true` also
         // clears one left over from a prior run.
         .onChange(of: isStoredSessionStale, initial: true) { _, stale in
             if stale { sessions.releaseStaleSession(liveDayIDs: liveDayIDs) }
@@ -251,18 +241,25 @@ struct TodayScreen: View {
         let dayCandidates = candidates(of: block)
         let overview = TodayOverview.overview(days: dayCandidates, today: now)
 
-        ForEach(overview.missed.compactMap { trainingDay($0) }, id: \.id) { missed in
+        let missed = overview.missed.compactMap { trainingDay($0) }
+        // Issue #1099: one missed day keeps its note; two or more share one card with "Skip all".
+        if missed.count == 1, let day = missed.first {
             MissedDayHint(
-                day: missed,
-                canMoveToToday: TodayOverview.canMoveToToday(missed.id, in: dayCandidates, today: now),
-                canSkip: !(missed.isCycling && missed.startedAt != nil),
-                onCatchUp: { start(missed) },
-                onSkip: { dayToSkip = missed },
-                onMoveToToday: { moveToToday(missed) }
+                day: day,
+                canMoveToToday: TodayOverview.canMoveToToday(day.id, in: dayCandidates, today: now),
+                onCatchUp: { start(day) },
+                onSkip: { skip([day]) },
+                onMoveToToday: { moveToToday(day) }
+            )
+            .capyIntroRise(index: 1)
+        } else if missed.count > 1 {
+            MissedSessionsCard(
+                days: missed,
+                onOpen: { previewDay = PreviewTarget(id: $0.id) },
+                onSkipAll: { skip(missed) }
             )
             .capyIntroRise(index: 1)
         }
-
         sessionCards(overview)
             .capyIntroRise(index: 1)
 
@@ -281,7 +278,8 @@ struct TodayScreen: View {
                     let sessionLines = lines(for: session)
                     TodaySessionCard(
                         day: session, lines: sessionLines, actionTitle: "Start", isPrimary: index == 0,
-                        onStart: { start(session) }, onEnterOneRepMax: oneRepMaxHint(session, lines: sessionLines)
+                        onStart: { start(session) }, onEnterOneRepMax: oneRepMaxHint(session, lines: sessionLines),
+                        onOpen: { previewDay = PreviewTarget(id: session.id) }
                     )
                 }
             } else {
@@ -292,9 +290,10 @@ struct TodayScreen: View {
                 if let next = trainingDay(overview.next) {
                     let nextLines = lines(for: next)
                     TodaySessionCard(
-                        day: next, lines: nextLines, actionTitle: "Train now anyway",
+                        day: next, lines: nextLines, actionTitle: "Start",
                         isPrimary: false, eyebrow: nextEyebrow(next), onStart: { start(next) },
-                        onEnterOneRepMax: oneRepMaxHint(next, lines: nextLines)
+                        onEnterOneRepMax: oneRepMaxHint(next, lines: nextLines),
+                        onOpen: { previewDay = PreviewTarget(id: next.id) }
                     )
                 } else if done.isEmpty, overview.missed.isEmpty {
                     CapyEmptyState.card(
@@ -335,7 +334,7 @@ struct TodayScreen: View {
                                 .foregroundStyle(CapyTheme.success)
                                 .accessibilityHidden(true)
                             Text(verbatim: session.isCycling
-                                 ? (session.rideName.isEmpty ? String(localized: "Ride") : session.rideName)
+                                 ? session.rideTitle
                                  : String(localized: "Strength"))
                                 .font(.capyRowTitle)
                                 .foregroundStyle(CapyTheme.ink)
@@ -345,7 +344,7 @@ struct TodayScreen: View {
                         .frame(minHeight: CapyTheme.minTarget)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
                 }
             }
         }
@@ -367,33 +366,12 @@ struct TodayScreen: View {
     /// the strip, the block card below it (design language §5).
     private func weekSection(_ overview: TodayOverview.Overview, block: TrainingBlock) -> some View {
         VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
-            HStack(alignment: .firstTextBaseline) {
-                // The same section title as on the Ride and Plan tabs (issue #707).
-                Text("This week")
-                    .capySectionTitle()
-                    .foregroundStyle(CapyTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: CapyTheme.space8)
-                Button {
-                    router.openBlockInPlan(block.id)
-                } label: {
-                    HStack(spacing: 2) {
-                        Text("Block")
-                        // Issue #1020: it switches to the Plan tab.
-                        CapyLinkMark(switchesTab: true)
-                    }
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(CapyTheme.accentText)
-                    // A 44 pt target around the small link without making the header taller.
-                    .padding(.vertical, CapyTheme.space12)
-                    .padding(.leading, CapyTheme.space16)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, -CapyTheme.space12)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Show the whole block"))
-                .accessibilityHint(Text("Opens the block in Plan"))
-            }
+            // The same section title as on the Ride and Plan tabs (issue #707). Issue #1099: no
+            // "Block" link beside it; the block card below opens the same page.
+            Text("This week")
+                .capySectionTitle()
+                .foregroundStyle(CapyTheme.ink)
+                .accessibilityAddTraits(.isHeader)
             TodayWeekRow(week: overview.week) { session in
                 selectWeekSession(session)
             }
@@ -405,7 +383,9 @@ struct TodayScreen: View {
 
     /// Issue #968: the block at a glance below the week, the week strip of Progress › Running
     /// block (one mark per session) and the Plan tab's progress line across the card. A tap
-    /// opens the block in Plan, like "Block ›"; without a chevron, its hint names the tab (#1020).
+    /// opens the block in Plan; without a chevron, its hint names the tab (#1020).
+    /// Issue #1078: the block's name and "Week n of m" head the card, as on Progress, so the
+    /// strip reads as the block's weeks and not as unexplained dots.
     private func blockCard(_ block: TrainingBlock) -> some View {
         Button {
             router.openBlockInPlan(block.id)
@@ -413,6 +393,7 @@ struct TodayScreen: View {
             CapyCard {
                 VStack(alignment: .leading, spacing: CapyTheme.space12) {
                     let strip = BlockWeekStrip.strip(block: block, today: now)
+                    TodayBlockCardHeader(name: block.name, strip: strip)
                     if !strip.weeks.isEmpty {
                         RunningBlockWeekStrip(strip: strip)
                     }
@@ -421,7 +402,7 @@ struct TodayScreen: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         // One element with a short label instead of combining the strip's week labels: combining
         // them kept the main thread busy for minutes whenever the accessibility tree was read
         // (UI tests, VoiceOver), and VoiceOver would have read every week aloud anyway.
@@ -446,22 +427,34 @@ struct TodayScreen: View {
 
     /// Opens `day` in training mode. A ride not yet under way opens its ride screen ready to
     /// start, exactly as the day's "Start ride" does (issue #485).
+    /// Opens the session through `openWorkout`, which closes a finished session's page left open
+    /// on another tab and shows a running one instead (review 22: "Start" did nothing then).
     private func start(_ day: TrainingDay) {
-        guard router.workoutRoute == nil else { return }
-        if day.isCycling, day.status == .planned, day.startedAt == nil {
-            router.readyRideDayID = day.id
-        }
+        let readies = day.isCycling && day.status == .planned && day.startedAt == nil
+        if readies { router.readyRideDayID = day.id }
         router.openWorkout(dayID: day.id)
+        // Another session runs and stays on screen: this ride wasn't opened.
+        if readies, router.workoutRoute?.dayID != day.id, router.readyRideDayID == day.id {
+            router.readyRideDayID = nil
+        }
     }
 
     private func startPendingDay() {
         if let id = pendingDeleteDayID {
+            // Confirmed in the preview, at its ⋯ (issue #1098).
             pendingDeleteDayID = nil
-            dayToDelete = trainingDay(id)
+            SessionRemoval.delete(
+                dayID: id, context: modelContext,
+                services: .init(router: router, calendarSync: calendarSync, sensors: sensors, backup: trainingBackup)
+            )
+            // A day on its way out is never started or skipped as well.
+            pendingSkipDayID = nil
+            pendingStartDayID = nil
+            return
         }
         if let id = pendingSkipDayID {
             pendingSkipDayID = nil
-            if let pending = trainingDay(id) { skip(pending) }
+            if let pending = trainingDay(id) { skip([pending]) }
         }
         guard let id = pendingStartDayID else { return }
         pendingStartDayID = nil
@@ -476,25 +469,39 @@ struct TodayScreen: View {
         )
     }
 
-    /// Marks a missed day as skipped, like the session's own Skip. The day also ends its own
-    /// stopwatch if it holds the shared slot, never another day's.
-    private func skip(_ day: TrainingDay) {
-        defer { dayToSkip = nil }
-        guard day.status == .planned else { return }
-        // What a skipped day held outside the store goes with it (`SessionCoordinator`).
-        let coordinator = sessions
-        if day.isCycling {
-            // A ride skipped while it was under way lets go of the stopwatch, its timeline and
-            // its recording, like a strength day below.
-            coordinator.skipRide(day)
-            return
-        }
+    /// Skips `days` at once, without a question (issue #1099), like the session's own Skip: each
+    /// ends its own stopwatch if it holds the shared slot, never another day's, and a ride under
+    /// way is left out (`SessionCoordinator.skipFromToday`). "Undo" shows for a moment.
+    private func skip(_ days: [TrainingDay]) {
         let context = SessionContext(
             context: modelContext, allMetrics: allMetrics, snapshots: snapshots,
             increment: prefs.effectiveStepKg, oneRMIncrement: prefs.oneRMIncrementKg
         )
-        coordinator.strength(day, store: SessionLogStore(), in: context, isReadOnly: false).skip()
-        RestTimerController.shared.endSession(dayID: day.id)
+        let skipped = sessions.skipFromToday(days, in: context)
+        for entry in skipped {
+            RestTimerController.shared.endSession(dayID: entry.dayID)
+        }
+        guard !skipped.isEmpty else { return }
+        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
+            lastSkip = SkipUndo(days: skipped)
+        }
+    }
+
+    /// "Undo": the days of the last skip come back as they were, unless trained since.
+    private func undo(_ entry: SkipUndo) {
+        sessions.undoSkipFromToday(entry.days)
+        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) { lastSkip = nil }
+    }
+
+    /// Whether `day` is one of the running block's missed days (its preview then says "Catch up").
+    private func isMissed(_ day: TrainingDay) -> Bool {
+        guard let block = runningBlock else { return false }
+        return TodayOverview.overview(days: candidates(of: block), today: now).missed.contains(day.id)
+    }
+
+    private func canMoveToToday(_ day: TrainingDay) -> Bool {
+        guard let block = runningBlock else { return false }
+        return TodayOverview.canMoveToToday(day.id, in: candidates(of: block), today: now)
     }
 
     /// Whether "Start now" applies to the next block (issue #784): scheduled, nothing trained, and
@@ -565,5 +572,28 @@ extension TodayScreen {
             previewDay = PreviewTarget(id: next)
         }
         #endif
+    }
+}
+
+/// The head of Today's block card (issue #1078): the block's name and the current week out of
+/// the block's planned weeks, as on Progress › Running block.
+private struct TodayBlockCardHeader: View {
+    let name: String
+    let strip: BlockWeekStrip.Strip
+
+    var body: some View {
+        CapyAdaptiveStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+            Text(verbatim: name.isEmpty ? String(localized: "Block") : name)
+                .font(.capyLabel.weight(.semibold))
+                .foregroundStyle(CapyTheme.ink)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let number = strip.currentWeekNumber {
+                Text("Week \(number) of \(strip.plannedWeekCount)")
+                    .font(.capyRowSubtitle)
+                    .monospacedDigit()
+                    .foregroundStyle(CapyTheme.muted)
+            }
+        }
     }
 }

@@ -27,6 +27,17 @@ nonisolated public struct WeekSnapshot: Codable, Equatable, Sendable {
         url.scheme == "capybara" && url.host() == "today"
     }
 
+    /// Issue #1093: the Lock Screen widget's kind ("Next session"), reloaded with "This week".
+    public static let lockScreenWidgetKind = "CapybaraNextSession"
+    /// Issue #1093: what a tap on the Lock Screen widget opens: the same as the action "Start
+    /// today's session" (`RootTabView`'s `onOpenURL`).
+    public static let todaysSessionURL = URL(string: "capybara://todays-session")
+
+    /// Whether `url` is the Lock Screen widget's link to today's session.
+    public static func isTodaysSessionLink(_ url: URL) -> Bool {
+        url.scheme == "capybara" && url.host() == "todays-session"
+    }
+
     /// A session's state when the snapshot was written.
     nonisolated public enum Status: String, Codable, Sendable {
         case planned
@@ -142,6 +153,25 @@ nonisolated public struct WeekSnapshot: Codable, Equatable, Sendable {
             return lhs.offset < rhs.offset
         }
         return first?.element
+    }
+
+    /// How a session's day reads next to "now" in the widgets (issue #1093).
+    nonisolated public enum RelativeDay: Equatable, Sendable {
+        case today
+        case tomorrow
+        /// Any other day, named by its weekday (the start of that day).
+        case other(Date)
+    }
+
+    /// `day` as today, tomorrow or another day, as of `now`.
+    public static func relativeDay(of day: Date, at now: Date, calendar: Calendar = .current) -> RelativeDay {
+        let dayStart = calendar.startOfDay(for: day)
+        let todayStart = calendar.startOfDay(for: now)
+        if dayStart == todayStart { return .today }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: todayStart), dayStart == tomorrow {
+            return .tomorrow
+        }
+        return .other(dayStart)
     }
 
     /// Monday 00:00 of the week `date` falls in.

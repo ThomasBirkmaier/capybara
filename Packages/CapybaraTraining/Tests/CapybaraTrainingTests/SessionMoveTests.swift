@@ -208,4 +208,22 @@ struct SessionMoveTests {
         fixture.friday.status = .skipped
         #expect(!fixture.friday.startsFromPlan(today: today, calendar: calendar))
     }
+
+    @Test("In the week bar, a move onto today that starts the block is asked first, and refused while a session runs")
+    func sr_1383e87b_ak_bcx8_weekBarAsksBeforeStartingTheBlock() throws {
+        let fixture = try makeFixture()
+        // The bar moves within the session's week: Monday 30 November, the day before the block starts.
+        let today = date(11, 30, hour: 14)
+        #expect(WeekPlan.barMove(
+            fixture.friday, to: today, sessionDayIDs: [nil, nil], today: today, calendar: calendar
+        ) == .startsBlock)
+        #expect(WeekPlan.barMove(
+            fixture.friday, to: today, sessionDayIDs: [UUID(), nil], today: today, calendar: calendar
+        ) == .refused)
+        // Asking moves nothing.
+        #expect(fixture.friday.date == date(12, 4, hour: 18))
+        #expect(WeekPlan.barMove(
+            fixture.saturdayRide, to: date(12, 6), sessionDayIDs: [UUID(), nil], today: today, calendar: calendar
+        ) == .moves)
+    }
 }

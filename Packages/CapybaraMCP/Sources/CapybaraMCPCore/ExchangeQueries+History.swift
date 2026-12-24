@@ -6,22 +6,45 @@ extension ExchangeQueries {
     // MARK: - Exercise history
 
     /// Every day in `range` that planned or logged the exercise (also as a substitute), oldest first:
-    /// planned sets, logged sets with the app's e1RM per reliable set, and the day's best e1RM.
+    /// planned sets with the weight the app planned, logged sets with the app's e1RM per reliable
+    /// set, the sets of the exercise before each that day and the reading with them (issue #1117),
+    /// and the day's best e1RM. The best over the range only counts days the exercise itself was
+    /// done on, not a substitute's (review finding 31).
     public func exerciseHistory(_ exercise: ExchangeData.Exercise, in range: ClosedRange<Date>) -> JSONValue {
-        let days: [JSONValue] = placedDays
-            .filter { range.contains($0.day.date) }
-            .flatMap { placed in
-                (placed.day.exercises ?? [])
-                    .filter { $0.exerciseId == exercise.id || ExchangeData.performedExerciseId($0) == exercise.id }
-                    .map { historyEntry($0, of: exercise, placed: placed) }
+        var days: [JSONValue] = []
+        var best: Double?
+        for placed in placedDays where range.contains(placed.day.date) {
+            let slots = placed.day.exercises ?? []
+            let wanted = slots.indices.filter { index in
+                slots[index].exerciseId == exercise.id || ExchangeData.performedExerciseId(slots[index]) == exercise.id
             }
-        let best = days.compactMap { $0["bestE1rmKg"]?.doubleValue }.max()
+            guard !wanted.isEmpty else { continue }
+            let lines = setLines(placed)
+            for index in wanted {
+                let entry = historyEntry(slots[index], lines: lines[index], of: exercise, placed: placed)
+                days.append(entry)
+                guard ExchangeData.performedExerciseId(slots[index]) == exercise.id,
+                      let value = entry["bestE1rmKg"]?.doubleValue else { continue }
+                best = max(best ?? value, value)
+            }
+        }
+        let alike = data.exercises
+            .filter { $0.id != exercise.id && Self.nameMatches($0.name, query: exercise.name) }
+            .map(\.name).sorted()
         return .compact([
             "exercise": exerciseSummary(exercise),
             "from": dayLabel(range.lowerBound),
             "to": dayLabel(range.upperBound),
+            "loggedColumnsHint": .string("""
+                logged: e1rmKg reads the set as a fresh one, as the app shows it; setsBefore counts the \
+                sets of this exercise before it that day and measuredKg reads the set after them, as the \
+                running estimate does. A day with ratedPerSet false may carry one RPE per row of equal sets.
+                """),
             "days": .array(days),
             "bestE1rmKg": .decimal(best),
+            "otherNamesLike": alike.isEmpty ? .null : .string(
+                "Also in the library: \(alike.joined(separator: ", ")). Pass the name exactly or the id for those."
+            ),
             "source": source,
             "note": .text(data.history == nil
                 ? "No history file yet: only the blocks of the context file are included." : nil)
@@ -29,26 +52,42 @@ extension ExchangeQueries {
     }
 
     private func historyEntry(
-        _ slot: ExchangeData.Slot, of exercise: ExchangeData.Exercise, placed: PlacedDay
+        _ slot: ExchangeData.Slot, lines: [SetLine], of exercise: ExchangeData.Exercise, placed: PlacedDay
     ) -> JSONValue {
         let logged = data.loggedSets(slot)
         let performed = logged.filter { ExchangeData.isPerformed($0) }
         let performedId = ExchangeData.performedExerciseId(slot)
         let estimates = performed.compactMap { data.reliableEstimate($0, exerciseId: performedId) }
-        let tonnage = performed.reduce(0.0) { $0 + ($1.double("weightKg") ?? 0) * Double($1.int("reps") ?? 0) }
+        // A pull-up's added weight is no tonnage (review finding 36).
+        let tonnage = data.isLoaded(performedId)
+            ? performed.reduce(0.0) { $0 + ($1.double("weightKg") ?? 0) * Double($1.int("reps") ?? 0) } : 0
+        let priorByRow = Dictionary(lines.map { ($0.row, $0.priorSets) }, uniquingKeysWith: { first, _ in first })
+        let planned = data.plannedSets(slot).enumerated().map { index, set -> JSONValue in
+            var values = plannedSetValues(set)
+            if case .object(var members) = values, set.double("weightKg") == nil,
+               let kg = lines.first(where: { $0.row == index })?.plannedKg {
+                members["plannedKg"] = Self.tenth(kg)
+                values = .object(members)
+            }
+            return values
+        }
         return .compact([
             "date": dayLabel(placed.day.date),
             "block": .string(placed.block.name),
             "week": .string(placed.cycle.name),
             "deloadWeek": placed.cycle.deload == true ? .bool(true) : .null,
             "dayStatus": .string(placed.day.status.rawValue),
+            "ratedPerSet": placed.day.ratedPerSet.map(JSONValue.bool) ?? .null,
             "exerciseStatus": slot.status == .planned ? .null : .string(slot.status.rawValue),
             "substitutedBy": performedId != exercise.id ? .text(data.exerciseName(performedId)) : .null,
             "substituteFor": slot.exerciseId != exercise.id ? .text(data.exerciseName(slot.exerciseId)) : .null,
+            "dailyForm": .text(slot.dailyForm),
             "note": .text(slot.note),
             "dayNote": .text(placed.day.note),
-            "planned": .array(data.plannedSets(slot).map(plannedSetValues)),
-            "logged": logged.isEmpty ? .null : .array(logged.map { loggedSetValues($0, exerciseId: performedId) }),
+            "planned": .array(planned),
+            "logged": logged.isEmpty ? .null : .array(logged.map { set in
+                loggedSetValues(set, exerciseId: performedId, priorSets: priorByRow[set.int("setIndex") ?? 0] ?? 0)
+            }),
             "bestE1rmKg": .decimal(estimates.max().map { ($0 * 10).rounded() / 10 }),
             "tonnageKg": tonnage > 0 ? .decimal(tonnage) : .null
         ])
@@ -81,16 +120,8 @@ extension ExchangeQueries {
                     ? "Older weeks are left out; pass an earlier \"from\" for them." : .null
             ]) { _, new in new })
         }
-        var lifts: [String: JSONValue] = [:]
-        var earlier = 0
-        for (id, rows) in series.lifts {
-            guard exercise == nil || exercise?.id.uuidString == id else { continue }
-            var name = data.exerciseName(UUID(uuidString: id)) ?? id
-            if data.exercises.filter({ $0.name == name }).count > 1 { name += " (\(id))" }
-            let table = weekTable(rows, columns: series.columns.lifts, in: range)
-            earlier += table.earlier
-            if !table.rows.isEmpty { lifts[name] = .array(table.rows) }
-        }
+        let tables = liftTables(series, exercise: exercise, in: range)
+        var earlier = tables.earlier
         let note = exercise.flatMap { exercise in
             exercise.kind == .mainLift ? nil : "\(exercise.name) is not a main lift; the series only covers main lifts."
         }
@@ -102,8 +133,10 @@ extension ExchangeQueries {
             "rulesVersion": .integer(series.rulesVersion),
             "from": dayLabel(range.lowerBound),
             "to": dayLabel(range.upperBound),
-            "liftColumns": .array(Self.weekColumns(series.columns.lifts).map(JSONValue.string)),
-            "lifts": .object(lifts),
+            "liftColumns": .array(
+                (Self.weekColumns(series.columns.lifts) + Self.weekEstimateColumns).map(JSONValue.string)
+            ),
+            "lifts": .object(tables.lifts),
             "rideColumns": rides?.rows.isEmpty == false
                 ? .array(Self.weekColumns(series.columns.rides).map(JSONValue.string)) : .null,
             "rides": rides?.rows.isEmpty == false ? .array(rides?.rows ?? []) : .null,
@@ -114,14 +147,40 @@ extension ExchangeQueries {
         ]) { _, new in new })
     }
 
+    /// Per main lift its week table (issue #1074: with the running estimate after the week's last
+    /// measured day), and how many of its rows lie before the range.
+    private func liftTables(
+        _ series: InterchangeWeeklySeries, exercise: ExchangeData.Exercise?, in range: ClosedRange<Date>
+    ) -> (lifts: [String: JSONValue], earlier: Int) {
+        var lifts: [String: JSONValue] = [:]
+        var earlier = 0
+        for (id, rows) in series.lifts {
+            guard exercise == nil || exercise?.id.uuidString == id else { continue }
+            var name = data.exerciseName(UUID(uuidString: id)) ?? id
+            if data.exercises.filter({ $0.name == name }).count > 1 { name += " (\(id))" }
+            // Issue #1074: the running estimate next to the week's best e1RM.
+            let lift = UUID(uuidString: id).flatMap { data.exercise(id: $0) }
+            let states = lift.map { estimateStates($0) } ?? []
+            let table = weekTable(rows, columns: series.columns.lifts, in: range) { row in
+                guard let lift else { return [.null, .null] }
+                return self.weekEstimate(row, states: states, liftId: lift.id)
+            }
+            earlier += table.earlier
+            if !table.rows.isEmpty { lifts[name] = .array(table.rows) }
+        }
+        return (lifts, earlier)
+    }
+
     /// The columns of a week table: `weekStart`, the block and week names, then the file's other
     /// columns without the ids.
     static func weekColumns(_ columns: [String]) -> [String] {
         ["weekStart", "block", "week"] + columns.filter { !["weekStart", "blockId", "cycleId"].contains($0) }
     }
 
+    /// `extra` adds cells after the file's columns (issue #1074: the lifts' running estimate).
     private func weekTable(
-        _ rows: [[ExchangeData.Cell]], columns: [String], in range: ClosedRange<Date>
+        _ rows: [[ExchangeData.Cell]], columns: [String], in range: ClosedRange<Date>,
+        extra: ((ExchangeData.Row) -> [JSONValue])? = nil
     ) -> (rows: [JSONValue], earlier: Int) {
         let blockNames = Dictionary(data.blocks.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let cycleNames = Dictionary(
@@ -141,7 +200,9 @@ extension ExchangeQueries {
                 .text(row.uuid("blockId").flatMap { blockNames[$0] }),
                 .text(row.uuid("cycleId").flatMap { cycleNames[$0] })
             ]
-            return .array(head + rest.map { row.cell($0).map { Self.json($0) } ?? .null })
+            let cells: [JSONValue] = rest.map { row.cell($0).map { Self.json($0) } ?? .null }
+            let added: [JSONValue] = extra?(row) ?? []
+            return .array(head + cells + added)
         }
         return (values, earlier)
     }

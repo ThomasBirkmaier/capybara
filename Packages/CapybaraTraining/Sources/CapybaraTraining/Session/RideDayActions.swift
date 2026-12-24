@@ -107,17 +107,85 @@ public enum RideDayActions {
 
     /// A started ride thrown away before it was saved: the day stays planned and loses the start
     /// time the ride stamped. A ride started from the Ride tab (#464) is then abandoned and goes
-    /// with `RideTabStart.removeAbandoned` once its screen is gone. The chosen form stays for the next try. Its recording lives outside the day (`RideRecordingStore`); a
-    /// recording of an earlier, reopened ride stays on the day.
-    public static func discardStart(_ day: TrainingDay, context: ModelContext) {
+    /// with `RideTabStart.removeAbandoned` once its screen is gone. The chosen form stays for the
+    /// next try. Its recording lives outside the day (`RideRecordingStore`); a recording of an
+    /// earlier, reopened ride stays on the day.
+    ///
+    /// Issue #1112: `reopened` is what a reopened day held before it was ridden again
+    /// (`ActiveRideState.reopened`): its targets, form changes and form come back, so the saved
+    /// result reads exactly as before the start.
+    public static func discardStart(
+        _ day: TrainingDay, restoring reopened: ActiveRideState.ReopenedRide? = nil, context: ModelContext
+    ) {
         guard day.isCycling, day.status == .planned, day.startedAt != nil else { return }
         day.startedAt = nil
-        // A reopened ride keeps the changes its result was ridden with (issue #468).
-        if day.rideResult == nil { day.rideFormChanges = [] }
-        // A library day (issue #463) goes back to its template, so the next start resolves anew.
-        // A day ridden before (reopened) keeps the segments its result refers to.
-        if day.rideTemplate != nil, day.rideResult == nil { day.rideSegments = [] }
+        if let reopened, day.rideResult != nil {
+            restore(reopened, on: day)
+        } else {
+            // A reopened ride keeps the changes its result was ridden with (issue #468).
+            if day.rideResult == nil { day.rideFormChanges = [] }
+            // A library day (issue #463) goes back to its template, so the next start resolves anew.
+            // A day ridden before (reopened) keeps the segments its result refers to.
+            if day.rideTemplate != nil, day.rideResult == nil { day.rideSegments = [] }
+        }
         context.saveChanges()
+    }
+
+    private static func restore(_ reopened: ActiveRideState.ReopenedRide, on day: TrainingDay) {
+        day.rideSegments = reopened.segments
+        day.rideFormChanges = reopened.formChanges
+        day.rideScaling = reopened.scaling
+    }
+
+    /// Issue #1112: whether "Start ride" rides a reopened ride again: the day is planned, holds the
+    /// result it was saved with, and no new ride has started on it. The new ride replaces that
+    /// result only once it is saved, so the start asks first.
+    public static func ridesAgain(_ day: TrainingDay) -> Bool {
+        day.isCycling && day.status == .planned && day.startedAt == nil && day.rideResult != nil
+    }
+
+    /// Issue #1112: what a fresh start on `day` must be able to give back: the targets, form
+    /// changes and form of a reopened ride's saved result; nil on a first ride.
+    public static func reopenedBeforeStart(_ day: TrainingDay) -> ActiveRideState.ReopenedRide? {
+        guard day.isCycling, day.status == .planned, day.rideResult != nil else { return nil }
+        return ActiveRideState.ReopenedRide(
+            segments: day.rideSegments, formChanges: day.rideFormChanges, scaling: day.rideScaling
+        )
+    }
+
+    /// Issue #1112: a reopened ride ridden again for less than its saved result, then taken over
+    /// by another ride, goes back to that result: ridden, with its recording, targets and form
+    /// changes, as if it had never been reopened. Returns whether the day was saved; a failed
+    /// save puts everything back as it was, so the ride stays under way.
+    @discardableResult
+    public static func restoreEarlierRide(
+        _ day: TrainingDay, reopened: ActiveRideState.ReopenedRide?, context: ModelContext
+    ) -> Bool {
+        guard day.isCycling, day.status == .planned, let earlier = day.rideResult else { return false }
+        let before = (
+            segments: day.rideSegmentsData, changes: day.rideFormChangesData, scaling: day.rideScalingData
+        )
+        if let reopened { restore(reopened, on: day) }
+        // The earlier result keeps the day's recording (`recording` nil): it is the one it holds.
+        guard finish(day, result: earlier, context: context) else {
+            day.rideSegmentsData = before.segments
+            day.rideFormChangesData = before.changes
+            day.rideScalingData = before.scaling
+            return false
+        }
+        return true
+    }
+
+    /// Issue #1112: whether a ride taking `stopwatch` from `holder` gives the holder back its
+    /// saved result instead of saving the new one: a reopened ride ridden again for less than
+    /// that result lasted, so a short new start never replaces a longer ride.
+    public static func takeOverKeepsEarlierRide(
+        of holder: TrainingDay?, stopwatch: ActiveWorkoutState?, now: Date
+    ) -> Bool {
+        guard takeOverSavesRide(of: holder, stopwatch: stopwatch, now: now),
+              let holder, let stopwatch, let earlier = holder.rideResult
+        else { return false }
+        return stopwatch.elapsed(at: rideEnd(stopwatch, now: now)) < earlier.durationSeconds
     }
 
     /// What a ride's take-over did to the session that held the stopwatch.
@@ -136,13 +204,18 @@ public enum RideDayActions {
     /// (review R-11), so it doesn't stay half-started. A strength day keeps its time: it is banked on the still planned day exactly as when another strength day takes
     /// over (`SessionLogStore.bankDisplacedStopwatch`, issue #409), so its next set or its
     /// Finish picks it up again. Its logged sets were never at risk.
+    ///
+    /// `reopened` (issue #1112) is what a reopened ride held before it was ridden again.
     @discardableResult
-    public static func displace(_ displaced: ActiveWorkoutState, now: Date, context: ModelContext) -> Displaced {
+    public static func displace(
+        _ displaced: ActiveWorkoutState, now: Date, reopened: ActiveRideState.ReopenedRide? = nil,
+        context: ModelContext
+    ) -> Displaced {
         let days = (try? context.fetch(FetchDescriptor<TrainingDay>())) ?? []
         guard let day = days.first(where: { $0.id == displaced.dayId }) else { return .nothing }
         if day.isCycling {
             guard day.status == .planned, day.startedAt != nil else { return .nothing }
-            discardStart(day, context: context)
+            discardStart(day, restoring: reopened, context: context)
             return .ride
         }
         let banked = SessionLogStore.bankDisplacedStopwatch(displaced, onto: day, now: now, context: context)
@@ -156,6 +229,39 @@ public enum RideDayActions {
         return !holder.isCycling && holder.status == .planned
     }
 
+    /// Issue #1058: a ride that held the stopwatch for at least this long is saved as ridden
+    /// when another ride takes it over, never thrown away. A shorter one is a start that never
+    /// got going and goes back to planned (review R-11).
+    public static let displacedRideKeptFrom: TimeInterval = 60
+
+    /// Issue #1058: whether a ride taking `stopwatch` from `holder` saves the holder as ridden:
+    /// true for a ride under way that ran at least `displacedRideKeptFrom`, so the take-over
+    /// prompt can say so.
+    public static func takeOverSavesRide(of holder: TrainingDay?, stopwatch: ActiveWorkoutState?, now: Date) -> Bool {
+        guard let holder, let stopwatch, stopwatch.dayId == holder.id,
+              holder.isCycling, holder.status == .planned, holder.startedAt != nil
+        else { return false }
+        return stopwatch.elapsed(at: rideEnd(stopwatch, now: now)) >= displacedRideKeptFrom
+    }
+
+    /// Issue #1058: where a ride ends, when it is taken over or saved (issue #1112). A paused
+    /// stopwatch stopped when its open pause began: the end of the ride, the plan's end, or the
+    /// last moment an ended app saw it running. A running one (a ride picked up at launch and
+    /// ridden on, review R-8, or saved from its running screen) ends now.
+    public static func rideEnd(_ stopwatch: ActiveWorkoutState, now: Date) -> Date {
+        stopwatch.isRunning ? now : min(stopwatch.pauses.last?.start ?? now, now)
+    }
+
+    /// Issue #1058: what a ride's take-over did to the session that held the stopwatch.
+    nonisolated public enum TakeOverOutcome: Equatable, Sendable {
+        /// The holder gave the stopwatch up (`displace`); nothing of a ride was saved.
+        case displaced
+        /// The holder, a ride under way, was saved as ridden first.
+        case savedRide
+        /// Saving the holder failed: nothing changed and the new ride didn't start.
+        case saveFailed
+    }
+
     /// Issue #468: the rider took the hint during the ride: from `segment` on the power targets
     /// move by `percent`, recorded with the ride time `second`. Only while the ride is under way.
     public static func changeForm(
@@ -164,6 +270,45 @@ public enum RideDayActions {
         guard day.isCycling, day.status == .planned, day.startedAt != nil, percent != 0 else { return }
         day.rideFormChanges.append(RideFormChange(segment: segment, second: second, percent: percent))
         context.saveChanges()
+    }
+
+    /// Issue #1144: the rider moved the efforts by hand at `moment` (the running segment and the
+    /// ridden second): `efforts` (the running and the coming ones) now stand at `percent` of the plan. Taps
+    /// within `RideEfforts.joinSeconds` in one segment become one change, and one that ends where it
+    /// began leaves none. Only while the ride is under way.
+    public static func moveEfforts(
+        _ efforts: [Int], to percent: Int, at moment: (segment: Int, second: Int), on day: TrainingDay,
+        context: ModelContext
+    ) {
+        guard day.isCycling, day.status == .planned, day.startedAt != nil, let first = efforts.first,
+              RideEfforts.percentRange.contains(percent) else { return }
+        var changes = day.rideFormChanges
+        if let last = changes.last, last.isEffortChange, last.segment == moment.segment, last.effortSegments == efforts,
+           (0...RideEfforts.joinSeconds).contains(moment.second - last.second) {
+            changes.removeLast()
+        }
+        if RideFormChange.effortPercent(in: changes, segment: first) != percent {
+            changes.append(RideFormChange(
+                segment: moment.segment, second: moment.second, percent: 0, effortPercent: percent,
+                effortSegments: efforts
+            ))
+        }
+        guard changes != day.rideFormChanges else { return }
+        day.rideFormChanges = changes
+        context.saveChanges()
+    }
+
+    /// Issue #852: whether the heart-rate brake works in segment `index`, ridden in `mode`. Issue
+    /// #1144: by the plan, whatever the efforts were moved to by hand: an interval turned down never
+    /// becomes an easy segment the brake holds in zone 2, and an easy segment turned up keeps the
+    /// brake, so a cut in force can be given back or switched off.
+    public static func brakeWorks(
+        in index: Int, mode: RideSegment.Mode, profile: PowerProfile?, on day: TrainingDay,
+        memory: HeartRateBrake.Memory
+    ) -> Bool {
+        let planned = day.rideSegmentsAsPlanned
+        return planned.indices.contains(index)
+            && HeartRateBrake.applies(to: planned[index], mode: mode, profile: profile, memory: memory)
     }
 
     /// Issue #852: a step of the heart-rate brake (or, #936, of the heart-rate hold): segment
@@ -184,6 +329,11 @@ public enum RideDayActions {
         at position: HeartRateBrake.Position, reading: (samples: RideSamples, profile: PowerProfile?),
         on day: TrainingDay, memory: HeartRateBrake.Memory, context: ModelContext
     ) -> (memory: HeartRateBrake.Memory, changed: Bool) {
+        guard brakeWorks(
+            in: position.index, mode: position.mode, profile: reading.profile, on: day, memory: memory
+        ) else { return (memory, false) }
+        var position = position
+        position.planned = day.rideSegmentsAsPlanned[position.index]
         guard let action = HeartRateBrake.action(
             at: position, samples: reading.samples, profile: reading.profile, changes: day.rideFormChanges,
             memory: memory, holdSegments: HeartRateControl.holdSegments(day.rideSegmentsBeforeBrake)
@@ -287,6 +437,23 @@ public enum RideDayActions {
         day.rideSegments = FreeRide.segments(ridden, endedAt: endedAt, name: name)
     }
 
+    /// Issue #1116 (review F5): when a ride logged by hand ("Log ride", without riding it in the
+    /// app) ended. A ride of today ended just now. A ride logged on another day (Sunday's ride
+    /// typed in on Monday) lies on its own day: from its planned start time, else from noon, and
+    /// never later than now. `imported` is a ride from a bike computer or a file on that day with a
+    /// similar length (`HandLoggedRide.matching`): the log then takes its start, so both are one ride.
+    public static func loggedEnd(
+        of day: TrainingDay, duration: TimeInterval, imported: KnownActivity? = nil, now: Date,
+        calendar: Calendar = .current
+    ) -> Date {
+        if let imported { return min(imported.start.addingTimeInterval(duration), now) }
+        guard !calendar.isDate(day.date, inSameDayAs: now) else { return now }
+        let midnight = calendar.startOfDay(for: day.date)
+        let minute = day.plannedStartMinute.flatMap { PlannedStartTime.validMinutes.contains($0) ? $0 : nil } ?? 12 * 60
+        let start = calendar.date(byAdding: .minute, value: minute, to: midnight) ?? midnight
+        return min(start.addingTimeInterval(duration), now)
+    }
+
     /// The values the rider confirms in the summary.
     nonisolated public struct Entry: Equatable, Sendable {
         public var durationSeconds: TimeInterval
@@ -326,9 +493,11 @@ public enum RideDayActions {
     /// new RPE and, when changed, the new duration (ending that long after its start).
     ///
     /// Issue #852: `brakeSteps` are the heart-rate brake's steps, so a live ride's time in target
-    /// judges each second against the target in force then.
+    /// judges each second against the target in force then; issue #1144: `effortShifts` the same for
+    /// the efforts moved by hand.
     public static func result(
-        planned: [RideSegment], origin: Origin, entry: Entry, now: Date, brakeSteps: [RideFormChange] = []
+        planned: [RideSegment], origin: Origin, entry: Entry, now: Date, brakeSteps: [RideFormChange] = [],
+        effortShifts: [RideMetrics.EffortShift] = []
     ) -> RideResult {
         let duration = entry.durationSeconds
         switch origin {
@@ -342,7 +511,7 @@ public enum RideDayActions {
             result.applyMeasurements(
                 samples.prefix(Int(endedAt.rounded(.up))),
                 spans: RideMetrics.spans(planned: planned.map(\.seconds), skips: skips, endedAt: endedAt),
-                planned: planned, brakeSteps: brakeSteps
+                planned: planned, brakeSteps: brakeSteps, effortShifts: effortShifts
             )
             if !pauses.isEmpty { result.pauses = pauses }
             return result

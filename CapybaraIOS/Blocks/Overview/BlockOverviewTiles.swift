@@ -96,7 +96,7 @@ private struct OverviewTileShell<Graphic: View, Figures: View>: View {
             .capyRimSurface()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibilityText))
         .accessibilityAddTraits(.isButton)
@@ -314,8 +314,7 @@ private struct ChangeBars: View {
 
     var body: some View {
         let bars = self.bars
-        // At least ±5 %, so a block of small changes doesn't draw them as large.
-        let scale = max(0.05, bars.map { abs($0.change) }.max() ?? 0)
+        let scale = BlockOverviewText.barScale(progress)
         GeometryReader { proxy in
             let half = proxy.size.height / 2
             ZStack(alignment: .leading) {
@@ -342,11 +341,7 @@ private struct ChangeBars: View {
     }
 
     private func color(_ bar: Bar) -> Color {
-        let base: Color = switch bar.direction {
-        case .rising: CapyTheme.strength
-        case .falling: CapyTheme.caution
-        case .flat: CapyTheme.faint
-        }
+        let base = BlockOverviewText.barColor(bar.direction)
         return bar.isAccessory && bar.direction == .rising ? base.opacity(OverviewTileMetrics.accessoryOpacity) : base
     }
 }
@@ -467,7 +462,7 @@ private struct LoadTile: View {
                     caption: String(localized: "systemic load a week")
                 )
             } else {
-                TileFigure(value: hardSetsText, caption: String(localized: "hard sets"))
+                TileFigure(value: hardSetsText, caption: String(localized: "hard sets a week"))
             }
         }
     }
@@ -485,7 +480,7 @@ private struct LoadTile: View {
 
     private var accessibilityText: String {
         guard let summary else {
-            return String(localized: "Load, \(hardSetsText) hard sets")
+            return String(localized: "Load, \(hardSetsText) hard sets a week")
         }
         var parts = [
             String(localized: "Load"),

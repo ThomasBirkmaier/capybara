@@ -104,7 +104,7 @@ struct BlockEffortScreen: View {
                     }
                     .capyGroupRow()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(Text("Shows the exercise's charts"))
             }

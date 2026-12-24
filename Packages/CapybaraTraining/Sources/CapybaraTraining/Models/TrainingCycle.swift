@@ -34,7 +34,9 @@ public final class TrainingCycle {
     /// block settings). Generated and "New iteration" cycles are `false`.
     public var isRoot: Bool = false
     /// Issue #465: this week's adjustment of every library ride in percent ("W2 +2 %",
-    /// "Deload −10 %"), resolved to watts only when a ride starts. nil = ±0.
+    /// "Deload −10 %"), resolved to watts only when a ride starts. nil = ±0. Since issue #1062
+    /// nothing writes it: `RideWeekScaleFold` moves it into the week's rides, and each ride
+    /// carries its own (`TrainingDay.ridePlanPercent`). Kept for stores and backups that hold it.
     public var rideScalePercent: Int?
     /// Issue #516: this week is a deload week. nil = not marked (every cycle created before the
     /// flag existed, and every ordinary week). Set by "Create weeks" from the block's deload
@@ -93,5 +95,14 @@ public final class TrainingCycle {
     /// weekly sheet, the export and its check (issue #919) number the days alike.
     public var sortedDays: [TrainingDay] {
         days.sorted { ($0.sortOrder, $0.id.uuidString) < ($1.sortOrder, $1.id.uuidString) }
+    }
+
+    /// The days by date, as a block's page lists them (issue #1068): moving a session in the
+    /// calendar changes its date but not its `sortOrder`, so the planned order can fall out of
+    /// date order. Days on the same date keep their planned order.
+    public var daysByDate: [TrainingDay] {
+        days.sorted {
+            ($0.date, $0.sortOrder, $0.id.uuidString) < ($1.date, $1.sortOrder, $1.id.uuidString)
+        }
     }
 }

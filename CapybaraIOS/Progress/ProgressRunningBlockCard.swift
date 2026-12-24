@@ -40,7 +40,7 @@ struct ProgressRunningBlockCard: View {
                         .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
                 }
                 .padding(.bottom, -CapyTheme.space8)
             }
@@ -76,24 +76,28 @@ struct ProgressRunningBlockCard: View {
     @ViewBuilder private var rpeSection: some View {
         if hasRPE {
             VStack(alignment: .leading, spacing: CapyTheme.space8) {
-                HStack(spacing: CapyTheme.space12) {
+                CapyAdaptiveStack {
                     Text("RPE vs. plan")
                         .font(.capyLabel.weight(.semibold))
                         .foregroundStyle(CapyTheme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     // The lines' keys drawn as lines, like the chart.
-                    if weeklyRPE.contains(where: { $0.main != nil }) {
-                        StatsLegendKey(
-                            kind: .trend(band: false), label: String(localized: "Main"),
-                            color: WeeklyRPEChart.mainColor
-                        )
+                    StatsLegendRow {
+                        if weeklyRPE.contains(where: { $0.main != nil }) {
+                            StatsLegendKey(
+                                kind: .trend(band: false), label: String(localized: "Main"),
+                                color: WeeklyRPEChart.mainColor
+                            )
+                        }
+                        if weeklyRPE.contains(where: { $0.accessory != nil }) {
+                            StatsLegendKey(
+                                kind: .trend(band: false), label: String(localized: "Accessory"),
+                                color: WeeklyRPEChart.accessoryColor
+                            )
+                        }
                     }
-                    if weeklyRPE.contains(where: { $0.accessory != nil }) {
-                        StatsLegendKey(
-                            kind: .trend(band: false), label: String(localized: "Accessory"),
-                            color: WeeklyRPEChart.accessoryColor
-                        )
-                    }
+                    // Beside the title it takes its one row before the title takes the rest.
+                    .layoutPriority(1)
                 }
                 WeeklyRPEChart(weeks: weeklyRPE)
                     .frame(height: 140)
@@ -175,14 +179,17 @@ struct RunningBlockWeekStrip: View {
             } else {
                 HStack(alignment: .top, spacing: 6) {
                     ForEach(Array(strip.weeks.enumerated()), id: \.element.id) { index, week in
-                        VStack(spacing: 6) {
+                        // Issue #1101: the name and the dots both start at the left, where the
+                        // dots flow from, as in the rows at the large sizes.
+                        VStack(alignment: .leading, spacing: 6) {
                             weekName(week, index: index)
                             dots(week)
                         }
                         .padding(.top, CapyTheme.space8)
                         .padding(.bottom, CapyTheme.space8)
-                        .padding(.horizontal, CapyTheme.space4)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .top)
+                        // Clear of the tile's 8 pt corner, now that the name starts at the left.
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
                         .background(cell(week))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(Text(verbatim: accessibilityText(week, index: index)))
@@ -285,6 +292,8 @@ struct WeeklyRPEChart: View {
 
     static let mainColor = CapyTheme.strength
     static let accessoryColor = CapyTheme.muted
+    /// The least room a week's name needs, in points.
+    private static let minNameWidth: CGFloat = 28
 
     private enum Group: String {
         case main, accessory
@@ -356,20 +365,26 @@ struct WeeklyRPEChart: View {
         .chartXScale(domain: -0.5...(Double(max(weeks.count, 1)) - 0.5))
         .chartYScale(domain: -yBound...yBound)
         .chartXAxis {
-            AxisMarks(values: weeks.indices.map(Double.init)) { value in
-                AxisValueLabel {
-                    if let position = value.as(Double.self) {
-                        Text(verbatim: label(at: Int(position.rounded())))
-                    }
-                }
-                .font(StatsChartStyle.axisFont)
-                .foregroundStyle(CapyTheme.muted)
+            // Only the room for the names, which `weekNames` draws: a label on a number scale
+            // always starts at its value, whatever its anchor.
+            AxisMarks(values: weeks.indices.map(Double.init)) { _ in
+                AxisValueLabel { Text(verbatim: " ") }
+                    .font(StatsChartStyle.axisFont)
             }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                if let plot = proxy.plotFrame.map({ geometry[$0] }) {
+                    weekNames(under: plot, height: geometry.size.height)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: [-yBound, -yBound / 2, 0, yBound / 2, yBound]) { value in
                 StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
-                AxisValueLabel {
+                AxisValueLabel(collisionResolution: StatsChartStyle.noOverlap) {
                     if let rpe = value.as(Double.self) {
                         Text(verbatim: IOSFormat.signedRPEPoints(rpe))
                     }
@@ -381,6 +396,22 @@ struct WeeklyRPEChart: View {
         .chartReadout(Double.self) { x in readout(at: x) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("RPE vs. plan per week"))
+    }
+
+    /// Each week's name centred under its point (issue #1101). Where the weeks get too narrow
+    /// for a name, only every second or third one stands there.
+    private func weekNames(under plot: CGRect, height: CGFloat) -> some View {
+        let week = plot.width / CGFloat(max(weeks.count, 1))
+        let step = max(1, Int((Self.minNameWidth / max(week, 1)).rounded(.up)))
+        return ForEach(Array(stride(from: 0, to: weeks.count, by: step)), id: \.self) { index in
+            Text(verbatim: label(at: index))
+                .font(StatsChartStyle.axisFont)
+                .foregroundStyle(CapyTheme.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: week * CGFloat(step))
+                .position(x: plot.minX + week * (CGFloat(index) + 0.5), y: (plot.maxY + height) / 2)
+        }
     }
 
     private func color(_ group: Group) -> Color {
@@ -405,14 +436,14 @@ struct WeeklyRPEChart: View {
         if let main = week.main {
             rows.append(ChartReadoutRow(
                 String(localized: "Main"),
-                String(localized: "\(IOSFormat.signedRPEPoints(main)) · \(week.mainSets) sets"),
+                String(localized: "\(IOSFormat.signedRPEPoints(main)) · \(CountText.sets(week.mainSets))"),
                 color: Self.mainColor, y: main
             ))
         }
         if let accessory = week.accessory {
             rows.append(ChartReadoutRow(
                 String(localized: "Accessory"),
-                String(localized: "\(IOSFormat.signedRPEPoints(accessory)) · \(week.accessorySets) sets"),
+                String(localized: "\(IOSFormat.signedRPEPoints(accessory)) · \(CountText.sets(week.accessorySets))"),
                 color: Self.accessoryColor, y: accessory
             ))
         }

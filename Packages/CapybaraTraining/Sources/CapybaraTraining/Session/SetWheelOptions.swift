@@ -5,9 +5,10 @@ import Foundation
 /// always holds the current value, even off the grid (a typed or imported weight, a high rep
 /// count), so the wheel can show what is staged instead of silently snapping it.
 nonisolated public enum SetWheelOptions {
-    /// Weights in kg are compared at 2 decimals, the precision `setWeight` stores.
+    /// Weights in kg are compared at 4 decimals, the precision `setWeight` stores: fine enough
+    /// that a pound value converted to kg and back reads as it was (135 lb, not 134.99, review 24).
     public static func rounded(_ kilograms: Double) -> Double {
-        (kilograms * 100).rounded() / 100
+        (kilograms * 10_000).rounded() / 10_000
     }
 
     /// 0 … the ceiling on the grid of `stepKg`, ascending. The ceiling is at least `floorKg`

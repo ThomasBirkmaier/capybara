@@ -81,7 +81,7 @@ public final class TrainingDay {
     /// writes them into `rideSegments`). nil for a ride written in absolute watts.
     public var rideTemplateId: String?
     /// Issue #463/#465: the plan's own adjustment of all values for a template day, in percent
-    /// (Claude's `scalePercent` or the block's week). nil = none.
+    /// (Claude's `scalePercent`, or set per ride in the block, issue #1062). nil = none.
     public var ridePlanPercent: Int?
     /// Issue #464: how a ride started from the Ride tab came about (`RideOrigin`), read through
     /// `rideOrigin`. nil for a ride from a plan.
@@ -198,11 +198,10 @@ public final class TrainingDay {
     }
 
     /// The plan's adjustment of this library day in percent: the day's own (Claude's
-    /// `scalePercent`) plus its week's (issue #465), within −20…+10.
+    /// `scalePercent`) plus what its week still holds in a store from before issue #1062 (#465),
+    /// within −20…+10.
     public var effectiveRidePlanPercent: Int {
-        let range = InterchangeRidePlan.scalePercentRange
-        let sum = (ridePlanPercent ?? 0) + (cycle?.rideScalePercent ?? 0)
-        return min(range.upperBound, max(range.lowerBound, sum))
+        InterchangeRidePlan.clampedPercent((ridePlanPercent ?? 0) + (cycle?.rideScalePercent ?? 0))
     }
 
     /// What the ride would run against if it started now (issue #463): a template resolved with
@@ -247,6 +246,14 @@ public final class TrainingDay {
             }
         }
         set { rideSamplesData = newValue.map { $0.encoded() } }
+    }
+
+    /// The recording for a pass that reads it once and keeps only its result (the load, time and
+    /// curve caches, the export): the memo when a screen already holds it, else decoded and
+    /// dropped, so a pass over every ride doesn't keep every recording in memory (code review E6).
+    public var rideSamplesReadOnce: RideSamples? {
+        if rideSamplesCache.key == rideSamplesData, let held = rideSamplesCache.value { return held }
+        return rideSamplesData.flatMap(RideSamples.init(data:))
     }
 
     /// Copies a template day's session type and ride plan onto this day — the cycling half of

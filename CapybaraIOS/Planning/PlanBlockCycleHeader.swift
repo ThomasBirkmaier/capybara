@@ -38,7 +38,9 @@ struct CycleHeaderRow: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            // Issue #1098: the ⋯ alone, without a circle of its own, as on the exercise cards.
+            Image(systemName: "ellipsis")
+                .font(.capyLabel.weight(.semibold))
                 .foregroundStyle(CapyTheme.muted)
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())

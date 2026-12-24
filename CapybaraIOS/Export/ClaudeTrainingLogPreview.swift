@@ -73,9 +73,9 @@ struct ClaudeTrainingLogPreview: View {
         if log.uncertainSetCount > 0 {
             Section {
                 Label {
-                    Text(
-                        "\(log.uncertainSetCount) sets have values Claude couldn't read for sure. Tap to check."
-                    )
+                    Text(log.uncertainSetCount == 1
+                        ? "1 set has values Claude couldn't read for sure. Tap to check."
+                        : "\(log.uncertainSetCount) sets have values Claude couldn't read for sure. Tap to check.")
                     .font(.footnote)
                 } icon: {
                     Image(systemName: "questionmark.circle.fill")
@@ -119,6 +119,7 @@ struct ClaudeTrainingLogPreview: View {
                             .foregroundStyle(CapyTheme.muted)
                     }
                 }
+                .tint(CapyTheme.controlTint)
                 .capyListRow()
             }
         } header: {
@@ -170,6 +171,13 @@ struct ClaudeTrainingLogPreview: View {
             }
         }
         .capyListRow()
+        // Review import 9: what Claude read beside the exercise goes into its note, so it shows here.
+        if let note = exercise.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            Text("Note: \(note)")
+                .font(.caption)
+                .foregroundStyle(CapyTheme.muted)
+                .capyListRow()
+        }
         ForEach(Array(exercise.sets.enumerated()), id: \.offset) { setIndex, values in
             Button {
                 editing = EditTarget(
@@ -179,7 +187,7 @@ struct ClaudeTrainingLogPreview: View {
             } label: {
                 setRow(number: setIndex + 1, values: values, exercise: exercise)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
             .capyListRow()
             .accessibilityHint(Text("Correct this set"))
         }
@@ -249,9 +257,8 @@ struct ClaudeTrainingLogPreview: View {
     /// "W2 · 3 days · 24 sets".
     private var overviewLine: String {
         let trained = log.days.filter { !$0.isSkipped }.count
-        let days = trained == 1 ? String(localized: "1 day") : String(localized: "\(trained) days")
-        let sets = log.setCount == 1 ? String(localized: "1 set") : String(localized: "\(log.setCount) sets")
-        return [log.weekName, days, sets].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [log.weekName, CountText.days(trained), CountText.sets(log.setCount)]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func recordSource(_ record: SessionLogStore.OneRepMaxPR) -> String {
@@ -352,6 +359,7 @@ struct ClaudeLoggedSetEditor: View {
                     Text(verbatim: unit.unitLabel)
                         .foregroundStyle(CapyTheme.muted)
                 }
+                .capyListRow()
             } header: {
                 Text(verbatim: weightLabel)
             }
@@ -362,11 +370,13 @@ struct ClaudeLoggedSetEditor: View {
                     Text(verbatim: IOSFormat.hold(Double(seconds)))
                         .monospacedDigit()
                 }
+                .capyListRow()
             } else {
                 Stepper(value: $reps, in: 0...InterchangeHistoryValidator.repsRange.upperBound) {
-                    Text("\(reps) reps")
+                    Text(verbatim: CountText.reps(reps))
                         .monospacedDigit()
                 }
+                .capyListRow()
             }
         }
         Section {
@@ -376,6 +386,7 @@ struct ClaudeLoggedSetEditor: View {
                     Text(verbatim: IOSFormat.rpe(value)).tag(Double?.some(value))
                 }
             }
+            .capyListRow()
         }
     }
 

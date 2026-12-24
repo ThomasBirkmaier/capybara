@@ -19,6 +19,8 @@ struct TrainingNowView: View {
     let previousID: UUID?
     /// Per-set suggestion range.
     let suggestionForSet: (PlannedExercise, LoggedSet) -> WeightSuggestion.Range?
+    /// The 1RM an exercise's planned weights derive from, for the day-form hint (issue #1091).
+    let oneRMFor: (PlannedExercise) -> Double?
     let actions: TrainingCardStackActions
     /// A tap on an open or finished exercise (or on "Back to …").
     let onSelect: (PlannedExercise) -> Void
@@ -34,12 +36,9 @@ struct TrainingNowView: View {
     var onDeclineEstimate: (OneRepMaxEstimate.LiftEstimate) -> Void = { _ in }
     var restController = RestTimerController.shared
 
-    @State private var confirmations = TrainingConfirmationState()
     @State private var showsDone = false
     @ScaledMetric(relativeTo: .largeTitle) private var restSize: CGFloat = CapyType.heroCompactSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Issue #734: the athlete's load curves, set by the session screen.
-    @Environment(\.loadCurves) private var loadCurves
 
     private var exercises: [PlannedExercise] { day.sortedExercises }
 
@@ -90,28 +89,13 @@ struct TrainingNowView: View {
                     }
                 }
             }
+            // Issue #1098: the list fades out above the button and the rest card.
             bottomBar(current)
+                .capySoftEdge()
         }
-        .trainingConfirmations($confirmations, actions: actions)
-        .task(id: day.id) { restoreDailyForms() }
     }
 
     private static let topAnchor = "now-top"
-
-    /// Issue #543: after a relaunch, a day-form answer comes back for every exercise at once,
-    /// not only the one shown, so the open rows and the rest's "Next" read the adjusted weights.
-    /// Runs once per exercise (`restoreDailyForm` remembers it).
-    private func restoreDailyForms() {
-        guard let weightStepKg else { return }
-        for exercise in day.sortedExercises where exercise.status != .skipped {
-            let suggestion: (LoggedSet) -> WeightSuggestion.Range? = { suggestionForSet(exercise, $0) }
-            model.restoreDailyForm(
-                for: exercise, stepKg: weightStepKg, curves: loadCurves,
-                plannedWeight: { model.targetWeight(for: $0, exercise: exercise) ?? suggestion($0)?.mid },
-                suggestion: suggestion
-            )
-        }
-    }
 
     // MARK: - Current exercise
 
@@ -121,6 +105,7 @@ struct TrainingNowView: View {
             model: model,
             unit: unit,
             suggestionFor: { set in suggestionForSet(exercise, set) },
+            plannedOneRM: oneRMFor(exercise),
             actions: cardActions(for: exercise),
             backTo: backTo.map { back in
                 TrainingBackTo(
@@ -131,7 +116,7 @@ struct TrainingNowView: View {
             },
             weightStepKg: weightStepKg
         )
-        // A new identity per exercise: the card's day-form task restarts cleanly.
+        // A new identity per exercise: the card's state restarts cleanly.
         .id(exercise.id)
     }
 
@@ -139,21 +124,16 @@ struct TrainingNowView: View {
         ExerciseCardActions(
             openLog: { set in actions.openLog(set, exercise) },
             reopen: { set in actions.reopen(set, exercise) },
-            deleteSet: { set, _ in
-                confirmations.deletion = PendingSetDeletion(set: set, exercise: exercise)
-            },
+            // Issue #1095: the card asks at its own menus before these three run.
+            deleteSet: { set, _ in actions.deleteSet(set, exercise) },
             addSet: { actions.addSet(exercise) },
             undoDelete: { actions.undoDelete(exercise) },
             substitute: { actions.substitute(exercise) },
             startHoldAndLog: { set in actions.startHoldAndLog(set, exercise) },
-            skip: { confirmations.skip = exercise },
+            skip: { actions.skipExercise(exercise) },
             unskip: { actions.unskipExercise(exercise) },
             showStatistics: { actions.showStatistics(exercise) },
-            remove: {
-                confirmations.removal = PendingExerciseRemoval(
-                    exercise: exercise, name: exercise.displayName ?? ""
-                )
-            },
+            remove: { actions.removeExercise(exercise) },
             quickLog: { set in actions.quickLog(set, exercise) },
             edit: { set in actions.edit(set, exercise) }
         )
@@ -161,27 +141,29 @@ struct TrainingNowView: View {
 
     // MARK: - Open exercises
 
-    /// "Open" over one list card of the other open exercises (design language §6), each a row
-    /// with its remaining sets and a chevron, then the dashed "Add exercise" row.
+    /// "Open" with the plus that adds an exercise at its right (as Plan's sections add, design
+    /// language §6), over one list card of the other open exercises, each a row with its
+    /// remaining sets and a chevron. Without open exercises the title stays for the plus.
     private func openSection(_ queue: [PlannedExercise]) -> some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space12) {
+        VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
+            HStack {
+                Text("Open")
+                    .capySubhead()
+                    .foregroundStyle(CapyTheme.muted)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: CapyTheme.space8)
+                CapyAddButton(label: String(localized: "Add exercise")) { actions.addExercise() }
+            }
             if !queue.isEmpty {
-                VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
-                    Text("Open")
-                        .capySubhead()
-                        .foregroundStyle(CapyTheme.muted)
-                        .accessibilityAddTraits(.isHeader)
-                    CapyRowGroup {
-                        ForEach(Array(queue.enumerated()), id: \.element.id) { index, exercise in
-                            if index > 0 {
-                                CapyRowDivider()
-                            }
-                            openRow(exercise)
+                CapyRowGroup {
+                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, exercise in
+                        if index > 0 {
+                            CapyRowDivider()
                         }
+                        openRow(exercise)
                     }
                 }
             }
-            AddExerciseCard { actions.addExercise() }
         }
     }
 
@@ -208,7 +190,7 @@ struct TrainingNowView: View {
             }
             .capyGroupRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityHint(Text("Switches to this exercise"))
     }
 
@@ -233,7 +215,7 @@ struct TrainingNowView: View {
                 .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
             .accessibilityAddTraits(showsDone ? .isSelected : [])
             if showsDone {
                 CapyRowGroup {
@@ -265,7 +247,7 @@ struct TrainingNowView: View {
             }
             .capyGroupRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 
     // MARK: - Bottom: one button, or the rest at the same spot
@@ -282,11 +264,13 @@ struct TrainingNowView: View {
                         .transition(.capyFromBottom(reduceMotion: reduceMotion))
                 } else if let onStart {
                     PrimaryTintButton(
-                        title: "Start training", systemImage: "play.fill", expands: true, action: onStart
+                        title: "Start training", systemImage: "play.fill", expands: true, isFilled: true,
+                        action: onStart
                     )
                     .transition(.opacity)
                 } else if let current, let primary = primaryAction(for: current) {
-                    PrimaryTintButton(title: primary.title, expands: true, action: primary.run)
+                    // Issue #1095: the session's one full accent, so it stands out on black.
+                    PrimaryTintButton(title: primary.title, expands: true, isFilled: true, action: primary.run)
                         .transition(.opacity)
                 }
             }
@@ -319,9 +303,9 @@ struct TrainingNowView: View {
     }
 
     /// The running rest where the button was, as one card: big time left with the whole rest
-    /// small beside it, a bar in the accent that empties, and what comes next. Only its own "End
-    /// rest" button ends it (live review K-4: the whole panel used to be the button, so a palm
-    /// picking the phone up ended the rest); touch and hold offers −15 s / +15 s.
+    /// small beside it and "−15 s" / "+15 s" at its end (issue #1096), a bar in the accent that
+    /// empties, and what comes next. Only its own "End rest" button ends it (live review K-4: the
+    /// whole panel used to be the button, so a palm picking the phone up ended the rest).
     private func restPanel(_ rest: RestTimer, now: Date) -> some View {
         let left = rest.remaining(at: now)
         return VStack(alignment: .leading, spacing: CapyTheme.space8) {
@@ -342,32 +326,53 @@ struct TrainingNowView: View {
         .padding(.top, CapyTheme.space4)
         .padding(.bottom, CapyTheme.space12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // As tall as its text: the list above otherwise keeps half the screen and the card's
+        // sentences are cut off at the accessibility sizes (issue #1133).
+        .fixedSize(horizontal: false, vertical: true)
         .capyRimSurface()
         .contentShape(Rectangle())
-        .contextMenu {
-            Button {
-                restController.adjust(by: -RestTimer.adjustmentStep)
-            } label: {
-                Label("15 seconds less", systemImage: "minus")
-            }
-            Button {
-                restController.adjust(by: RestTimer.adjustmentStep)
-            } label: {
-                Label("15 seconds more", systemImage: "plus")
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Rest, \(IOSFormat.hold(left)) left"))
-        .accessibilityAction(named: Text("15 seconds less")) {
-            restController.adjust(by: -RestTimer.adjustmentStep)
-        }
-        .accessibilityAction(named: Text("15 seconds more")) {
-            restController.adjust(by: RestTimer.adjustmentStep)
+    }
+
+    /// The time left as the hero number, the whole rest small and grey beside it ("2:14 of 3:00"),
+    /// and the two quiet steps that move its end (issue #1096) at the trailing edge, beside the
+    /// time they change and away from where "Save set" was; under it at the accessibility sizes.
+    private func restTime(_ rest: RestTimer, now: Date, left: TimeInterval) -> some View {
+        CapyAdaptiveStack(spacing: CapyTheme.space8, stackedSpacing: CapyTheme.space8) {
+            restClock(rest, now: now, left: left)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: CapyTheme.space8) {
+                adjustButton("−15 s", label: "15 seconds less", by: -RestTimer.adjustmentStep)
+                adjustButton("+15 s", label: "15 seconds more", by: RestTimer.adjustmentStep)
+            }
         }
     }
 
-    /// The time left as the hero number, the whole rest small and grey beside it ("2:14 of 3:00").
-    private func restTime(_ rest: RestTimer, now: Date, left: TimeInterval) -> some View {
+    /// A quiet step of the rest card: `ink` on `surfaceRaised`, the in-card radius, a full target.
+    private func adjustButton(
+        _ title: LocalizedStringKey, label: LocalizedStringKey, by step: TimeInterval
+    ) -> some View {
+        Button {
+            restController.adjust(by: step)
+        } label: {
+            Text(title)
+                .font(.capyLabel.weight(.semibold).monospacedDigit())
+                .foregroundStyle(CapyTheme.ink)
+                .lineLimit(1)
+                .padding(.horizontal, CapyTheme.space12)
+                .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget)
+                .background(
+                    CapyTheme.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: CapyTheme.radiusControlInCard, style: .continuous)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.capyPress)
+        .accessibilityLabel(Text(label))
+    }
+
+    private func restClock(_ rest: RestTimer, now: Date, left: TimeInterval) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
             Text(timerInterval: now...max(now, rest.endsAt), countsDown: true)
                 .font(.capyHero(size: restSize))
@@ -395,7 +400,7 @@ struct TrainingNowView: View {
                 .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 
     /// "End rest" sits top right, away from where "Save set" was, so the grace a tap on the whole
@@ -416,7 +421,7 @@ struct TrainingNowView: View {
                     .frame(minHeight: CapyTheme.minTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
             .accessibilityHint(Text("Ends the rest"))
         }
     }

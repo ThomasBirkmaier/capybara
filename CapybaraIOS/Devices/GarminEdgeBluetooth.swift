@@ -160,6 +160,12 @@ extension GarminEdgeBluetooth: CBCentralManagerDelegate {
             wantsSearch = false
             isSearching = false
             failPending(central.state == .poweredOff ? .bluetoothOff : .notReachable)
+            // Issue #1116 (review F2): with Bluetooth off iOS doesn't report each connection as
+            // ended, so an import would wait out every slot of its search. The link ends here.
+            if let ended = link {
+                link = nil
+                ended.ended()
+            }
         }
     }
 

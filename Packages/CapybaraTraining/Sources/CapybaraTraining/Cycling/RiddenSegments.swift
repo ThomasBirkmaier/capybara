@@ -32,17 +32,25 @@ nonisolated extension InterchangeCyclingSession {
     /// Issue #856: the targets this exported ride ran against, exactly as
     /// `TrainingDay.effectiveRideSegments` had them: the segments as written, for a ride written in
     /// watts with the overall percentage of `result.scaling`, then `result.formChanges` (form
-    /// changes and heart-rate brake steps).
+    /// changes, heart-rate brake steps and efforts moved by hand).
     public var riddenSegments: [RideSegment] {
+        resolvedSegments(changes: (result?.formChanges ?? []).map(\.rideFormChange))
+    }
+
+    /// Issue #1144: `riddenSegments` without the efforts moved by hand, as
+    /// `TrainingDay.rideSegmentsBeforeEfforts`: what the work intervals are picked from.
+    public var segmentsBeforeEfforts: [RideSegment] {
+        resolvedSegments(changes: (result?.formChanges ?? []).map(\.rideFormChange).filter { !$0.isEffortChange })
+    }
+
+    /// The segments under `changes`, some of the ride's own.
+    func resolvedSegments(changes: [RideFormChange]) -> [RideSegment] {
         let form = result?.scaling.map {
             DailyScaling(
                 overallPercent: $0.overallPercent, sprintPercent: $0.sprintPercent,
                 anaerobicPercent: $0.anaerobicPercent, mapPercent: $0.mapPercent,
                 thresholdPercent: $0.thresholdPercent
             )
-        }
-        let changes = (result?.formChanges ?? []).map {
-            RideFormChange(segment: $0.segmentIndex, second: $0.atSecond, percent: $0.percent, watts: $0.watts)
         }
         return RiddenSegments.resolve(
             InterchangeRidePlan.segments(from: self), isTemplateRide: templateId != nil, form: form, changes: changes

@@ -44,7 +44,7 @@ struct ExportAccentPicker: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Self.name(of: accent))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

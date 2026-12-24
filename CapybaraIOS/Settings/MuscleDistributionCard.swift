@@ -61,7 +61,7 @@ struct MuscleDistributionCard: View {
                         .foregroundStyle(CapyTheme.muted)
                 }
                 .capyNumericText(value: Double(sum))
-                .capyAnimation(.snappy, value: sum)
+                .capyAnimation(CapyTheme.Motion.tap, value: sum)
             }
         }
     }
@@ -102,7 +102,7 @@ struct MuscleDistributionCard: View {
                     .padding(.vertical, CapyTheme.space8)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
         }
     }
@@ -125,17 +125,28 @@ struct MuscleDistributionCard: View {
 
     /// Appends a row for the first unused group, pre-filling the remaining percent to 100 %
     /// so the common flows (one group at 100 %, or 70/30, 55/30/15…) land on a valid sum.
+    /// Review S12: at 100 % already the new row takes its 5 % from the largest share, so the sum
+    /// stays 100 % and the new row keeps the 5 % floor (it used to get a ceiling of 0 %).
     private func addLoad() {
         let used = Set(loads.map(\.group))
         guard let next = MuscleGroup.allCases.first(where: { !used.contains($0) }) else { return }
-        let remaining = max(5, min(100, 100 - sum))
-        withAnimation(reduceMotion ? nil : .snappy) {
-            loads.append(MuscleLoad(group: next, percent: remaining))
+        let remaining = 100 - sum
+        if remaining < 5 {
+            guard let largest = loads.indices.max(by: { loads[$0].percent < loads[$1].percent }),
+                  loads[largest].percent - (5 - remaining) >= 5 else { return }
+            withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
+                loads[largest].percent -= 5 - remaining
+                loads.append(MuscleLoad(group: next, percent: 5))
+            }
+            return
+        }
+        withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
+            loads.append(MuscleLoad(group: next, percent: min(100, remaining)))
         }
     }
 
     private func remove(_ row: MuscleLoad) {
-        withAnimation(reduceMotion ? nil : .snappy) {
+        withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
             loads.removeAll { $0.id == row.id }
         }
     }
@@ -192,7 +203,7 @@ private struct MuscleLoadRow: View {
                     .monospacedDigit()
                     .foregroundStyle(CapyTheme.ink)
                     .capyNumericText(value: Double(row.percent))
-                    .capyAnimation(.snappy, value: row.percent)
+                    .capyAnimation(CapyTheme.Motion.tap, value: row.percent)
             }
             MuscleShareSlider(tint: tint, fraction: Double(row.percent) / 100)
                 .onGeometryChange(for: CGRect.self) { [space = row.id] proxy in
@@ -271,10 +282,10 @@ private struct MuscleLoadRow: View {
                 defer { mode = nil }
                 guard mode == .swipe else { return }
                 if value.translation.width < -swipeThreshold {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { offsetX = -rowWidth }
+                    withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) { offsetX = -rowWidth }
                     onRemove()
                 } else {
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { offsetX = 0 }
+                    withAnimation(reduceMotion ? nil : CapyTheme.Motion.move) { offsetX = 0 }
                 }
             }
     }
@@ -325,7 +336,7 @@ private struct MuscleShareSlider: View {
                     .offset(x: thumbX)
             }
             .frame(maxHeight: .infinity, alignment: .center)
-            .capyAnimation(.snappy, value: fraction)
+            .capyAnimation(CapyTheme.Motion.tap, value: fraction)
         }
         .frame(height: 26)
     }

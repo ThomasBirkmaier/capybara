@@ -10,7 +10,7 @@ struct RideLibraryScreen: View {
                 NavigationLink(value: RideRoute.template(template.id)) {
                     RideLibraryRow(template: template, showsChevron: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
             .padding(.horizontal, CapyTheme.screenMargin)
             .padding(.vertical, CapyTheme.space12)

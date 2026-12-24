@@ -39,6 +39,36 @@ extension View {
     }
 }
 
+/// A form row with a whole number to type and its unit ("FTP … 265 W"). The field grows with the
+/// text size, so the number is never cut off; at the accessibility sizes it stands under its
+/// title, trailing (issue #1133).
+struct CapyNumberFieldRow<Title: View, Field: View>: View {
+    let unit: String
+    var fieldWidth: CGFloat = 72
+    @ViewBuilder var title: () -> Title
+    @ViewBuilder var field: () -> Field
+
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        CapyAdaptiveStack(spacing: CapyTheme.space8) {
+            title()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: CapyTheme.space8) {
+                field()
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .font(.capyNum)
+                    .frame(maxWidth: fieldWidth * max(1, scale))
+                Text(verbatim: unit)
+                    .foregroundStyle(CapyTheme.muted)
+            }
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
+        }
+    }
+}
+
 /// Tiles of equal width in one row; in two columns at the accessibility type sizes, where four
 /// values beside each other are cut off.
 struct CapyTileRow<Content: View>: View {

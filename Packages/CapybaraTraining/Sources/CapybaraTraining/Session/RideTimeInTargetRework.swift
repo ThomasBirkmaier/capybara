@@ -3,7 +3,8 @@ import SwiftData
 
 /// Issue #847: a ride recorded before the time in target was judged like the ride screen stored
 /// shares of an exact one-value target (nearly 0 % for a ride that showed "on target" all the
-/// way). This one-time pass works them out again from each ride's recording.
+/// way). This one-time pass works them out again from each ride's recording. Issue #1059 runs
+/// it once more for the partial credit of power seconds just outside the band.
 nonisolated public enum RideTimeInTargetRework {
 
     /// Reworks the time in target of every recorded ride day. Returns `true` when the pass ran to
@@ -19,7 +20,8 @@ nonisolated public enum RideTimeInTargetRework {
             guard var result = day.rideResult, result.source == .trainer,
                   let samples = day.rideSamples else { continue }
             if result.reworkTimeInTarget(
-                samples, planned: day.effectiveRideSegments, brakeSteps: day.rideFormChanges.filter(\.isBrakeStep)
+                samples, planned: day.effectiveRideSegments, brakeSteps: day.rideFormChanges.filter(\.isBrakeStep),
+                effortShifts: day.rideEffortShifts
             ) {
                 day.rideResult = result
                 changed = true

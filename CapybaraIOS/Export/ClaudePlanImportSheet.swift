@@ -93,14 +93,6 @@ struct ClaudePlanImportSheet: View {
             }
             .textCase(nil)
             .capyListBackground()
-            .confirmationDialog(
-                "Update “\(replacedBlockName)”?", isPresented: $confirmsReplacing, titleVisibility: .visible
-            ) {
-                Button("Update block", role: .destructive) { replaceBlock() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Its weeks, days and notes are replaced by this plan. This can't be undone.")
-            }
             .sheet(item: $editingSet) { target in
                 ClaudeLoggedSetEditor(target: target, unit: prefs.unit) { values in
                     correct(target, with: values)
@@ -151,6 +143,9 @@ struct ClaudePlanImportSheet: View {
                 if summary.replacement?.isExplicit == true {
                     Button("Update block") { confirmsReplacing = true }
                         .disabled(isReplacing)
+                        .replaceBlockQuestion(
+                            isPresented: $confirmsReplacing, name: replacedBlockName, onReplace: replaceBlock
+                        )
                 } else {
                     Button("Create block") {
                         if let blockID = exchange.importPendingPlan() {
@@ -198,7 +193,7 @@ struct ClaudePlanImportSheet: View {
                 Button("Discard") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                // The focus shows in Progress ("Where you stand"); nothing to open.
+                // The focus shows in Progress (the "Focus" card); nothing to open.
                 Button("Apply") {
                     if exchange.applyPendingFocus() { dismiss() }
                 }
@@ -234,7 +229,8 @@ struct ClaudePlanImportSheet: View {
             ClaudeBlockReplacementSection(
                 replacement: replacement, diff: summary.replacementDiff,
                 setsText: setsText, weightText: weightText,
-                onUpdate: replacement.isExplicit ? nil : { confirmsReplacing = true },
+                confirmsUpdate: replacement.isExplicit ? nil : $confirmsReplacing,
+                onUpdate: replaceBlock,
                 isUpdating: isReplacing
             )
         }
@@ -319,7 +315,7 @@ struct ClaudePlanImportSheet: View {
         } header: {
             Text("Start 1RMs")
         } footer: {
-            Text("Apply to this block only — your 1RM history in Settings stays unchanged.")
+            Text("Apply to this block only — your 1RM history in Progress stays unchanged.")
         }
     }
 
@@ -335,7 +331,7 @@ struct ClaudePlanImportSheet: View {
                         Text(verbatim: week.name)
                             .font(.capyCardTitle)
                         Spacer(minLength: 0)
-                        Text("\(week.days.count) days")
+                        Text(verbatim: CountText.days(week.days.count))
                             .font(.caption)
                             .foregroundStyle(CapyTheme.muted)
                     }
@@ -348,13 +344,17 @@ struct ClaudePlanImportSheet: View {
     /// "3 weeks · 6 days · 43 sets"; with ride days (issue #446) "3 weeks · 6 strength days ·
     /// 2 rides · 43 sets".
     private func overviewLine(_ summary: InterchangePlanSummary) -> String {
-        let (weeks, sets, rides) = (summary.weekCount, summary.setCount, summary.rideCount)
-        let strengthDays = summary.dayCount - rides
-        guard rides > 0 else {
-            return String(localized: "\(weeks) weeks · \(strengthDays) days · \(sets) sets")
+        let strengthDays = summary.dayCount - summary.rideCount
+        var parts = [CountText.weeks(summary.weekCount)]
+        if summary.rideCount == 0 {
+            parts.append(CountText.days(strengthDays))
+        } else {
+            parts.append(strengthDays == 1
+                ? String(localized: "1 strength day") : String(localized: "\(strengthDays) strength days"))
+            parts.append(CountText.rides(summary.rideCount))
         }
-        let rideText = rides == 1 ? String(localized: "1 ride") : String(localized: "\(rides) rides")
-        return String(localized: "\(weeks) weeks · \(strengthDays) strength days · \(rideText) · \(sets) sets")
+        parts.append(CountText.sets(summary.setCount))
+        return parts.joined(separator: " · ")
     }
 
     private func period(_ summary: InterchangePlanSummary) -> String? {
@@ -401,6 +401,12 @@ struct ClaudePlanImportSheet: View {
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(CapyTheme.muted)
+                    // Review import 9: the exercise's note goes into the block too.
+                    if !exercise.note.isEmpty {
+                        Text(verbatim: exercise.note)
+                            .font(.caption)
+                            .foregroundStyle(CapyTheme.muted)
+                    }
                 }
             }
         }
@@ -436,7 +442,8 @@ struct ClaudePlanImportSheet: View {
 
 extension ClaudePlanImportSheet {
     /// "3 × 5 @ 8 · 1 × 5+ @ 9" — the weight joins the line where one is planned in kg (loaded
-    /// accessories, added weight); main lifts derive theirs from the block 1RM.
+    /// accessories, added weight, a lighter main-lift row without RPE, issue #1117); main lifts
+    /// derive theirs from the block 1RM.
     private func setsText(_ exercise: InterchangePlanSummary.ExerciseLine) -> String {
         exercise.setGroups.map { group in
             let set = group.set
@@ -446,8 +453,8 @@ extension ClaudePlanImportSheet {
             } else {
                 text = "\(group.count) × \(set.reps)\(set.isAMRAP ? "+" : "")"
             }
-            text += " @ \(IOSFormat.rpe(set.rpe))"
-            if let weight = set.weight, !exercise.plansAgainstOneRepMax {
+            if set.rpe > 0 { text += " @ \(IOSFormat.rpe(set.rpe))" }
+            if let weight = set.weight, !exercise.plansAgainstOneRepMax || set.rpe == 0 {
                 switch exercise.load {
                 case .loaded:
                     text += " · \(weightText(weight))"
@@ -648,6 +655,21 @@ extension ClaudePlanImportSheet {
                     .font(.caption)
                     .foregroundStyle(CapyTheme.muted)
             }
+        }
+    }
+}
+
+extension View {
+    /// Issue #720: "Update block" asks first, since the block's current days go. Issue #1098: at
+    /// the button that asked, the one in the bar or the one in the preview.
+    func replaceBlockQuestion(isPresented: Binding<Bool>, name: String, onReplace: @escaping () -> Void) -> some View {
+        confirmationDialog(
+            Text("Update “\(name)”?"), isPresented: isPresented, titleVisibility: .visible
+        ) {
+            Button("Update block", role: .destructive, action: onReplace)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its weeks, days and notes are replaced for good.")
         }
     }
 }

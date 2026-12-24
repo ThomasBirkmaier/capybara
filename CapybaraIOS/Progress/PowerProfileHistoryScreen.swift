@@ -44,6 +44,16 @@ struct PowerProfileHistoryScreen: View {
                                 .accessibilityActions {
                                     Button(String(localized: "Delete entry")) { pendingDeletion = entry }
                                 }
+                                // Issue #1098: asked at the entry's row.
+                                .rowConfirmation(Text("Delete this entry?"), pending: $pendingDeletion, for: entry) {
+                                    Button("Delete entry", role: .destructive) {
+                                        CapyHaptics.play(.deleteConfirmed)
+                                        profile?.removePowerProfileEntry(entry.id)
+                                        modelContext.saveChanges()
+                                    }
+                                } message: {
+                                    Text("From its date on, rides use the entry before it or estimated values.")
+                                }
                         }
                     }
                 }
@@ -84,23 +94,6 @@ struct PowerProfileHistoryScreen: View {
                     modelContext.saveChanges()
                 }
             }
-        }
-        .confirmationDialog(
-            "Delete this entry?",
-            isPresented: Binding(
-                get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDeletion
-        ) { entry in
-            Button("Delete entry", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                profile?.removePowerProfileEntry(entry.id)
-                modelContext.saveChanges()
-            }
-        } message: { _ in
-            Text("Rides from its date on are evaluated with the entry before it, or with estimated values.")
         }
     }
 
@@ -153,25 +146,22 @@ private struct PowerProfileEntrySheet: View {
         Form {
             Section {
                 DatePicker("From", selection: $day, in: ...latestDay, displayedComponents: .date)
+                    .tint(CapyTheme.controlTint)
+                    .capyListRow()
             } footer: {
                 Text("From the test day of your current values on, those apply; change them in the power profile.")
             }
             Section {
                 ForEach(PowerProfile.Value.allCases, id: \.self) { value in
-                    HStack {
+                    CapyNumberFieldRow(unit: value.reference == nil ? "bpm" : "W") {
                         Text(value.shortTitle)
-                        Spacer(minLength: CapyTheme.space8)
+                    } field: {
                         TextField(String(localized: "–"), text: Binding(
                             get: { texts[value] ?? "" },
                             set: { texts[value] = $0 }
                         ))
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.trailing)
-                        .font(.capyNum)
-                        .frame(maxWidth: 72)
-                        Text(value.reference == nil ? "bpm" : "W")
-                            .foregroundStyle(CapyTheme.muted)
                     }
+                    .capyListRow()
                 }
             } footer: {
                 Text("Fill in only what you know; the rest stays as before.")

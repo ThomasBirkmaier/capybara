@@ -36,6 +36,8 @@ nonisolated public struct InterchangeBlockDiff: Equatable, Sendable {
         /// nil); false when it stays.
         public var startChanged = false
         public var newStartMinute: Int?
+        /// Review import 3: the same exercises in another order.
+        public var orderChanged = false
 
         /// The day moves to another date (issue #762).
         public var movesDate: Bool { oldDate != nil }
@@ -183,11 +185,50 @@ nonisolated public struct InterchangeBlockDiff: Equatable, Sendable {
         }
         exercises += remaining.map { ExerciseChange(name: $0.name, change: .removed, old: $0, new: nil) }
         let startChanged = old.startMinute != new.startMinute
-        let same = exercises.isEmpty && old.note == new.note && old.ride == new.ride && !startChanged
+        // Review import 3: a revision that only reorders the exercises changes the day too, and says so.
+        let orderChanged = exercises.isEmpty
+            && old.exercises.map { InterchangePlanLibrary.normalizedName($0.name) }
+                != new.exercises.map { InterchangePlanLibrary.normalizedName($0.name) }
+        let same = exercises.isEmpty && !orderChanged && old.note == new.note && old.ride == new.ride && !startChanged
         return DayChange(
             date: new.date, isRide: new.ride != nil, change: same ? .unchanged : .changed,
             oldNote: old.note, newNote: new.note, exercises: exercises, oldRide: old.ride, newRide: new.ride,
-            startChanged: startChanged, newStartMinute: new.startMinute
+            startChanged: startChanged, newStartMinute: new.startMinute, orderChanged: orderChanged
         )
+    }
+}
+
+// MARK: - Ride text (review import 3)
+
+nonisolated extension InterchangeBlockDiff {
+    /// One ride as the preview names it: "Threshold 3 × 8 · 52 min · 248 W", the watts being the
+    /// highest ERG target (`RideTargetCheck.peakWatts`), left out for a ride without one.
+    /// `unnamed` stands in for a ride without a name, `minutes` formats its length.
+    public static func rideText(
+        _ ride: InterchangePlanSummary.RideLine, unnamed: String, minutes: (Int) -> String
+    ) -> String {
+        let name = ride.name.isEmpty ? unnamed : ride.name
+        var parts = [name, minutes(ride.totalSeconds)]
+        if let watts = RideTargetCheck.peakWatts(ride.segments) { parts.append("\(watts) W") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// A day's ride old → new, or the one that is there. Two rides that read the same although
+    /// their segments differ (other targets below the peak, another structure) end in
+    /// "segments changed", so a change never reads like none.
+    public static func rideChangeText(
+        old: InterchangePlanSummary.RideLine?, new: InterchangePlanSummary.RideLine?, unnamed: String,
+        minutes: (Int) -> String
+    ) -> String {
+        let before = old.map { rideText($0, unnamed: unnamed, minutes: minutes) }
+        let after = new.map { rideText($0, unnamed: unnamed, minutes: minutes) }
+        switch (before, after) {
+        case let (before?, after?):
+            guard before != after || old == new else { return "\(before) → \(after) · segments changed" }
+            return before == after ? before : "\(before) → \(after)"
+        case let (before?, nil): return before
+        case let (nil, after?): return after
+        case (nil, nil): return ""
+        }
     }
 }

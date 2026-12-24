@@ -450,4 +450,21 @@ struct SessionCoordinatorStrengthTests {
         bench.flow(day, store: next).restoreDraft()
         #expect(next.model.pending[target.set.id]?.rpe == 9)
     }
+
+    @Test("Reopening a finished day with a free stopwatch keeps its start")
+    func sr_a7fc38ca_ak_s6cc_reopenKeepsTheStart() throws {
+        let container = try TestSchema.makeContainer()
+        let bench = try Bench(context: container.mainContext)
+        defer { bench.close() }
+        let day = bench.strengthDay()
+        let store = bench.store(for: day)
+        let flow = bench.flow(day, store: store)
+        flow.arm(now: Self.start)
+        day.startedAt = Self.start
+        flow.finish(now: Self.after(900))
+
+        bench.flow(day, store: store, isReadOnly: true).reopen(now: Self.after(2_000))
+        #expect(day.status == .planned)
+        #expect(day.startedAt == Self.start)
+    }
 }

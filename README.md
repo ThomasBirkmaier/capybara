@@ -81,8 +81,10 @@ FIT files. Details: [Compatible devices](https://thomasbirkmaier.github.io/capyb
 ## Your data
 
 Training data stays in a local store on the phone. It leaves only when you ask for it: calendar events, a
-PDF, a FIT file or image through the share sheet, a backup into a folder you pick, or an export for Claude.
-The one automatic network request is Apple's map tiles for the map of an imported ride.
+PDF, a FIT file or image through the share sheet, a backup into a folder you pick, or an export for Claude
+into a folder you pick. Once you pick a folder for the backup or for Claude, the app keeps it up to date
+after every change until you clear it. The one automatic network request is Apple's map tiles for the map
+of an imported ride.
 
 ## Specified with ReqSeq
 

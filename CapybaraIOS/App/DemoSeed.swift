@@ -3,9 +3,9 @@ import Foundation
 import SwiftData
 import CapybaraTraining
 
-/// Simulator-only demo data behind the `-seedDemoData` launch argument: one active block with
-/// two weeks of days (some completed), one fully finished block (an earlier block), twelve weeks
-/// of squat and bench before that (`seedStrengthHistory`), and one
+/// Simulator-only demo data behind the `-seedDemoData` launch argument: one active block of
+/// five weeks (the last a deload), three of them trained, with a ride each week; one fully
+/// finished block (an earlier block), twelve weeks of squat and bench before that (`seedStrengthHistory`), and one
 /// draft (issue #213) so every screen renders without a paired Mac. Never compiled into release builds; never runs twice (idempotent by block name).
 @MainActor
 enum DemoSeed {
@@ -31,7 +31,7 @@ enum DemoSeed {
 
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        guard let activeStart = calendar.date(byAdding: .day, value: -7, to: today) else { return }
+        guard let activeStart = calendar.date(byAdding: .day, value: -21, to: today) else { return }
 
         let profile = AthleteProfile()
         profile.name = "Demo"
@@ -40,65 +40,83 @@ enum DemoSeed {
         context.insert(profile)
         let exercises = makeExercises(profile: profile, startDate: activeStart, context: context)
 
-        // Active block: three days a week (offsets 0/2/4) over two weeks, anchored one week
-        // before today — NOT on a weekday (Monday, Sunday, …), so the six seeded dates always
-        // land at today + {-7, -5, -3, 0, +2, +4}. That straddles today by construction on every
-        // weekday and under every calendar `firstWeekday`: three days completed, three planned
-        // (today plus two), so the block never fully completes into History and never sits
-        // entirely in the future with no completed days to show, just because "today" happens
-        // to fall on a locale's week boundary.
-        //
-        // The trade: `BlockProgress` buckets days into Monday-anchored calendar weeks, so a
-        // weekday-agnostic anchor no longer fills exactly two of them. The progress grid shows
-        // two columns of three when seeded Mon–Wed and three uneven ones (2/3/1, 1/3/2) Thu–Sun.
-        // Expected, not a regression — a varying column count is cosmetic, whereas the weekday
-        // anchor this replaced made the whole block disappear from the Start tab (issue #383).
-        let cycle = makeBlock(blockName, profile: profile, startDate: activeStart, context: context)
-        applySplitProgression(to: cycle)
-        let activeDays = seedDays(exercises, into: cycle, startDate: activeStart, context: context) {
-            $0 < today ? .completed : .planned
-        }
-        // Two ride days (issue #446): one ridden six days ago, one planned tomorrow, between the
-        // strength days, so the day lists and the ride screen have both states to show.
-        seedRides(
-            [(-6, .completed), (1, .planned)], into: cycle, around: activeDays,
-            today: today, context: context
-        )
+        seedActiveBlock(exercises, profile: profile, start: activeStart, today: today, context: context)
 
         // Finished block three weeks earlier (History tab): all days done, one skipped.
         if let gppStart = calendar.date(byAdding: .day, value: -21, to: activeStart),
            let gppSkipDay = calendar.date(byAdding: .day, value: 11, to: gppStart) {
-            let gppCycle = makeBlock(
-                completedBlockName, profile: profile, startDate: gppStart, context: context
+            let gppWeeks = makeBlock(
+                completedBlockName, profile: profile, startDate: gppStart, weeks: 2, context: context
             )
-            let gppDays = seedDays(exercises, into: gppCycle, startDate: gppStart, context: context) {
+            let gppDays = seedDays(exercises, into: gppWeeks, startDate: gppStart, context: context) {
                 calendar.isDate($0, inSameDayAs: gppSkipDay) ? .skipped : .completed
             }
-            seedEarlierRide(into: gppCycle, around: gppDays, blockStart: gppStart, today: today, context: context)
+            seedEarlierRide(around: gppDays, blockStart: gppStart, today: today, context: context)
             seedStrengthHistory(of: exercises.map(\.0), profile: profile, endingBefore: gppStart, context: context)
         }
 
-        // A draft, two weeks later (issues #213, #515, #574): all days planned, not scheduled yet,
-        // so it lists under Drafts — `-openPlanBlock`/`-openPlanDay` land on it.
-        if let peakingStart = calendar.date(byAdding: .day, value: 14, to: activeStart) {
-            let peakingCycle = makeBlock(
-                planningBlockName, profile: profile, startDate: peakingStart, context: context
+        // A draft right after the active block's five weeks (issues #213, #515, #574): all days
+        // planned, not scheduled yet, so it lists under Drafts — `-openPlanBlock`/`-openPlanDay`
+        // land on it.
+        if let peakingStart = calendar.date(byAdding: .day, value: 35, to: activeStart) {
+            let peakingWeeks = makeBlock(
+                planningBlockName, profile: profile, startDate: peakingStart, weeks: 2, context: context
             )
             // Issue #574: a draft until "Schedule block", whatever its dates.
-            peakingCycle.block?.returnToDraft()
-            applySplitProgression(to: peakingCycle)
+            peakingWeeks.first?.block?.returnToDraft()
+            for week in peakingWeeks { applySplitProgression(to: week) }
             let peakingDays = seedDays(
-                exercises, into: peakingCycle, startDate: peakingStart, context: context
+                exercises, into: peakingWeeks, startDate: peakingStart, context: context
             ) { _ in .planned }
             if let offset = calendar.dateComponents([.day], from: today, to: peakingStart).day {
                 seedRides(
-                    [(offset + 1, .planned)], into: peakingCycle, around: peakingDays,
+                    [DemoRide(offset + 1, .planned)], around: peakingDays,
                     today: today, context: context
                 )
             }
         }
         seedImportedRides(today: today, context: context)
         context.saveChanges()
+    }
+
+    /// The running block, "Demo Hypertrophy", from `start`.
+    private static func seedActiveBlock(
+        _ exercises: [(Exercise, ExercisePlan)], profile: AthleteProfile, start: Date, today: Date,
+        context: ModelContext
+    ) {
+        // Active block: three strength days a week (offsets 0/2/4, alternating two day plans)
+        // over five weeks, anchored three weeks before today — NOT on a weekday (Monday, Sunday,
+        // …), so the fourth week's days always land at today + {0, +2, +4}. That straddles today
+        // by construction on every weekday and under every calendar `firstWeekday`: three weeks
+        // trained, the rest planned (today included), so the block never fully completes into
+        // History and never sits entirely in the future with no completed days to show, just
+        // because "today" happens to fall on a locale's week boundary. Each week is its own cycle,
+        // as Claude's plans and the planner make them (issue #1078: one cycle "W1–2" left Today's
+        // block card a single wide tile, on the first App Store screenshot), and Today stands in
+        // week 4 of 5, as in a real block.
+        //
+        // The trade: wherever days are bucketed into Monday-anchored calendar weeks, a
+        // weekday-agnostic anchor doesn't fill them evenly; the block's own weeks (its cycles)
+        // stay three days each. Expected, not a regression — uneven calendar weeks are cosmetic,
+        // whereas the weekday anchor this replaced made the whole block disappear from the Start
+        // tab (issue #383).
+        let weeks = makeBlock(
+            blockName, profile: profile, startDate: start, weeks: 5, endsWithDeload: true, context: context
+        )
+        for week in weeks { applySplitProgression(to: week) }
+        let activeDays = seedDays(exercises, into: weeks, startDate: start, context: context) {
+            $0 < today ? .completed : .planned
+        }
+        // A ride each week (issue #446), on its last day: three ridden, the heart a little calmer
+        // each time, two planned, so the day lists, the ride screen and the unit's history have
+        // both states to show.
+        seedRides(
+            [
+                DemoRide(-15, .completed, heartRateOffset: 3), DemoRide(-8, .completed, heartRateOffset: 1.5),
+                DemoRide(-1, .completed), DemoRide(6, .planned), DemoRide(13, .planned)
+            ],
+            around: activeDays, today: today, context: context
+        )
     }
 
     /// Split progression for the planner smokes: RPE on the main lifts, reps on the rest.
@@ -111,35 +129,52 @@ enum DemoSeed {
         cycle.accessoryProgressionConfig = accessoryConfig
     }
 
+    /// A block of `weeks` cycles named W1, W2, … in order, one per week as Claude's plans and
+    /// the planner make them; with `endsWithDeload` the last one is the "Deload" week.
     static func makeBlock(
-        _ name: String, profile: AthleteProfile, startDate: Date, context: ModelContext
-    ) -> TrainingCycle {
+        _ name: String, profile: AthleteProfile, startDate: Date, weeks: Int,
+        endsWithDeload: Bool = false, context: ModelContext
+    ) -> [TrainingCycle] {
         let block = TrainingBlock()
         block.name = name
         block.startDate = startDate
         block.profile = profile
         context.insert(block)
-        let cycle = TrainingCycle()
-        cycle.name = "W1–2"
-        cycle.isRoot = true
-        cycle.block = block
-        context.insert(cycle)
-        return cycle
+        return (0..<max(1, weeks)).map { index -> TrainingCycle in
+            let cycle = TrainingCycle()
+            let isDeload = endsWithDeload && index == weeks - 1
+            cycle.name = isDeload ? "Deload" : "W\(index + 1)"
+            cycle.isDeload = isDeload ? true : nil
+            cycle.sortOrder = index
+            cycle.isRoot = index == 0
+            cycle.block = block
+            context.insert(cycle)
+            return cycle
+        }
     }
 
-    /// Three days a week (offsets 0/2/4) over two weeks from `startDate`; `statusFor` decides
-    /// per date. `startDate` is deliberately not a weekday anchor — see the call site.
+    /// Three days a week (offsets 0/2/4, see `dayPlan`) from `startDate`, one week per cycle;
+    /// `statusFor` decides per date. A deload week plans one set less at one RPE lower.
+    /// `startDate` is deliberately not a weekday anchor — see the call site.
     @discardableResult
     private static func seedDays(
         _ exercises: [(Exercise, ExercisePlan)],
-        into cycle: TrainingCycle, startDate: Date, context: ModelContext,
+        into weeks: [TrainingCycle], startDate: Date, context: ModelContext,
         statusFor: (Date) -> TrainingDayStatus
     ) -> [TrainingDay] {
         let calendar = Calendar.current
         var seeded: [TrainingDay] = []
-        var sortOrder = 0
-        for weekOffset in 0..<2 {
-            for dayOffset in [0, 2, 4] {
+        for (weekOffset, cycle) in weeks.enumerated() {
+            var plans = exercises
+            if cycle.isDeloadWeek {
+                plans = exercises.map { pair -> (Exercise, ExercisePlan) in
+                    var lighter = pair.1
+                    if lighter.sets > 1 { lighter.sets -= 1 }
+                    lighter.rpe -= 1
+                    return (pair.0, lighter)
+                }
+            }
+            for (sortOrder, dayOffset) in [0, 2, 4].enumerated() {
                 guard let date = calendar.date(
                     byAdding: .day, value: weekOffset * 7 + dayOffset, to: startDate
                 ) else { continue }
@@ -149,37 +184,61 @@ enum DemoSeed {
                 day.status = statusFor(date)
                 day.cycle = cycle
                 context.insert(day)
-                sortOrder += 1
-                seedExercises(exercises, into: day, context: context)
+                seedExercises(dayPlan(plans, dayIndex: sortOrder), into: day, context: context)
                 seeded.append(day)
             }
         }
         return seeded
     }
 
+    /// The week's middle day trains the high-bar squat and push-ups, the other two the squat and
+    /// curls (issue #1078: never two squats on one day); bench, plank and lateral raise every day.
+    private static func dayPlan(
+        _ plans: [(Exercise, ExercisePlan)], dayIndex: Int
+    ) -> [(Exercise, ExercisePlan)] {
+        guard plans.count == 7 else { return plans }
+        let picks = dayIndex == 1 ? [2, 1, 4, 5, 6] : [0, 1, 3, 5, 6]
+        return picks.map { plans[$0] }
+    }
+
     /// Issue #628: the same ride once before, ten days into the finished block, so the ridden
     /// page has a comparison and a history of its unit; a little harder on the heart.
     private static func seedEarlierRide(
-        into cycle: TrainingCycle, around days: [TrainingDay], blockStart: Date, today: Date, context: ModelContext
+        around days: [TrainingDay], blockStart: Date, today: Date, context: ModelContext
     ) {
         guard let offset = Calendar.current.dateComponents([.day], from: today, to: blockStart).day else { return }
         seedRides(
-            [(offset + 10, .completed)], into: cycle, around: days, today: today, context: context,
-            heartRateOffset: 4
+            [DemoRide(offset + 10, .completed, heartRateOffset: 4)], around: days,
+            today: today, context: context
         )
     }
 
-    /// Adds a threshold ride at each `(offset from today, status)` and renumbers the cycle's
-    /// `sortOrder` by date so the rides sit between `existing` strength days.
+    /// One seeded threshold ride: days from today, status, and how much higher the heart beats.
+    private struct DemoRide {
+        var offset: Int
+        var status: TrainingDayStatus
+        var heartRateOffset: Double = 0
+
+        init(_ offset: Int, _ status: TrainingDayStatus, heartRateOffset: Double = 0) {
+            self.offset = offset
+            self.status = status
+            self.heartRateOffset = heartRateOffset
+        }
+    }
+
+    /// Adds a threshold ride for each of `rides` to the week
+    /// of the last `existing` strength day on or before it (else the first), and renumbers each
+    /// week's `sortOrder` by date so the rides sit between the strength days.
     private static func seedRides(
-        _ rides: [(offset: Int, status: TrainingDayStatus)],
-        into cycle: TrainingCycle, around existing: [TrainingDay], today: Date, context: ModelContext,
-        heartRateOffset: Double = 0
+        _ rides: [DemoRide],
+        around existing: [TrainingDay], today: Date, context: ModelContext
     ) {
         let calendar = Calendar.current
+        let byDate = existing.sorted { $0.date < $1.date }
         var all = existing
         for ride in rides {
-            guard let date = calendar.date(byAdding: .day, value: ride.offset, to: today) else { continue }
+            guard let date = calendar.date(byAdding: .day, value: ride.offset, to: today),
+                  let cycle = (byDate.last(where: { $0.date <= date }) ?? byDate.first)?.cycle else { continue }
             let day = TrainingDay()
             day.date = date
             day.status = ride.status
@@ -193,12 +252,13 @@ enum DemoSeed {
                 let total = demoRide.totalSeconds
                 let start = date.addingTimeInterval(7 * 3600)
                 // Issue #628: a recording, so the ridden page has its curves, bests and zones.
-                let samples = demoRecording(heartRateOffset: heartRateOffset)
+                let samples = demoRecording(heartRateOffset: ride.heartRateOffset)
                 day.rideSamples = samples
                 day.rideResult = RideResult(
                     source: .trainer, startedAt: start,
                     finishedAt: start.addingTimeInterval(TimeInterval(total + 120)),
-                    durationSeconds: TimeInterval(total), avgPower: 198, avgHeartRate: 139 + heartRateOffset, rpe: 7,
+                    durationSeconds: TimeInterval(total), avgPower: 198,
+                    avgHeartRate: 139 + ride.heartRateOffset, rpe: 7,
                     segments: demoSegments(samples)
                 )
                 day.durationSeconds = TimeInterval(total)
@@ -206,8 +266,11 @@ enum DemoSeed {
             }
             all.append(day)
         }
-        for (index, day) in all.sorted(by: { $0.date < $1.date }).enumerated() {
-            day.sortOrder = index
+        let weeks = Dictionary(grouping: all) { $0.cycle?.id }
+        for days in weeks.values {
+            for (index, day) in days.sorted(by: { $0.date < $1.date }).enumerated() {
+                day.sortOrder = index
+            }
         }
     }
 

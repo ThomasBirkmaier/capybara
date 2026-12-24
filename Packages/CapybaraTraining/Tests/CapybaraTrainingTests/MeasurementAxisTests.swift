@@ -172,4 +172,41 @@ struct MeasurementAxisTests {
         // preserve a tuned rep count instead of resetting it to the default 8.
         #expect(!SetTarget.needsRepsSeed(currentReps: 5, target: .reps))
     }
+
+    // MARK: - Replacing across targets (review S13)
+
+    @Test("Replacing a hold with per-set times by a reps exercise, and back, seeds every set")
+    func sr_5e124499_ak_xbzc_replaceSeedsPerSetPlans() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let plank = Exercise()
+        plank.kind = .accessory
+        plank.target = .time
+        let row = Exercise()
+        row.kind = .accessory
+        row.target = .reps
+        context.insert(plank)
+        context.insert(row)
+
+        // Plank 30/45/60 s → Row: every set gets 8 reps, the hold times stay where they are.
+        let hold = PlannedExercise()
+        context.insert(hold)
+        hold.exercise = plank
+        hold.updateSetPlans([30, 45, 60].map { SetPlan(reps: 0, rpe: 7, durationSeconds: $0) })
+        hold.exercise = row
+        hold.seedTargets(for: row)
+        #expect(hold.resolvedSetPlans.map(\.reps) == [8, 8, 8])
+        #expect(hold.resolvedSetPlans.map(\.durationSeconds) == [30, 45, 60])
+
+        // Row 8/8/6 → Plank: every set gets the seeded hold; the athlete's reps are kept.
+        let sets = PlannedExercise()
+        context.insert(sets)
+        sets.exercise = row
+        sets.updateSetPlans([8, 8, 6].map { SetPlan(reps: $0, rpe: 8) })
+        sets.exercise = plank
+        sets.seedTargets(for: plank)
+        let seeded = Array(repeating: Optional(Exercise.fallbackHoldSeconds), count: 3)
+        #expect(sets.resolvedSetPlans.map(\.durationSeconds) == seeded)
+        #expect(sets.resolvedSetPlans.map(\.reps) == [8, 8, 6])
+    }
 }

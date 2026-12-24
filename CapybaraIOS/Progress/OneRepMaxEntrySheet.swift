@@ -52,7 +52,7 @@ struct OneRepMaxEntrySheet: View {
                             // The cell displays/enters in the athlete's chosen unit; convert
                             // back to kg (canonical storage) and clamp/round like the training
                             // sheet's weight keypad (`TrainingSessionModel.setWeight`).
-                            kilograms = max(0, (prefs.unit.toKg(value) * 100).rounded() / 100)
+                            kilograms = max(0, SetWheelOptions.rounded(prefs.unit.toKg(value)))
                         },
                         opensKeypadOnTap: true
                     )
@@ -66,7 +66,7 @@ struct OneRepMaxEntrySheet: View {
                 CapyDatePicker("Effective date", selection: $date, in: ...Date())
                     .capyListRow()
             } footer: {
-                Text("Applies from this date; past trainings keep the value that was valid then.")
+                Text("Applies from this date; past sessions keep the value that was valid then.")
             }
         }
         .textCase(nil)

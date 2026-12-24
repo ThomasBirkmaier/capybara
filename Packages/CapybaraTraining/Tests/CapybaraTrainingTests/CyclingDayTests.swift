@@ -159,7 +159,9 @@ struct CyclingDayTests {
         let (block, ride) = try Self.blockWithTuesdayRide(context: context)
         let rideDate = ride.date
 
-        #expect(!BlockPlanner.rescheduleWouldDiscardPlannedContent(of: block, weekdays: [2]))
+        #expect(!BlockPlanner.rescheduleWouldDiscardPlannedContent(
+            of: block, weekdays: [2], startDate: Self.monday, calendar: Self.calendar
+        ))
         BlockPlanner.rescheduleRootCycle(
             of: block, weekdays: [2], startDate: Self.monday, context: context, calendar: Self.calendar
         )

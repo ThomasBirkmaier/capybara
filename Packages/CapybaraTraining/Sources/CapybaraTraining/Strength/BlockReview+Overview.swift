@@ -32,6 +32,8 @@ public extension BlockReview {
         case topSet(weight: Double, reps: Int)
         /// The most reps in one set (bodyweight).
         case reps(Int)
+        /// The day's top added weight and its reps (bodyweight + weight, review 53).
+        case addedWeight(weight: Double, reps: Int)
         /// The longest hold in seconds (timed).
         case hold(Double)
 
@@ -42,6 +44,7 @@ public extension BlockReview {
             case .estimate(let kilograms): kilograms
             case .topSet(let weight, let reps): weight * (1 + Double(reps) / 30)
             case .reps(let reps): Double(reps)
+            case .addedWeight(let weight, _): weight
             case .hold(let seconds): seconds
             }
         }
@@ -49,7 +52,8 @@ public extension BlockReview {
         /// Both readings are of the same kind, so their values compare.
         func isComparable(to other: ProgressReading) -> Bool {
             switch (self, other) {
-            case (.estimate, .estimate), (.topSet, .topSet), (.reps, .reps), (.hold, .hold): true
+            case (.estimate, .estimate), (.topSet, .topSet), (.reps, .reps), (.hold, .hold),
+                 (.addedWeight, .addedWeight): true
             default: false
             }
         }
@@ -78,7 +82,15 @@ public extension BlockReview {
         }
 
         /// End against start as a share of the start (+0.04 = +4 %); nil without a start value.
+        /// Bodyweight + weight ranks by added weight, then reps (review 53): the change of the
+        /// added weight, or of the reps when the added weight stayed.
         public var relativeChange: Double? {
+            if case .addedWeight(let startWeight, let startReps) = start,
+               case .addedWeight(let endWeight, let endReps) = end {
+                if endWeight != startWeight { return (endWeight - startWeight) / startWeight }
+                guard startReps > 0 else { return nil }
+                return Double(endReps - startReps) / Double(startReps)
+            }
             let first = start.value
             guard first > 0 else { return nil }
             return (end.value - first) / first
@@ -158,11 +170,14 @@ public extension BlockReview {
 
     // MARK: - Building
 
-    /// The top-set reading of a day: the top set when loaded, else the most reps, else the longest
-    /// hold.
+    /// The top-set reading of a day: the top set when loaded, the top added weight with its reps
+    /// for bodyweight + weight, else the most reps, else the longest hold.
     nonisolated static func topSetReading(_ point: ExerciseHistory.Point) -> ProgressReading? {
         if let weight = point.topWeight, weight > 0, let reps = point.topReps, reps > 0 {
             return .topSet(weight: weight, reps: reps)
+        }
+        if let weight = point.topAddedWeight, weight > 0, let reps = point.topReps, reps > 0 {
+            return .addedWeight(weight: weight, reps: reps)
         }
         if let reps = point.maxReps, reps > 0 { return .reps(reps) }
         if let hold = point.longestHold, hold > 0 { return .hold(hold) }
@@ -261,14 +276,29 @@ public extension BlockReview {
                     title: skippedTitle(day)
                 )
             }
-        return Sessions(strip: strip, skipped: skipped, perWeek: sessionsPerWeek(strip.weeks))
+        return Sessions(
+            strip: strip, skipped: skipped, perWeek: sessionsPerWeek(strip.weeks, calendar: calendar)
+        )
     }
 
-    /// Mean entries per week over the weeks that are no deload and hold an entry; nil without one.
-    nonisolated static func sessionsPerWeek(_ weeks: [BlockWeekStrip.Week]) -> Double? {
-        let counted = weeks.filter { !$0.isDeload && !$0.entries.isEmpty }
-        guard !counted.isEmpty else { return nil }
-        return Double(counted.reduce(0) { $0 + $1.entries.count }) / Double(counted.count)
+    /// Mean sessions per seven days (issue #1101): the sessions of the weeks that are no deload
+    /// and hold one, over how many weeks those span. A week of the plan counts as the days from
+    /// its first to its last session in whole weeks, at least one: seven sessions over eleven days
+    /// count as two weeks, where the count per week of the plan read seven. Rounded to whole
+    /// weeks, so a session moved a day past the week's end, or a block that starts mid-week,
+    /// still counts as one; nil without a session.
+    nonisolated static func sessionsPerWeek(_ weeks: [BlockWeekStrip.Week], calendar: Calendar) -> Double? {
+        var sessions = 0
+        var spannedWeeks = 0
+        for week in weeks where !week.isDeload {
+            let days = week.entries.map { calendar.startOfDay(for: $0.date) }
+            guard let first = days.min(), let last = days.max() else { continue }
+            let span = (calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1
+            sessions += days.count
+            spannedWeeks += max(1, Int((Double(span) / 7).rounded()))
+        }
+        guard spannedWeeks > 0 else { return nil }
+        return Double(sessions) / Double(spannedWeeks)
     }
 
     private static func skippedTitle(_ day: TrainingDay) -> String {

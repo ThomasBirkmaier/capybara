@@ -128,9 +128,12 @@ public enum TonnageDistribution {
         // The exercise's own step when it has one (issue #510) — same rounding as the suggestion.
         let step = exercise.effectiveExercise?.resolvedWeightStepKg(global: increment) ?? increment
         let curve = curves.curve(for: exercise.effectiveExercise)
-        return exercise.resolvedSetPlans.reduce(0) { sum, plan in
+        return exercise.resolvedSetPlans.enumerated().reduce(0) { sum, row in
+            let (index, plan) = row
+            // Issue #1091: a later row at the same RPE is planned lighter, as in the session.
             let range = WeightSuggestion.range(
-                oneRM: oneRM, reps: plan.reps, targetRPE: plan.rpe, increment: step, curve: curve
+                oneRM: oneRM, reps: plan.reps, targetRPE: plan.rpe, increment: step, curve: curve,
+                priorSets: SetPosition.priorSets(beforeRow: index, of: exercise)
             )
             let weight = range?.mid ?? plan.weight ?? 0
             return sum + Double(plan.reps) * weight
@@ -313,12 +316,20 @@ public enum TonnageDistribution {
     static func actualHardSets(_ exercise: PlannedExercise) -> Double {
         let plans = exercise.resolvedSetPlans
         let hard = exercise.performedSets.filter { set in
-            if let rpe = set.rpe, rpe > 0 { return rpe >= hardSetMinimumRPE }
-            guard let last = plans.last else { return false }
-            let plan = plans.indices.contains(set.setIndex) ? plans[set.setIndex] : last
-            return plan.rpe >= hardSetMinimumRPE
+            (countedRPE(of: set, plans: plans) ?? 0) >= hardSetMinimumRPE
         }
         return Double(hard.count)
+    }
+
+    /// The RPE a done set counts with: its logged one, else its planned row's, an extra set the
+    /// slot's last row's (issue #919); nil for a gym-added slot without a plan. The one rule
+    /// behind every performed hard set (`actualHardSets`, `BlockSystemicLoad`).
+    static func countedRPE(of set: LoggedSet, plans: [SetPlan]) -> Double? {
+        if let rpe = set.rpe, rpe > 0 { return rpe }
+        guard let last = plans.last else { return nil }
+        // The row's place in the plan, which a set deleted before it doesn't shift (review 17).
+        let plan = plans.indices.contains(set.planIndex) ? plans[set.planIndex] : last
+        return plan.rpe > 0 ? plan.rpe : nil
     }
 
     /// The weeks the hard-set mean runs over — one cycle is one week in a block. Planned: the

@@ -28,8 +28,18 @@ nonisolated public struct InterchangeWeeklySeries: Codable, Equatable, Sendable 
     /// years, each fading by a beat a year after the first; the running FTP estimate's carried
     /// value lasts two years, fading the same way, and also stands in for a line too wide. 10
     /// (#862): the catalog's strain factors are the systemic load from the rubric, so the
-    /// `strain` of strength sessions changes.
-    public static let currentRulesVersion = 10
+    /// `strain` of strength sessions changes. 11 (#1091): a later set at the same RPE carries less
+    /// (the load curve's `fatigue` per set before it that day): planned weights of later rows fall,
+    /// a day rated set by set measures the running estimate with every rated set (its sets
+    /// together weighing about one), and the load curves learn the fatigue. A reader rereads an
+    /// export of an older version with fatigue 0 and one measurement per group of equal sets.
+    /// 12 (review import 5): the free rides from the Bike tab count one row per calendar week, not
+    /// one row for all of them.
+    /// 13 (review 56): a week's `deload: false` is kept, and a block that marks any week is no
+    /// longer guessed by volume.
+    public static let currentRulesVersion = 13
+    /// The first rules version whose weights and estimates know the fatigue per set (#1091).
+    public static let setFatigueRulesVersion = 11
     /// A week whose planned hard sets fall below this share of its block's median counts as a
     /// deload.
     public static let deloadShare = 0.6
@@ -109,7 +119,7 @@ nonisolated extension InterchangeWeeklySeries {
     ) -> InterchangeWeeklySeries {
         let inputs = Inputs(exercises: exercises, snapshots: snapshots)
         // Issue #702: what the record test reads is worked out once for every block and lift.
-        let sources = RecordSources(snapshots: snapshots, curves: curves)
+        let sources = RecordSources(snapshots: snapshots, curves: curves, testsRecords: false)
         var lifts: [String: [Row]] = [:]
         var rides: [Row] = []
         for block in blocks {
@@ -138,7 +148,20 @@ nonisolated extension InterchangeWeeklySeries {
     }
 
     static func cycleWeeks(of block: TrainingBlock) -> [Week] {
-        block.sortedCycles.compactMap { cycle in
+        // Review import 5: the free-rides container is one cycle over any dates; its rides count
+        // per calendar week (Monday first), each such week starting on its first ride.
+        if block.holdsFreeRides {
+            return block.sortedCycles.flatMap { cycle in
+                Dictionary(grouping: cycle.sortedDays) { WeekPlan.weekStart(of: $0.date) }
+                    .values
+                    .compactMap { days -> Week? in
+                        guard let start = days.map(\.date).min() else { return nil }
+                        return Week(cycle: cycle, days: days, start: start, blockId: block.id)
+                    }
+                    .sorted { $0.start < $1.start }
+            }
+        }
+        return block.sortedCycles.compactMap { cycle in
             let days = cycle.sortedDays
             guard let start = days.map(\.date).min() else { return nil }
             return Week(cycle: cycle, days: days, start: start, blockId: block.id)
@@ -212,6 +235,9 @@ nonisolated extension InterchangeWeeklySeries {
             ).total
         }
         let median = Self.median(planned.filter { $0 > 0 })
+        // Review 56: a block whose plan marks any week says which weeks are deloads; its unmarked
+        // weeks (appended later) are guessed by name only, never by a light volume.
+        let isMarkedBlock = weeks.contains { $0.cycle.isDeload != nil }
         return zip(weeks, planned).map { week, hard in
             var marked = week
             // Issue #516: a week marked in the plan says so itself; only unmarked (older) weeks
@@ -221,7 +247,7 @@ nonisolated extension InterchangeWeeklySeries {
                 return marked
             }
             let named = week.cycle.name.localizedCaseInsensitiveContains("deload")
-            let light = median > 0 && hard > 0 && hard < median * deloadShare
+            let light = !isMarkedBlock && median > 0 && hard > 0 && hard < median * deloadShare
             marked.isDeload = named || light
             return marked
         }

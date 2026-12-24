@@ -21,7 +21,7 @@ import SwiftData
         let descriptor = FetchDescriptor<ExternalActivity>(sortBy: [SortDescriptor(\.startDate, order: .reverse)])
         var jobs: [Job] = []
         for activity in try context.fetch(descriptor)
-        where activity.sport.isCycling && activity.fingerprint?.isCurrent != true {
+        where activity.sport.isCycling && !activity.hasCurrentFingerprint {
             guard let data = activity.seriesData else { continue }
             jobs.append(Job(id: activity.id, seriesData: data, distanceMeters: activity.distanceMeters))
             if jobs.count >= limit { break }

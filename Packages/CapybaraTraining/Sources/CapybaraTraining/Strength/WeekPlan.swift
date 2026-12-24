@@ -143,6 +143,24 @@ extension WeekPlan {
         day.date = moved(day.date, to: target, calendar: calendar)
     }
 
+    /// What a move in the Plan tab's week bar does (review 21), by the rule of the date in the
+    /// plan (`TrainingDay.moveInPlan`): a move the bar allows (`canMove`) happens, unless it starts
+    /// the session's scheduled block, which is asked first, and refused while a session is held
+    /// (`sessionDayIDs`, the workout and ride slots). Dragging, the menu and VoiceOver all go
+    /// through it.
+    public enum BarMove: Equatable, Sendable {
+        case moves, startsBlock, refused
+    }
+
+    public static func barMove(
+        _ day: TrainingDay, to target: Date, sessionDayIDs: [UUID?], today: Date = Date(),
+        calendar: Calendar = .current
+    ) -> BarMove {
+        guard canMove(candidate(for: day), to: target, today: today, calendar: calendar) else { return .refused }
+        guard day.moveStartsBlock(to: target, today: today, calendar: calendar) else { return .moves }
+        return sessionDayIDs.contains { $0 != nil } ? .refused : .startsBlock
+    }
+
     private static func isHard(_ day: TrainingDay) -> Bool {
         if let template = day.rideTemplate {
             // Relative targets: sprint, anaerobic and MAP references are hard by nature.

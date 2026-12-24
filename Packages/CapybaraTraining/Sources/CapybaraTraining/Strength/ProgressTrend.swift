@@ -90,15 +90,23 @@ public enum ProgressTrend {
         }
         let standardError = noise.flatMap { fittedStandardError(window, windowDays: windowDays, noise: $0) } ?? 0
         let needed = standardErrors * standardError
-        let direction: Direction
-        if relative >= changeThreshold && relative >= needed {
-            direction = .rising
-        } else if relative <= -changeThreshold && -relative >= needed {
-            direction = .falling
-        } else {
-            direction = .stagnating
-        }
+        let direction = verdict(relative, needed: needed)
         return Trend(direction: direction, relativeChange: relative, latest: latest, sampleCount: window.count)
+    }
+
+    /// Rising (falling) when `relative` reaches both `changeThreshold` and `needed` upwards
+    /// (downwards), else stagnating: the one verdict `trend`, `liftTrend` and `ftpTrend` share.
+    nonisolated private static func verdict(_ relative: Double, needed: Double) -> Direction {
+        if relative >= changeThreshold && relative >= needed { return .rising }
+        if relative <= -changeThreshold && -relative >= needed { return .falling }
+        return .stagnating
+    }
+
+    /// The change a comparison of two estimates needs (#750): at least the current estimate's own
+    /// relative deviation and at least `√max(0, reference² − current²)`, what the reference is
+    /// less certain than the estimate now.
+    nonisolated private static func neededChange(current: Double, reference: Double) -> Double {
+        max(current, max(0, reference * reference - current * current).squareRoot())
     }
 
     /// The samples' day offsets from the first one, as the fitted line reads them.
@@ -233,19 +241,8 @@ public enum ProgressTrend {
             return Trend(direction: .tooFew, relativeChange: nil, latest: latest, sampleCount: window.count)
         }
         let relative = current.kilograms / reference.kilograms - 1
-        let referenceSpread = max(
-            0, reference.relativeDeviation * reference.relativeDeviation
-                - current.relativeDeviation * current.relativeDeviation
-        ).squareRoot()
-        let needed = max(current.relativeDeviation, referenceSpread)
-        let direction: Direction
-        if relative >= changeThreshold && relative >= needed {
-            direction = .rising
-        } else if relative <= -changeThreshold && -relative >= needed {
-            direction = .falling
-        } else {
-            direction = .stagnating
-        }
+        let needed = neededChange(current: current.relativeDeviation, reference: reference.relativeDeviation)
+        let direction = verdict(relative, needed: needed)
         return Trend(direction: direction, relativeChange: relative, latest: latest, sampleCount: window.count)
     }
 
@@ -264,7 +261,7 @@ public enum ProgressTrend {
         calendar: Calendar = .current
     ) -> [UUID: [Sample]] {
         let deloadDays = deloadDayIDs(in: blocks, exercises: allMetrics, snapshots: snapshots)
-        let sources = RecordSources(snapshots: snapshots, curves: curves, calendar: calendar)
+        let sources = RecordSources(snapshots: snapshots, curves: curves, calendar: calendar, testsRecords: false)
         var result: [UUID: [Sample]] = [:]
         for lift in lifts {
             let points = ExerciseHistory.points(
@@ -350,18 +347,8 @@ public enum ProgressTrend {
         let relative = current.watts / reference.watts - 1
         let currentDeviation = current.band / ThresholdEstimate.bandFactor / current.watts
         let referenceDeviation = reference.band / ThresholdEstimate.bandFactor / reference.watts
-        let referenceSpread = max(
-            0, referenceDeviation * referenceDeviation - currentDeviation * currentDeviation
-        ).squareRoot()
-        let needed = max(currentDeviation, referenceSpread)
-        let direction: Direction
-        if relative >= changeThreshold && relative >= needed {
-            direction = .rising
-        } else if relative <= -changeThreshold && -relative >= needed {
-            direction = .falling
-        } else {
-            direction = .stagnating
-        }
+        let needed = neededChange(current: currentDeviation, reference: referenceDeviation)
+        let direction = verdict(relative, needed: needed)
         return Trend(direction: direction, relativeChange: relative, latest: latest, sampleCount: rides)
     }
 }

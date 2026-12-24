@@ -210,6 +210,7 @@ public enum TrainingBackupRestorer {
             model.repeatedFromBlockId = record.repeatedFromBlockId
             model.defaultTrainingWeekdaysRawValue = record.defaultTrainingWeekdaysRawValue
             model.plannedOneRepMaxesData = record.plannedOneRepMaxesData
+            model.pinsBeforeAdoptionData = record.pinsBeforeAdoptionData
             context.insert(model)
             model.profile = record.profileId.flatMap { profiles[$0] }
             blocks[record.id] = model
@@ -283,6 +284,7 @@ public enum TrainingBackupRestorer {
             model.note = record.note
             model.statusRawValue = record.statusRawValue
             model.dailyFormDecisionRawValue = record.dailyFormDecisionRawValue
+            model.deletedExerciseMeasureRaw = record.deletedExerciseMeasureRaw
             context.insert(model)
             model.exercise = record.exerciseId.flatMap { exercises[$0] }
             model.loggedExercise = record.loggedExerciseId.flatMap { exercises[$0] }
@@ -299,6 +301,7 @@ public enum TrainingBackupRestorer {
             model.rpe = record.rpe
             model.durationSeconds = record.durationSeconds
             model.completedAt = record.completedAt
+            model.planSetIndex = record.planSetIndex
             context.insert(model)
             model.exercise = record.exerciseId.flatMap { planned[$0] }
         }

@@ -23,21 +23,8 @@ struct ProgressLoadCard: View {
                 HStack {
                     StatsCardTitle("Load")
                     Spacer()
-                    Button(action: openDetails) {
-                        HStack(spacing: 2) {
-                            Text("Details")
-                            CapyLinkMark()
-                                .accessibilityHidden(true)
-                        }
-                        .font(.capyCaption.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accentText)
-                        // A full target without making the title row taller.
-                        .padding(.vertical, CapyTheme.space12)
-                        .padding(.leading, CapyTheme.space16)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -CapyTheme.space12)
-                    }
-                    .buttonStyle(.plain)
+                    // Without any training the page behind it would be empty too.
+                    if overview.today != nil { detailsLink }
                 }
                 if let today = overview.today {
                     LoadCurveFigures(day: today)
@@ -47,7 +34,7 @@ struct ProgressLoadCard: View {
                         StatsLegendEntry(color: LoadText.strengthColor, label: String(localized: "Strength"))
                         StatsLegendEntry(color: LoadText.rideColor, label: String(localized: "Ride"))
                         Spacer()
-                        Text("\(weeks.count) weeks")
+                        Text(verbatim: CountText.weeks(weeks.count))
                             .font(.capyCaption)
                             .foregroundStyle(CapyTheme.muted)
                     }
@@ -59,6 +46,24 @@ struct ProgressLoadCard: View {
             }
         }
     }
+
+    private var detailsLink: some View {
+        Button(action: openDetails) {
+            HStack(spacing: 2) {
+                Text("Details")
+                CapyLinkMark()
+                    .accessibilityHidden(true)
+            }
+            .font(.capyCaption.weight(.semibold))
+            .foregroundStyle(CapyTheme.accentText)
+            // A full target without making the title row taller.
+            .padding(.vertical, CapyTheme.space12)
+            .padding(.leading, CapyTheme.space16)
+            .contentShape(Rectangle())
+            .padding(.vertical, -CapyTheme.space12)
+        }
+        .buttonStyle(.capyPress)
+    }
 }
 
 /// Fitness, fatigue and form of one day as three numbers.
@@ -69,15 +74,16 @@ private struct LoadCurveFigures: View {
         HStack(alignment: .top, spacing: CapyTheme.space24) {
             figure(LoadText.whole(day.fitness), title: String(localized: "Fitness"), tint: nil)
             figure(LoadText.whole(day.fatigue), title: String(localized: "Fatigue"), tint: nil)
+            // Issue #1101: below zero is normal in training; only an unusually low form is marked.
             figure(
                 LoadText.signed(day.form), title: String(localized: "Form"),
-                tint: day.form.rounded() < 0 ? CapyTheme.cautionText : nil
+                tint: day.isFormLow ? CapyTheme.cautionText : nil
             )
             Spacer(minLength: 0)
         }
     }
 
-    /// A KPI figure (§3): the number strong, `tint` only for a negative form; its name `muted`.
+    /// A KPI figure (§3): the number strong, `tint` only for an unusually low form; its name `muted`.
     private func figure(_ value: String, title: String, tint: Color?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             ValueUnitText(value, size: .kpi, tint: tint)
@@ -193,13 +199,11 @@ enum LoadText {
         window.name.isEmpty ? String(localized: "Block") : window.name
     }
 
-    /// "Jun – Nov", or "3 Nov – 25 Nov" within one month.
+    /// "23 Nov – 29 Nov", also for a week over a month's end ("26 Jan – 1 Feb", review L2: it
+    /// read "Jan – Feb").
     static func span(_ interval: DateInterval) -> String {
         let end = interval.end.addingTimeInterval(-1)
-        let sameMonth = Calendar.current.isDate(interval.start, equalTo: end, toGranularity: .month)
-        let style: Date.FormatStyle = sameMonth
-            ? .dateTime.day().month(.abbreviated)
-            : .dateTime.month(.abbreviated)
+        let style: Date.FormatStyle = .dateTime.day().month(.abbreviated)
         return "\(interval.start.formatted(style)) – \(end.formatted(style))"
     }
 

@@ -51,7 +51,11 @@ public extension SessionCoordinator {
     ///
     /// `pickedUpRide` is the ride the launch picked up and the rider rides on again (review
     /// R-8): its running stopwatch isn't orphaned.
+    ///
+    /// First, slots a finished ride still holds are freed (issue #1114): the app ended between
+    /// saving the ride and clearing them.
     func healOrphanedStopwatch(pickedUpRide: UUID?, now: Date) {
+        releaseFinishedRide()
         guard let state = slots.workout, state.isRunning, state.dayId != pickedUpRide else { return }
         let day = try? Self.day(id: state.dayId, in: context)
         let anchor = day?.latestCompletedAt
@@ -60,6 +64,17 @@ public extension SessionCoordinator {
               normalized != state
         else { return }
         slots.workoutRaw = normalized.encoded()
+    }
+
+    /// Frees the stopwatch, ride state and recording of a completed ride: all of it is stored on
+    /// the day by then. Not a strength day's, which stays editable once finished or skipped and may
+    /// run the stopwatch again.
+    private func releaseFinishedRide() {
+        for dayID in Set([slots.workout?.dayId, slots.ride?.dayId].compactMap(\.self)) {
+            guard let day = try? Self.day(id: dayID, in: context), day.isCycling, day.status == .completed
+            else { continue }
+            release(dayID: dayID)
+        }
     }
 
     /// Issue #254: a stopwatch whose day is gone (its block was deleted under the minimized

@@ -4,9 +4,9 @@ import CapybaraTraining
 
 /// The Ride tab (issue #464, mockup "1 · Bike tab"), top to bottom: the title (the tab header
 /// shared with Today, issue #572; the power profile lives in Progress › Bike), the paired devices with
-/// "Devices ›", "Ride free", the first three library rides with search, category chips and the
-/// sort button, and "All ›", and the latest rides with "All ›" to the list of every ride (#483;
-/// History shows blocks only).
+/// "Devices ›", "Ride free", the three library rides ridden most (issue #1094, `RideLibraryPicks`)
+/// and "All ›" to the whole library with its search, category chips and sort button, and the
+/// latest rides with "All ›" to the list of every ride (#483; History shows blocks only).
 ///
 /// "Ride free" and "Start" on a library ride create a cycling day for today (`RideTabStart`:
 /// in the running block, else in the "Free rides" container) and open its live route on this
@@ -20,6 +20,7 @@ struct RideTabScreen: View {
     @Query private var days: [TrainingDay]
     @Query private var activities: [ExternalActivity]
     @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
+    @Environment(TrainingBackupController.self) private var trainingBackup: TrainingBackupController?
 
     /// The day whose session holds the stopwatch, for the take-over prompt.
     private var stopwatchHolder: TrainingDay? {
@@ -30,6 +31,8 @@ struct RideTabScreen: View {
 
     /// A start waiting for the take-over prompt.
     @State private var pendingStart: PendingStart?
+    /// Issue #1112: the take-over couldn't end the other ride.
+    @State private var showsTakeOverFailure = false
     /// Whether this screen keeps the paired devices connected (issue #485) — while it is on
     /// screen and the app is in the foreground.
     @State private var holdsLinks = false
@@ -50,17 +53,16 @@ struct RideTabScreen: View {
         RideLibrary.templates + (profile?.customRideTemplates ?? [])
     }
 
+    /// Issue #1094: the three library rides the own profile rode most, filled up by name.
+    private var libraryPicks: [RideTemplate] {
+        RideLibraryPicks.mostRidden(
+            templates, custom: profile?.customRideTemplates ?? [], usage: RideLibraryPicks.usage(days: days)
+        )
+    }
+
     /// The latest rides of the own profile, trained or imported (issue #592), newest first.
     private var recentRides: [RideEntry] {
         Array(RideEntry.rides(days: days, activities: activities, profileID: profile?.id).prefix(3))
-    }
-
-    /// The stopwatch of a ride that isn't on screen, for the bar that leads back to it.
-    private var ridePeek: ActiveWorkoutState? {
-        guard router.workoutRoute == nil, let state = ActiveWorkoutState.decode(workoutStateRaw),
-              days.contains(where: { $0.id == state.dayId && $0.isCycling && $0.status == .planned })
-        else { return nil }
-        return state
     }
 
     var body: some View {
@@ -81,18 +83,8 @@ struct RideTabScreen: View {
             .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
-        // Issue #879: dragging the list hides the keyboard, so no result stays behind it.
-        .scrollDismissesKeyboard(.immediately)
-        // Issue #484: a ride left running (also across a relaunch) has a way back from here too.
-        .safeAreaInset(edge: .bottom) {
-            if let ridePeek {
-                SessionPeekBar(state: ridePeek) {
-                    router.openWorkout(dayID: ridePeek.dayId)
-                }
-                .padding(.horizontal, CapyTheme.screenMargin)
-                .padding(.bottom, CapyTheme.space8)
-            }
-        }
+        // Issue #484: a ride left running (also across a relaunch) has a way back from here too,
+        // the resume bar every tab's first page carries (issue #1097).
         // Issue #572: Today's header, no bar on the tab root; the power profile sits in Progress › Bike.
         .navigationTitle("Ride")
         .toolbarVisibility(.hidden, for: .navigationBar)
@@ -107,15 +99,28 @@ struct RideTabScreen: View {
             Button(String(localized: "Start — end the other session's timer"), role: .destructive) {
                 // Nothing is taken from the other session unless the new ride can open.
                 guard canStart else { return }
-                // Review R-11: a ride that held the stopwatch goes back to planned, its file and
-                // its timeline go (#677). A strength day that held it keeps its time on the day.
-                SessionCoordinator(recordings: sensors, context: modelContext).displaceForNewRide(now: Date())
+                // Issue #1058: a ride that held the stopwatch is saved as ridden; one that ran under
+                // a minute goes back to planned (review R-11, #677). A strength day keeps its time.
+                let outcome = SessionCoordinator(recordings: sensors, context: modelContext)
+                    .displaceForNewRide(now: Date())
+                // The other ride couldn't be saved: it keeps the stopwatch, nothing starts, and
+                // the rider is told (issue #1112).
+                guard outcome != .saveFailed else {
+                    // After the take-over alert's own dismissal (an alert over a closing one gets lost).
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        showsTakeOverFailure = true
+                    }
+                    return
+                }
+                if outcome == .savedRide { trainingBackup?.sessionEnded() }
                 start(pending.template, scaling: pending.scaling)
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: { _ in
-            RideTakeOver.message(holder: stopwatchHolder)
+            RideTakeOver.message(holder: stopwatchHolder, stopwatch: ActiveWorkoutState.decode(workoutStateRaw))
         }
+        .modifier(RideTakeOverFailureAlert(isPresented: $showsTakeOverFailure))
         // Issue #485: the paired devices connect here already, so the row shows them green
         // before a ride starts.
         .onAppear {
@@ -196,7 +201,15 @@ struct RideTabScreen: View {
                 CapyEmptyState.page("Ride not found", message: "It is no longer in the library.")
             }
         case .history(let key):
-            RideHistoryScreen(key: key)
+            // Issue #1094: a ride of the history opens on this tab's path; a trained one through
+            // `openWorkout`, which keeps the router's session route in step (as All rides does).
+            RideHistoryScreen(key: key) { route in
+                if case .workout(let workout) = route {
+                    router.openWorkout(dayID: workout.dayID, readOnly: true)
+                } else {
+                    router.ridePath.append(route)
+                }
+            }
         case .allRides:
             AllRidesScreen()
         case .devices:
@@ -239,12 +252,7 @@ struct RideTabScreen: View {
                 }
             }
             // Review L1, #896: Bluetooth off or not allowed, or a device that needs pairing again.
-            if let problem = sensors.deviceProblem {
-                Label(problem, systemImage: "exclamationmark.triangle")
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                    .lineLimit(3)
-            }
+            DeviceProblemLabel()
         }
         .padding(.top, CapyTheme.space8)
     }
@@ -263,7 +271,10 @@ struct RideTabScreen: View {
                     // swiftlint:disable:next fixed_font_size
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(CapyTheme.ride)
-                    .frame(width: 28)
+                    // Issue #1094: the bike is wider than 28 pt; a centred fixed frame let it
+                    // reach 5 pt past the cards' text edge. It starts at that edge now.
+                    .fixedSize()
+                    .frame(minWidth: 28, alignment: .leading)
                 // #1009: the title alone, the bike and the play circle say the rest.
                 Text("Ride free")
                     .font(.capyCardTitle)
@@ -282,7 +293,7 @@ struct RideTabScreen: View {
             .capyRimSurface()
             .contentShape(RoundedRectangle(cornerRadius: CapyTheme.radiusCard, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityHint(Text("No plan, no fixed end. Set ERG watts or resistance as you go."))
         .disabled(profile == nil)
     }
@@ -294,11 +305,15 @@ struct RideTabScreen: View {
             sectionHeader(String(localized: "Library"), link: String(localized: "All")) {
                 router.ridePath.append(.library)
             }
-            RideLibraryList(limit: 3) { template in
-                NavigationLink(value: RideRoute.template(template.id)) {
-                    RideLibraryRow(template: template, showsChevron: true)
+            // Issue #1094: the rides ridden most, no search or filter; those sit behind "All".
+            CapyRowGroup {
+                ForEach(Array(libraryPicks.enumerated()), id: \.element.id) { index, template in
+                    if index > 0 { CapyRowDivider() }
+                    NavigationLink(value: RideRoute.template(template.id)) {
+                        RideLibraryRow(template: template, showsChevron: true)
+                    }
+                    .buttonStyle(.capyPress)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -339,8 +354,10 @@ struct RideTabScreen: View {
         }
     }
 
-    /// A new ride needs the athlete's profile and a free live route.
-    private var canStart: Bool { profile != nil && router.workoutRoute == nil }
+    /// A new ride needs the athlete's profile. A session page still open on another tab is no
+    /// reason to refuse (review 22): `openWorkout` closes a finished one, and a running one holds
+    /// the stopwatch, which `requestStart` asks about first.
+    private var canStart: Bool { profile != nil }
 
     /// Creates today's ride and opens its live route as the tab's only level.
     private func start(_ template: RideTemplate?, scaling: DailyScaling) {

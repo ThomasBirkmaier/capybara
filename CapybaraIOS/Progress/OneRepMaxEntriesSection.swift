@@ -88,23 +88,6 @@ struct OneRepMaxEntriesSection: View {
             }
             .presentationDetents([.medium])
         }
-        .confirmationDialog(
-            "Delete this 1RM entry?",
-            isPresented: Binding(
-                get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDeletion
-        ) { change in
-            Button("Delete entry", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                editing.delete(change)
-                pendingDeletion = nil
-            }
-        } message: { change in
-            Text("Removes the \(weightLabel(change)) entry; the previous value takes over.")
-        }
     }
 
     private func entryRow(_ change: OneRepMax.OneRepMaxChange) -> some View {
@@ -129,7 +112,7 @@ struct OneRepMaxEntriesSection: View {
             }
             .capyGroupRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .contextMenu {
             Button(role: .destructive) {
                 pendingDeletion = change
@@ -141,6 +124,16 @@ struct OneRepMaxEntriesSection: View {
         .accessibilityHint(Text("Edits the entry."))
         .accessibilityAction(named: Text("Delete")) {
             pendingDeletion = change
+        }
+        // Issue #1098: asked at the entry's row.
+        .rowConfirmation(Text("Delete this 1RM entry?"), pending: $pendingDeletion, for: change) {
+            Button("Delete entry", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                editing.delete(change)
+                pendingDeletion = nil
+            }
+        } message: {
+            Text("The \(weightLabel(change)) entry goes; the one before it takes over.")
         }
     }
 

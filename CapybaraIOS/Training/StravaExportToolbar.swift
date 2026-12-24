@@ -22,8 +22,9 @@ private struct ExportedFitFile: Identifiable {
     var id: URL { url }
 }
 
-/// The mechanics behind `trainingStravaExportToolbar`. Nothing leaves the device until the
-/// athlete picks a target in the share sheet; a completed hand-off to an upload app stamps
+/// The mechanics behind `trainingStravaExportToolbar`. Nothing goes to another app until the
+/// athlete picks a target in the share sheet (the copy into a Claude exchange folder, below, is
+/// written at the tap, also when the sheet is cancelled); a completed hand-off to an upload app stamps
 /// `fitSharedAt` (the "sent" mark the toolbar icon and the History day list show), while a
 /// cancel or one of Apple's own activities (Save to Files, AirDrop, …) changes nothing.
 /// Sending again is always possible — Strava itself drops an activity with the same start time.

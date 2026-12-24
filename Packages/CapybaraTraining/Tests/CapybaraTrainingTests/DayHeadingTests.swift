@@ -88,6 +88,23 @@ struct DayHeadingTests {
             == .init(exercises: 1, sets: 0, tonnage: nil, outcome: .skipped))
     }
 
+    @Test("an exercise skipped halfway keeps its done sets in the chips (review 52)")
+    func sr_fd9a8b_ak_w9zr_halfSkippedExerciseKeepsItsSets() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let day = TrainingDay()
+        day.status = .completed
+        context.insert(day)
+        let squat = exercise("Squat", kind: .mainLift, context: context)
+        let bench = exercise("Bench", kind: .mainLift, context: context)
+        add(squat, to: day, order: 0, sets: [(5, 100), (5, 100), (5, 100)], planned: 3, context: context)
+        let halfDone = add(bench, to: day, order: 1, sets: [(5, 80), (5, 80)], planned: 4, context: context)
+        halfDone.status = .skipped
+
+        #expect(DayHeading.trainedFigures(of: day) == .init(exercises: 2, sets: 5, tonnage: 2_300, outcome: .done))
+        #expect(DayHeading.trainedFigures(of: day).tonnage == day.loggedTonnage)
+    }
+
     // MARK: - Helpers
 
     private func exercise(_ name: String, kind: ExerciseKind, context: ModelContext) -> Exercise {

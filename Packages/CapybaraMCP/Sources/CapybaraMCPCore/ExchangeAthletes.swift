@@ -62,13 +62,21 @@ public struct ExchangeAthletes {
         }
         let all = try entries()
         let lowered = query.lowercased()
-        if let exact = all.first(where: { entry in
-            entry.context.profile.id.uuidString.lowercased() == lowered
-                || entry.context.profile.name.lowercased() == lowered
-                || entry.relativePath.map { ($0 as NSString).lastPathComponent.lowercased() == lowered } == true
-        }) {
-            return exact.folder
+        if let byID = all.first(where: { $0.context.profile.id.uuidString.lowercased() == lowered }) {
+            return byID.folder
         }
+        let exact = all.filter { entry in
+            entry.context.profile.name.lowercased() == lowered
+                || entry.relativePath.map { ($0 as NSString).lastPathComponent.lowercased() == lowered } == true
+        }
+        // Review finding 38: two athletes of the same name are never taken one for the other.
+        if exact.count > 1 {
+            let listed = exact.map { "\($0.context.profile.name) (\($0.context.profile.id.uuidString))" }
+            throw ExchangeError(
+                "\"\(query)\" fits several athletes: \(listed.joined(separator: ", ")). Pass the id."
+            )
+        }
+        if let match = exact.first { return match.folder }
         let partial = all.filter { $0.context.profile.name.lowercased().contains(lowered) }
         if partial.count == 1, let match = partial.first { return match.folder }
         let names = all.map { entry in
@@ -77,7 +85,9 @@ public struct ExchangeAthletes {
         throw ExchangeError(
             partial.isEmpty
                 ? "No athlete \"\(query)\". Athletes: \(names.joined(separator: ", "))."
-                : "\"\(query)\" fits several athletes: \(partial.map(\.context.profile.name).joined(separator: ", "))."
+                : "\"\(query)\" fits several athletes: "
+                    + partial.map { "\($0.context.profile.name) (\($0.context.profile.id.uuidString))" }
+                        .joined(separator: ", ") + ". Pass the id."
         )
     }
 }

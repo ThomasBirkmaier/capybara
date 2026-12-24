@@ -13,6 +13,8 @@ acceptance-criteria:
     text: Given a 1RM is already recorded, when the starter block is created, then the block keeps that 1RM in its plan; without any 1RM the plan holds none.
   - key: wt63
     text: Given no name is passed, when the starter block is created, then it gets the plain default name; a given name is used as it is.
+  - key: n5d7
+    text: Given the starter block was created once, when the athlete deletes it and the app starts again, then no starter block is created; a store that already held a block counts as having had one.
 packages:
   - { id: 8ea18451-37a4-4b72-9cd8-50993d38861d, version: n2:7644c38d21cd484a, title: Block planning }
 verification-method: test

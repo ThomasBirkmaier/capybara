@@ -146,10 +146,16 @@ private struct Repo {
         process.environment = environment
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
+        // Not waitUntilExit(): it spins the main run loop, and these tests run on the main actor,
+        // so it fires timers that other tests left behind there, such as a SwiftData context's
+        // autosave after its container is gone, which traps (issue #1085: the whole test process
+        // died with signal 5 under load). The handler runs on a background queue.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { @Sendable _ in exited.signal() }
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        exited.wait()
         guard process.terminationStatus == 0 else {
             let command = "\(executable) \(arguments.joined(separator: " "))"
             throw ScriptError.failed(command, process.terminationStatus)

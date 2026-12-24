@@ -17,6 +17,10 @@ import CapybaraTraining
     public var refusing: Set<UInt16> = []
     /// Slots whose download request gets no answer at all.
     public var ignoring: Set<UInt16> = []
+    /// Issue #1116: from a download request for this slot on, the Edge answers nothing more, its
+    /// list included, while the connection stays up.
+    public var goesQuietAt: UInt16?
+    private var isQuiet = false
     /// Garmin Connect's client id while it holds the file channel; nil when the channel is free.
     public var channelHolder: UInt64?
     /// Slots whose full transfer stops halfway: the Edge goes silent.
@@ -115,7 +119,8 @@ import CapybaraTraining
         _ = reader.u16()
         let length = reader.u32()
         downloads.append((slot, length))
-        guard !ignoring.contains(slot) else { return }
+        if slot == goesQuietAt { isQuiet = true }
+        guard !isQuiet, !ignoring.contains(slot) else { return }
         let file = slot == 0 ? directory : files[slot]
         guard let file, !refusing.contains(slot) else {
             respond(to: message.type, status: 0, extra: [1, 0, 0, 0, 0])

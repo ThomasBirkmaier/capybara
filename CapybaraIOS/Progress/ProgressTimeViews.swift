@@ -224,8 +224,8 @@ private struct TimeFigures: View {
 
 // MARK: - Bars
 
-/// The period's bars stacked by strength and the ride's intensities, the distance under each
-/// bar, last year's month as a mark on the year's bars. All bars stand alike until one is
+/// The period's bars stacked by strength and the ride's intensities, the distance in km under
+/// each bar, last year's month as a mark on the year's bars. All bars stand alike until one is
 /// tapped; taps only, so a horizontal swipe over the chart pages the card.
 private struct TimeBars: View {
     let summary: TrainingTime.Summary
@@ -238,6 +238,14 @@ private struct TimeBars: View {
         var hours: Double
         var color: Color
         var id: String { "\(index)-\(name)" }
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The distance under each bar; at the accessibility sizes the year's twelve would run into
+    /// each other, and the tapped month still names its own (issue #1133).
+    private var showsDistances: Bool {
+        summary.totals.distanceMeters > 0 && !(dynamicTypeSize.isAccessibilitySize && summary.buckets.count > 7)
     }
 
     private var parts: [Part] {
@@ -305,7 +313,7 @@ private struct TimeBars: View {
                             Text(verbatim: TimeText.barLabel(summary.scale, bucket))
                                 .fontWeight(bucket.id == selectedStart ? .semibold : .medium)
                                 .foregroundStyle(bucket.id == selectedStart ? CapyTheme.ink : CapyTheme.muted)
-                            Text(verbatim: bucket.totals.distanceMeters > 0
+                            Text(verbatim: showsDistances && bucket.totals.distanceMeters > 0
                                 ? TimeText.shortDistance(bucket.totals.distanceMeters) : " ")
                                 .foregroundStyle(CapyTheme.muted)
                         }
@@ -318,6 +326,16 @@ private struct TimeBars: View {
             AxisMarks(position: .leading) { _ in
                 StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
                 AxisValueLabel().font(StatsChartStyle.axisFont).foregroundStyle(CapyTheme.muted)
+            }
+        }
+        // Issue #1101: the units at their axes (design language, "Charts"): hours over the hour
+        // scale, kilometres after the distances under the bars, which stood there bare.
+        .chartYAxisLabel(position: .top, alignment: .leading) {
+            Text(verbatim: "h").font(StatsChartStyle.axisFont).foregroundStyle(CapyTheme.muted)
+        }
+        .chartXAxisLabel(position: .bottom, alignment: .trailing) {
+            if showsDistances {
+                Text(verbatim: "km").font(StatsChartStyle.axisFont).foregroundStyle(CapyTheme.muted)
             }
         }
         // Review L39: the bars and points stay readable one by one, with Swift Charts' Audio Graph.
@@ -461,7 +479,7 @@ struct ProgressScaleSegmented: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -488,7 +506,7 @@ struct ProgressPageButton: View {
                 .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .disabled(!enabled)
         .accessibilityLabel(Text(label))
     }
@@ -561,16 +579,16 @@ enum TimeText {
             : Int(clampingRounded: kilometers).formatted()
     }
 
-    /// "▲ 12 h", "▼ 26 min", "± 0".
+    /// "▲ 12 h", "▼ 26 min", "±0".
     static func change(_ current: Double, _ previous: Double) -> String {
         let difference = current - previous
-        guard abs(difference) >= 60 else { return "± 0" }
+        guard abs(difference) >= 60 else { return "±0" }
         return "\(difference > 0 ? "▲" : "▼") \(duration(abs(difference)))"
     }
 
     static func distanceChange(_ current: Double, _ previous: Double) -> String {
         let difference = current - previous
-        guard abs(difference) >= 500 else { return "± 0" }
+        guard abs(difference) >= 500 else { return "±0" }
         return "\(difference > 0 ? "▲" : "▼") \(distance(abs(difference)))"
     }
 
@@ -653,7 +671,7 @@ enum TimeText {
     static func rideLine(_ totals: TrainingTime.Totals) -> String {
         var parts: [String] = []
         if totals.distanceMeters > 0 { parts.append(distance(totals.distanceMeters)) }
-        parts.append(String(localized: "\(totals.rides) rides"))
+        parts.append(CountText.rides(totals.rides))
         if let indoor = totals.indoorShare {
             parts.append(String(localized: "\(LoadText.percent(indoor)) indoor"))
         }

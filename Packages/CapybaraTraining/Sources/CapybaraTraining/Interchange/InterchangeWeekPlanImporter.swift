@@ -124,7 +124,6 @@ public enum InterchangeWeekPlanImporter {
             || day.exercises.flatMap(\.loggedSets).contains(where: \.holdsRecordedValue)
         let record = InterchangeExportBuilder.dayRecord(day)
         let checksum = InterchangeDayChecksum.checksum(of: record)
-        let legacy = InterchangeDayChecksum.legacyChecksum(of: record)
         var state = InterchangeWeekPlanState.Day(
             id: day.id, date: day.date, status: day.status, isStarted: day.startedAt != nil,
             hasLog: hasLog, isCycling: day.isCycling, rideName: day.isCycling ? day.rideName : nil,
@@ -132,7 +131,7 @@ public enum InterchangeWeekPlanImporter {
             exerciseIDs: day.sortedExercises.compactMap { $0.effectiveExercise?.id },
             content: withContent ? InterchangePlanLibrary.ExistingBlock.dayLine(day) : nil
         )
-        state.legacyChecksum = legacy == checksum ? nil : legacy
+        state.formerChecksums = InterchangeDayChecksum.formerChecksums(of: record)
         state.startMinute = day.plannedStartMinute
         return state
     }

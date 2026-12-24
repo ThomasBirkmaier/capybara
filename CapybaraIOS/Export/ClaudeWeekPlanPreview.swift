@@ -27,11 +27,12 @@ struct ClaudeWeekPlanPreview: View {
             .capyListRow()
         } footer: {
             if plan.factorChanges.isEmpty {
-                Text("Only these days change: their date and note. Nothing is added or deleted.")
+                Text("Only these days change: their date, note and start time. Nothing is added or deleted.")
             } else if plan.changes.isEmpty {
                 Text("Only the exercise values below change. Nothing is added or deleted.")
             } else {
-                Text("Only these days (date, note) and the exercise values below change. Nothing is added or deleted.")
+                // swiftlint:disable:next line_length
+                Text("Only these days (date, note, start time) and the exercise values below change. Nothing is added or deleted.")
             }
         }
         if let importError {

@@ -27,31 +27,79 @@ public extension SessionCoordinator {
     }
 
     /// The confirmed take-over: a fresh stopwatch for this ride. A ride that held the stopwatch
-    /// goes back to planned and its recording goes (review R-11), as the prompt said; a strength
-    /// day keeps its time (`RideDayActions.displace`).
+    /// is saved as ridden with what it recorded (issue #1058), as the prompt said; a strength
+    /// day keeps its time (`displace`). When the held ride can't be saved, nothing changes and
+    /// the new ride doesn't start (`.saveFailed`), so the held one is never lost.
+    @discardableResult
     func takeOverAndStartRide(
         _ day: TrainingDay, freeRide: FreeRide.Settings?, profile: PowerProfile?, now: Date
-    ) {
+    ) -> RideDayActions.TakeOverOutcome {
+        var outcome = RideDayActions.TakeOverOutcome.displaced
         if let displaced = slots.workout, displaced.dayId != day.id {
-            recordings?.clearRecording(dayID: displaced.dayId)
-            RideDayActions.displace(displaced, now: now, context: context)
+            outcome = displace(displaced, now: now)
+            if outcome == .saveFailed { return outcome }
         }
         beginRide(
             day, state: .running(dayId: day.id, startedAt: now),
             fresh: FreshStart(freeRide: freeRide, profile: profile, startedAt: now)
         )
+        return outcome
     }
 
     /// The Ride tab's take-over prompt, confirmed before the new ride's day exists: the session
     /// that holds the stopwatch gives it up as in `takeOverAndStartRide`, and a displaced ride's
-    /// state goes with its stopwatch (issue #677).
-    func displaceForNewRide(now: Date) {
+    /// state goes with its stopwatch (issue #677). After `.saveFailed` nothing changed and the
+    /// caller doesn't start the new ride.
+    @discardableResult
+    func displaceForNewRide(now: Date) -> RideDayActions.TakeOverOutcome {
+        var outcome = RideDayActions.TakeOverOutcome.displaced
         if let displaced = slots.workout {
-            recordings?.clearRecording(dayID: displaced.dayId)
-            RideDayActions.displace(displaced, now: now, context: context)
+            outcome = displace(displaced, now: now)
+            if outcome == .saveFailed { return outcome }
         }
         slots.workoutRaw = ""
         slots.rideRaw = ""
+        return outcome
+    }
+
+    /// The session that held the stopwatch (`displaced`) gives it up to a new ride. Issue #1058:
+    /// a ride under way for at least `RideDayActions.displacedRideKeptFrom` is saved as ridden,
+    /// like its own Finish, with its recording and ended where its stopwatch stopped
+    /// (`RideDayActions.rideEnd`), so an interrupted ride (an app that was ended, then a
+    /// new start) is never lost. A shorter one goes back to planned with its file (review R-11);
+    /// a strength day keeps its time (`RideDayActions.displace`).
+    ///
+    /// Issue #1112: a reopened ride ridden again for less than its saved result gets that result
+    /// back instead (`RideDayActions.takeOverKeepsEarlierRide`), so a short new start never
+    /// replaces a longer ride. A store that can't be read changes nothing (`.saveFailed`), so
+    /// the held ride is never thrown away for a read error.
+    private func displace(_ displaced: ActiveWorkoutState, now: Date) -> RideDayActions.TakeOverOutcome {
+        let holder: TrainingDay?
+        do {
+            holder = try Self.day(id: displaced.dayId, in: context)
+        } catch {
+            return .saveFailed
+        }
+        let reopened = slots.ride.flatMap { $0.dayId == displaced.dayId ? $0.reopened : nil }
+        if let holder, RideDayActions.takeOverKeepsEarlierRide(of: holder, stopwatch: displaced, now: now) {
+            guard RideDayActions.restoreEarlierRide(holder, reopened: reopened, context: context) else {
+                return .saveFailed
+            }
+            recordings?.clearRecording(dayID: displaced.dayId)
+            clearSlots(of: displaced.dayId)
+            return .savedRide
+        }
+        if let holder, RideDayActions.takeOverSavesRide(of: holder, stopwatch: displaced, now: now) {
+            let endedAt = RideDayActions.rideEnd(displaced, now: now)
+            let ridden = displaced.elapsed(at: endedAt)
+            let saved = finishRide(
+                holder, isLive: true, entry: RideDayActions.Entry(durationSeconds: ridden), profile: nil, now: endedAt
+            )
+            return saved ? .savedRide : .saveFailed
+        }
+        recordings?.clearRecording(dayID: displaced.dayId)
+        RideDayActions.displace(displaced, now: now, reopened: reopened, context: context)
+        return .displaced
     }
 
     /// What a fresh ride start begins with, beside its stopwatch.
@@ -65,7 +113,11 @@ public extension SessionCoordinator {
     /// time; resuming the day's own stopwatch (nil) keeps all three.
     private func beginRide(_ day: TrainingDay, state: ActiveWorkoutState, fresh: FreshStart?) {
         if let fresh {
-            slots.rideRaw = ActiveRideState(dayId: day.id, freeRide: fresh.freeRide).encoded()
+            var ride = ActiveRideState(dayId: day.id, freeRide: fresh.freeRide)
+            // Issue #1112: what a reopened day held, given back when this ride is discarded or
+            // taken over shorter than its saved result.
+            ride.reopened = RideDayActions.reopenedBeforeStart(day)
+            slots.rideRaw = ride.encoded()
             // A reopened day's earlier recording stays on the day until this ride is saved.
             recordings?.startFreshRecording(dayID: day.id)
             RideDayActions.stampStart(day, at: fresh.startedAt, profile: fresh.profile, context: context)
@@ -156,11 +208,18 @@ public extension SessionCoordinator {
     /// Returns whether the day was saved. Only then the recording, the stopwatch and the ride
     /// state go (review R-2); after a failed save all of them stay and the finish can be tried
     /// again.
+    ///
+    /// Issue #1112: a live ride ends where its stopwatch stopped (`RideDayActions.rideEnd`), not
+    /// when the summary is saved, so the calendar, the FIT file and the import of the same ride
+    /// from a bike computer see the ride as it was ridden.
     func finishRide(
         _ day: TrainingDay, isLive: Bool, entry: RideDayActions.Entry, profile: PowerProfile?, now: Date
     ) -> Bool {
         let stored = stopwatch(of: day.id)
         let endedAt = stored?.elapsed(at: now) ?? 0
+        let finishedAt = isLive
+            ? stored.map { RideDayActions.rideEnd($0, now: now) } ?? now
+            : loggedEnd(of: day, duration: entry.durationSeconds, now: now)
         // A library day logged by hand has no watts on it yet; a free ride's settings become
         // its segments (issue #464).
         if isLive {
@@ -181,8 +240,8 @@ public extension SessionCoordinator {
             )
             : .logged(previous: day.rideResult)
         let result = RideDayActions.result(
-            planned: day.effectiveRideSegments, origin: origin, entry: entry, now: now,
-            brakeSteps: day.rideFormChanges.filter(\.isBrakeStep)
+            planned: day.effectiveRideSegments, origin: origin, entry: entry, now: finishedAt,
+            brakeSteps: day.rideFormChanges.filter(\.isBrakeStep), effortShifts: day.rideEffortShifts
         )
         guard RideDayActions.finish(day, result: result, recording: isLive ? recording : nil, context: context) else {
             return false
@@ -194,12 +253,32 @@ public extension SessionCoordinator {
         return true
     }
 
+    /// Issue #1116 (review F5): a ride logged by hand lies on its own day, at the start of the
+    /// ride imported for that day when there is one (`HandLoggedRide.matching`), so the two are
+    /// one ride.
+    private func loggedEnd(of day: TrainingDay, duration: TimeInterval, now: Date) -> Date {
+        let known = (try? ActivityImport.knownActivities(in: context)) ?? []
+        let imported = HandLoggedRide.matching(day: day.date, duration: duration, in: known)
+        return RideDayActions.loggedEnd(of: day, duration: duration, imported: imported, now: now)
+    }
+
     /// Throws the started ride away: frees the stopwatch and the ride state where they are this
     /// day's, drops the recording and leaves the day planned.
+    ///
+    /// Issue #1112: a reopened ride gets back the targets and form changes its saved result was
+    /// ridden with.
     func discardRide(_ day: TrainingDay) {
+        let reopened = slots.ride.flatMap { $0.dayId == day.id ? $0.reopened : nil }
         clearSlots(of: day.id)
         recordings?.clearRecording(dayID: day.id)
-        RideDayActions.discardStart(day, context: context)
+        RideDayActions.discardStart(day, restoring: reopened, context: context)
+    }
+
+    /// Issue #1112: whether the ride page's "Log ride" is offered: a planned ride that isn't
+    /// under way. One under way is ended on its own screen ("Back to ride"), where its summary
+    /// keeps the recording; a log by hand would throw it away.
+    func offersLogRide(_ day: TrainingDay) -> Bool {
+        day.isCycling && day.status == .planned && !day.isFreeRide && stopwatch(of: day.id) == nil
     }
 
     /// Skips the ride. One that was under way lets go of the stopwatch, its timeline and its

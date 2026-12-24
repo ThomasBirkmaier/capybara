@@ -29,6 +29,9 @@ stamp="$version $hash"
 # installed server can compare itself with the one waiting in the folder (review M2).
 environment=(HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="${TMPDIR:-/tmp}" CAPYBARA_EXTENSION_STAMP="$stamp")
 [[ -n "${DEVELOPER_DIR:-}" ]] && environment+=(DEVELOPER_DIR="$DEVELOPER_DIR")
+[[ -n "${CAPYBARA_MCP_SCRATCH:-}" ]] && environment+=(CAPYBARA_MCP_SCRATCH="$CAPYBARA_MCP_SCRATCH")
+# The CI runner ends a cancelled job's processes by this variable (code review A16).
+[[ -n "${RUNNER_TRACKING_ID:-}" ]] && environment+=(RUNNER_TRACKING_ID="$RUNNER_TRACKING_ID")
 if ! output="$(env -i "${environment[@]}" "$package_dir/Extension/build-mcpb.sh" 2>&1)"; then
   echo "warning: Claude extension not packed into the app: $(printf '%s\n' "$output" | grep -m1 -E 'error' || printf '%s\n' "$output" | tail -n 1)"
   exit 0

@@ -107,12 +107,28 @@ nonisolated public enum RideMetrics {
         public var modeUsed: RideResult.ModeUsed?
     }
 
+    /// Issue #1144: the rider moved the running segment's target by `watts` at ridden second `second`.
+    nonisolated public struct EffortShift: Equatable, Sendable {
+        public var segment: Int
+        public var second: Int
+        public var watts: Double
+
+        public init(segment: Int, second: Int, watts: Double) {
+            self.segment = segment
+            self.second = second
+            self.watts = watts
+        }
+    }
+
     /// The figures of each span against its planned segment's targets. Issue #852: `planned`
     /// holds each segment with the heart-rate brake's final cut (`brakeSteps`); the power of each
     /// second is judged against the cut in force at that second, so the time before a step counts
-    /// against the target the trainer held then.
+    /// against the target the trainer held then. Issue #1144: the same for the efforts moved by hand
+    /// (`effortShifts`), and the seconds in which the legs or the trainer settle on the new target
+    /// aren't judged, as at a segment's start.
     public static func segments(
-        _ samples: RideSamples, spans: [Span], planned: [RideSegment], brakeSteps: [RideFormChange] = []
+        _ samples: RideSamples, spans: [Span], planned: [RideSegment], brakeSteps: [RideFormChange] = [],
+        effortShifts: [EffortShift] = []
     ) -> [SegmentFigures] {
         spans.map { span in
             let lower = max(0, Int(span.start.rounded(.down)))
@@ -129,7 +145,11 @@ nonisolated public enum RideMetrics {
                 power: share(
                     Array(samples.power[range]), in: segment?.holdsHeartRate == true ? nil : segment?.power,
                     metric: .power,
-                    shifts: brakeShifts(brakeSteps, segment: span.index, seconds: range)
+                    shifts: targetShifts(
+                        brakeSteps: brakeSteps, effortShifts: effortShifts, segment: span.index, seconds: range
+                    ),
+                    changedAt: effortShifts.filter { $0.segment == span.index && $0.second > lower }
+                        .map { $0.second - lower }
                 ),
                 cadence: share(Array(samples.cadence[range]), in: segment?.cadence, metric: .cadence),
                 heartRate: share(Array(samples.heartRate[range]), in: segment?.heartRate, metric: .heartRate)
@@ -152,37 +172,63 @@ nonisolated public enum RideMetrics {
         return erg.contains(true) ? .mixed : .free
     }
 
-    /// The share (0–1) of a segment's seconds inside `target`; nil without a target or without
-    /// values. `seconds` is the segment's series, one entry per second, nil where the sensor gave
-    /// none. Issue #847: judged as the ride screen judges it, so a ride that showed "on target"
-    /// doesn't come out at 0 % afterwards. The band is the one the screen shows (a power target
-    /// planned as one value gets ±5 %, `Range.displayed(for:)`); each second with a value counts
-    /// with the mean of the values in the segment's last `smoothingWindow` seconds (power 5,
-    /// cadence 3, heart rate 1); and the first `smoothingWindow` seconds of the segment, while the
-    /// legs or the trainer settle on the new target, are left out. A segment with no second left
-    /// to judge counts its mean once.
+    /// Issue #1059: a power second counts with the mean of its last 3 seconds, so a swing of
+    /// 2 seconds above and 2 below the target shows instead of being smoothed away (the ride
+    /// screen's 5-second mean would hide it).
+    public static let judgedPowerWindow = 3
+    /// Issue #1059: beyond the band a power second's credit falls off linearly and is gone at this
+    /// share of the band's midpoint…
+    public static let powerCreditFade = 0.10
+    /// …and at least this many watts beyond the band.
+    public static let minimumPowerCreditFade = 10.0
+
+    /// The time in target (0–1) of a segment; nil without a target or without values. `seconds`
+    /// is the segment's series, one entry per second, nil where the sensor gave none.
+    ///
+    /// The first seconds, while the legs or the trainer settle on the new target, are left out
+    /// (power 5, cadence 3, heart rate none), and each later second counts with the mean of its
+    /// last few seconds after that start (power 3, cadence 3, heart rate 1), so the ramp never
+    /// reaches into a judged second. The band is the one the ride screen shows (issue #847: a
+    /// power target planned as one value gets ±5 %, `Range.displayed(for:)`).
+    ///
+    /// Issue #1059: a power second inside the band counts in full and one outside counts less the
+    /// farther it lies, down to nothing at `powerCreditFade` of the target (at least
+    /// `minimumPowerCreditFade` W) beyond the band; so a few watts off costs little, a steady miss
+    /// or a swing around the target costs much. Cadence and heart rate count in or out. A segment
+    /// with no second left to judge counts its mean once.
     ///
     /// Issue #852: `shifts`, one per second when given, moves the band of that second by so many
-    /// units (the heart-rate brake's cut then, against its final cut).
+    /// units (the heart-rate brake's cut then, against its final cut). Issue #1144: after each
+    /// second of `changedAt` the settling seconds are left out again.
     static func share(
-        _ seconds: [Int?], in target: TargetCorridor.Range?, metric: TargetCorridor.Metric, shifts: [Double]? = nil
+        _ seconds: [Int?], in target: TargetCorridor.Range?, metric: TargetCorridor.Metric,
+        shifts: [Double]? = nil, changedAt: [Int] = []
     ) -> Double? {
         guard let target, let overall = mean(seconds.compactMap { $0 }) else { return nil }
         let band = target.displayed(for: metric)
         let shifts = shifts.flatMap { $0.count == seconds.count ? $0 : nil }
-        let window = max(1, Int(metric.smoothingWindow.rounded()))
-        let settle = window > 1 ? window : 0
+        let smoothing = max(1, Int(metric.smoothingWindow.rounded()))
+        let settle = smoothing > 1 ? smoothing : 0
+        let window = metric == .power ? judgedPowerWindow : smoothing
+        let fade = max(band.midpoint * powerCreditFade, minimumPowerCreditFade)
+        func credit(_ value: Double, shift: Double) -> Double {
+            let lower = band.lower + shift
+            let upper = band.upper + shift
+            guard metric == .power else { return value >= lower && value <= upper ? 1 : 0 }
+            let miss = value < lower ? lower - value : max(0, value - upper)
+            return max(0, 1 - miss / fade)
+        }
         var judged = 0
-        var inside = 0
+        var total = 0.0
         for second in seconds.indices where second >= settle && seconds[second] != nil {
-            let recent = seconds[max(0, second - window + 1)...second].compactMap { $0 }
+            guard !changedAt.contains(where: { (0..<settle).contains(second - $0) }) else { continue }
+            let recent = seconds[max(settle, second - window + 1)...second].compactMap { $0 }
             guard let value = mean(recent) else { continue }
             judged += 1
-            let shift = shifts?[second] ?? 0
-            if value >= band.lower + shift, value <= band.upper + shift { inside += 1 }
+            total += credit(value, shift: shifts?[second] ?? 0)
         }
-        guard judged > 0 else { return band.contains(overall) ? 1 : 0 }
-        return Double(inside) / Double(judged)
+        guard judged > 0 else { return credit(overall, shift: 0) }
+        return total / Double(judged)
     }
 
     /// Issue #852: per recorded second of `seconds` in segment `segment`, the brake's cut in force
@@ -194,6 +240,20 @@ nonisolated public enum RideMetrics {
         return seconds.map { second in
             let then = own.filter { $0.second <= second }.compactMap(\.watts).reduce(0, +)
             return Double(then - final)
+        }
+    }
+
+    /// The brake's shifts and, issue #1144, those of the efforts moved by hand, added up: what the
+    /// target of each second lay above the segment's final one; nil without either.
+    static func targetShifts(
+        brakeSteps: [RideFormChange], effortShifts: [EffortShift], segment: Int, seconds: Range<Int>
+    ) -> [Double]? {
+        let brake = brakeShifts(brakeSteps, segment: segment, seconds: seconds)
+        let own = effortShifts.filter { $0.segment == segment }
+        guard !own.isEmpty else { return brake }
+        return seconds.enumerated().map { offset, second in
+            let stillToCome = own.filter { $0.second > second }.reduce(0) { $0 + $1.watts }
+            return (brake?[offset] ?? 0) - stillToCome
         }
     }
 

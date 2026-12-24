@@ -156,4 +156,74 @@ struct PlanWheelEditTests {
         #expect(durations.contains(35))
         #expect(durations.last == 600)
     }
+
+    // MARK: - AMRAP switch (issue #1096)
+
+    private func amrap(_ isOn: Bool, sets: Int = 3) -> PlanWheelEdit.Values {
+        PlanWheelEdit.Values(sets: sets, reps: 8, rpe: 8, weight: 40, isAMRAP: isOn)
+    }
+
+    @Test("AMRAP on for all sets marks every set and is replayed as that value")
+    func sr_cc5b2df0_ak_zmht_allSetsOn() throws {
+        let result = try apply(amrap(true))
+        #expect(result.plans.map(\.isAMRAP) == [true, true, true])
+        #expect(result.plans.map(\.reps) == [8, 8, 8])
+        #expect(result.changes == [.setAMRAP(exerciseID: Self.exerciseID, index: nil, isOn: true)])
+    }
+
+    @Test("AMRAP on one set marks only that set")
+    func sr_cc5b2df0_ak_zmht_singleSetOn() throws {
+        let result = try apply(amrap(true), scope: .set(1))
+        #expect(result.plans.map(\.isAMRAP) == [false, true, false])
+        #expect(result.changes == [.setAMRAP(exerciseID: Self.exerciseID, index: 1, isOn: true)])
+    }
+
+    @Test("AMRAP off on a marked set clears only that set")
+    func sr_cc5b2df0_ak_zmht_singleSetOff() throws {
+        var plans = Self.uniform
+        plans[0].isAMRAP = true
+        plans[2].isAMRAP = true
+        #expect(PlanWheelEdit.amrapStart(of: plans, scope: .set(2)))
+        let result = try apply(amrap(false), to: plans, scope: .set(2))
+        #expect(result.plans.map(\.isAMRAP) == [true, false, false])
+        #expect(result.changes == [.setAMRAP(exerciseID: Self.exerciseID, index: 2, isOn: false)])
+    }
+
+    @Test("Mixed sets start off; left off they keep their own marks and nothing is recorded")
+    func sr_cc5b2df0_ak_zmht_mixedUntouched() throws {
+        var plans = Self.uniform
+        plans[1].isAMRAP = true
+        #expect(!PlanWheelEdit.amrapStart(of: plans, scope: .allSets))
+        let result = try apply(amrap(false), to: plans)
+        #expect(result.plans == plans)
+        #expect(result.changes.isEmpty)
+    }
+
+    @Test("Sets added with the switch on are AMRAP too; no switch leaves the marks alone")
+    func sr_cc5b2df0_ak_zmht_addedSetsAndNoSwitch() throws {
+        let added = try apply(amrap(true, sets: 4))
+        #expect(added.plans.map(\.isAMRAP) == [true, true, true, true])
+        #expect(added.changes == [
+            .setAMRAP(exerciseID: Self.exerciseID, index: nil, isOn: true),
+            .addSet(exerciseID: Self.exerciseID),
+        ])
+        var plans = Self.uniform
+        plans[0].isAMRAP = true
+        let untouched = try apply(values(), to: plans)
+        #expect(untouched.plans == plans)
+        #expect(untouched.changes.isEmpty)
+    }
+
+    @Test("The replay sets the value on a later week, whatever that week held")
+    func sr_cc5b2df0_ak_zmht_replaySetsTheValue() throws {
+        var later = Array(repeating: SetPlan(reps: 6, rpe: 8.5), count: 4)
+        later[3].isAMRAP = true
+        let allOn = try #require(PlanEditor.settingAMRAP(in: later, at: nil, to: true))
+        #expect(allOn.map(\.isAMRAP) == [true, true, true, true])
+        #expect(allOn.map(\.reps) == [6, 6, 6, 6])
+        let oneOff = try #require(PlanEditor.settingAMRAP(in: later, at: 3, to: false))
+        #expect(oneOff.map(\.isAMRAP) == [false, false, false, false])
+        #expect(PlanEditor.settingAMRAP(in: later, at: 4, to: true) == nil)
+        #expect(PlanEditor.settingAMRAP(in: [], at: nil, to: true) == nil)
+    }
 }

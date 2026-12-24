@@ -12,14 +12,11 @@ extension TrainingSessionScreen {
     func toggleCompleted(_ set: LoggedSet, exercise: PlannedExercise, confirmedTakeOver: Bool = false) {
         guard let day else { return }
         let completing = !TrainingSessionModel.isCompleted(set)
-        // Issue #509: taking another day's running stopwatch asks first; the set waits.
-        if completing, !confirmedTakeOver, firstSetTakesOver {
-            pendingTakeOver = SetLogTarget(setID: set.id, exerciseID: exercise.id)
-            return
-        }
         // Confirming a `.time` set banks its hold's elapsed time as the pending duration: the full
         // target when the countdown had already reached 0 (`elapsed(at:)` clamps to the target), or
         // the partial elapsed for an early Confirm mid-count. Reps sets never have a running hold.
+        // Before the take-over question below (review 28): the sheet closes under it and its
+        // dismissal drops the hold, so a set logged after the answer had lost its time.
         if let hold = activeHold, hold.setID == set.id, !TrainingSessionModel.isCompleted(set) {
             let rowSuggestion = suggestion(for: exercise, set: set, on: day.date)
             store.model.setDuration(
@@ -27,6 +24,11 @@ extension TrainingSessionScreen {
                 suggestion: rowSuggestion
             )
             activeHold = nil
+        }
+        // Issue #509: taking another day's running stopwatch asks first; the set waits.
+        if completing, !confirmedTakeOver, firstSetTakesOver {
+            pendingTakeOver = SetLogTarget(setID: set.id, exerciseID: exercise.id)
+            return
         }
         // Issue #509: logging (not reopening) a set arms the stopwatch if it isn't yet, and
         // issue #268: the first set on a stopwatch that already ran marks its time. Both are
@@ -46,7 +48,7 @@ extension TrainingSessionScreen {
             CapyHaptics.play(CapyHaptics.moment(for: cue))
         }
         if let record = outcome.newRecord {
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(CapyTheme.Motion.tap) {
                 pendingOneRMPrompt = OneRMPrompt(
                     exerciseId: record.exerciseId, exerciseName: record.exerciseName,
                     newValue: record.newValue, currentValue: record.currentValue,
@@ -172,7 +174,7 @@ extension TrainingSessionScreen {
                 : IOSFormat.weight(weight, unit: unit)
             return position + " · \(text) \(unit.unitLabel) × \(values.reps)"
         }
-        return position + " · " + String(localized: "\(values.reps) reps")
+        return position + " · " + CountText.reps(values.reps)
     }
 
     // MARK: - Tap to log (issue #508)
@@ -219,11 +221,11 @@ extension TrainingSessionScreen {
         let logged = QuickLoggedSet(
             setID: set.id, exerciseID: exercise.id, current: shownBefore, previous: previousBefore
         )
-        withAnimation(.easeOut(duration: 0.2)) { quickLogged = logged }
+        withAnimation(CapyTheme.Motion.tap) { quickLogged = logged }
         Task {
             try? await Task.sleep(for: .seconds(4))
             if quickLogged == logged {
-                withAnimation(.easeOut(duration: 0.2)) { quickLogged = nil }
+                withAnimation(CapyTheme.Motion.tap) { quickLogged = nil }
             }
         }
     }
@@ -238,7 +240,7 @@ extension TrainingSessionScreen {
             quickLogged = nil
             return
         }
-        withAnimation(.easeOut(duration: 0.2)) { quickLogged = nil }
+        withAnimation(CapyTheme.Motion.tap) { quickLogged = nil }
         // A queued record celebration came from this very set; dropping the set drops it too.
         pendingOneRMPrompt = nil
         toggleCompleted(set, exercise: exercise)
@@ -269,7 +271,7 @@ extension TrainingSessionScreen {
             ),
             profile: profile, in: makeCtx()
         )
-        withAnimation(.easeOut(duration: 0.2)) { pendingOneRMPrompt = nil }
+        withAnimation(CapyTheme.Motion.tap) { pendingOneRMPrompt = nil }
     }
 }
 

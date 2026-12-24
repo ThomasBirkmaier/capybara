@@ -77,11 +77,22 @@ struct SnapWheel<Value: Hashable>: View {
                 if !rows.contains(newValue) { rows = values }
                 position = newValue
             }
-            // The initial scroll position alone left the wheel resting two rows off the staged
-            // value in the simulator (6 under the center line for a staged 8). Once the wheel is
-            // laid out at its height, the staged row is put under the line again.
+            // A row the lazy stack hasn't laid out yet lands two rows off the line (6 under it for
+            // a staged 8), at the first scroll position and at a scroll to it alike. From there
+            // the row is laid out, so a resting wheel that shows another row than the staged one
+            // scrolls once more and lands on it (issue #1133: at the accessibility sizes the one
+            // repair came too early).
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                (geometry.contentOffset.y + geometry.contentInsets.top) / Self.rowHeight
+            } action: { _, rowUnderLine in
+                centerSelection(reader, rowUnderLine: rowUnderLine)
+            }
             .task(id: proxy.size.height) {
                 guard phase == .idle else { return }
+                reader.scrollTo(selection, anchor: .center)
+                // Again when the rows around it stand, should no change of the offset tell.
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled, phase == .idle else { return }
                 reader.scrollTo(selection, anchor: .center)
             }
             .capyHaptic(.wheelDetent, trigger: position)
@@ -110,6 +121,13 @@ struct SnapWheel<Value: Hashable>: View {
             @unknown default: break
             }
         }
+    }
+
+    /// A resting wheel shows the staged value: brings its row under the line when another is there.
+    private func centerSelection(_ reader: ScrollViewProxy, rowUnderLine: CGFloat) {
+        guard phase == .idle, let index = rows.firstIndex(of: selection),
+              abs(rowUnderLine - CGFloat(index)) > 0.5 else { return }
+        reader.scrollTo(selection, anchor: .center)
     }
 
     /// How many rows `value` sits from the one under the center line (the one in the athlete's

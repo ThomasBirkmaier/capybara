@@ -20,4 +20,4 @@ derives-from:
   - { id: 470d9fd5-9299-4d06-80d9-20d8c982dca7, version: n2:9c471f34e90cd1c6, title: See my progress against my focus }
 ---
 
-In Progress the app SHALL show for each main lift its current estimate, the best of the last six weeks and its best ever, and for the bike its FTP estimate and 20-minute bests and the weekly target over twelve weeks.
+In Progress the app SHALL show for each main lift its current estimate, the best of the last six weeks and its best ever, and for the bike its FTP estimate and 20-minute bests. Behind the card's info button it SHALL show in how many of the last twelve weeks each weekly target was met.

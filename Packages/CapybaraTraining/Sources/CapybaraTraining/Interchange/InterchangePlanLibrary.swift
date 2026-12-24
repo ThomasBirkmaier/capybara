@@ -73,6 +73,9 @@ nonisolated public struct InterchangePlanLibrary: Equatable, Sendable {
     /// Issue #720: the athlete's 1RM snapshots (Progress › 1-rep maxes), so the preview of a
     /// replaced block shows the 1RMs the import will freeze. Empty where unknown (MCP server).
     public var oneRepMaxSnapshots: [OneRepMaxSnapshot]
+    /// Issue #1062: the newest ridden target per workout (comparison code), which a plan's ride
+    /// is checked against. Empty where nothing was ridden.
+    public var lastRiddenTargets: [String: RideTargetCheck.Ridden]
 
     /// One 1RM snapshot as plain values.
     nonisolated public struct OneRepMaxSnapshot: Equatable, Sendable {
@@ -92,18 +95,39 @@ nonisolated public struct InterchangePlanLibrary: Equatable, Sendable {
         public var lastDay: Date
         /// Issue #720: the block's id; nil for a span that isn't a stored block (a history file's).
         public var id: UUID?
+        /// Review import 4: the block is closed, so only its trained days still hold their dates.
+        public var isClosed = false
+        /// For a closed block: its last strength day that was trained (started, done or skipped);
+        /// nil when none was.
+        public var lastTrainedDay: Date?
 
-        public init(name: String, firstDay: Date, lastDay: Date, id: UUID? = nil) {
+        public init(
+            name: String, firstDay: Date, lastDay: Date, id: UUID? = nil, isClosed: Bool = false,
+            lastTrainedDay: Date? = nil
+        ) {
             self.name = name
             self.firstDay = firstDay
             self.lastDay = lastDay
             self.id = id
+            self.isClosed = isClosed
+            self.lastTrainedDay = lastTrainedDay
         }
 
-        /// The span of `dates`, nil without any.
-        public static func of(name: String, dates: [Date], id: UUID? = nil) -> BlockSpan? {
+        /// The last day a revision of another block may not move a day onto: the last strength
+        /// day, or for a closed block its last trained one ("Close block" leaves the open days
+        /// behind, which no longer hold their dates). Nil: the block holds none.
+        public var heldLastDay: Date? { isClosed ? lastTrainedDay : lastDay }
+
+        /// The span of `dates`, nil without any. `trainedDates` (those of `dates` that were
+        /// trained) are given for a closed block.
+        public static func of(
+            name: String, dates: [Date], id: UUID? = nil, closedWithTrainedDates trainedDates: [Date]? = nil
+        ) -> BlockSpan? {
             guard let first = dates.min(), let last = dates.max() else { return nil }
-            return BlockSpan(name: name, firstDay: first, lastDay: last, id: id)
+            return BlockSpan(
+                name: name, firstDay: first, lastDay: last, id: id, isClosed: trainedDates != nil,
+                lastTrainedDay: trainedDates?.max()
+            )
         }
     }
 
@@ -112,8 +136,9 @@ nonisolated public struct InterchangePlanLibrary: Equatable, Sendable {
         oneRepMaxExerciseIDs: Set<UUID> = [], customRideTemplates: [RideTemplate] = [],
         powerProfile: PowerProfile? = nil, athlete: InterchangeAthlete? = nil, blockSpans: [BlockSpan] = [],
         plannedRideTemplateDays: [String: Int] = [:], existingBlocks: [ExistingBlock] = [],
-        oneRepMaxSnapshots: [OneRepMaxSnapshot] = []
+        oneRepMaxSnapshots: [OneRepMaxSnapshot] = [], lastRiddenTargets: [String: RideTargetCheck.Ridden] = [:]
     ) {
+        self.lastRiddenTargets = lastRiddenTargets
         self.existingBlocks = existingBlocks
         self.oneRepMaxSnapshots = oneRepMaxSnapshots
         self.athlete = athlete
@@ -196,8 +221,14 @@ extension InterchangePlanLibrary {
             athlete: InterchangeAthlete(profile),
             // The free-rides container holds rides only and spans any dates.
             blockSpans: ownBlocks.filter { !$0.holdsFreeRides }.compactMap { block in
-                BlockSpan.of(
-                    name: block.name, dates: block.allDays.filter { !$0.isCycling }.map(\.date), id: block.id
+                let strength = block.allDays.filter { !$0.isCycling }
+                return BlockSpan.of(
+                    name: block.name, dates: strength.map(\.date), id: block.id,
+                    closedWithTrainedDates: BlockLifecycle.isClosed(block.lifecycleCandidate)
+                        ? strength.filter { day in
+                            day.status != .planned || day.startedAt != nil
+                                || day.exercises.flatMap(\.loggedSets).contains(where: \.holdsRecordedValue)
+                        }.map(\.date) : nil
                 )
             },
             plannedRideTemplateDays: Self.plannedTemplateDays(
@@ -208,8 +239,26 @@ extension InterchangePlanLibrary {
             existingBlocks: ownBlocks.filter { !$0.holdsFreeRides }.map { ExistingBlock($0) },
             oneRepMaxSnapshots: ownSnapshots.map {
                 OneRepMaxSnapshot(effectiveDate: $0.effectiveDate, oneRepMaxes: $0.oneRepMaxes)
-            }
+            },
+            lastRiddenTargets: lastRiddenTargets(ownBlocks.flatMap(\.allDays))
         )
+    }
+
+    /// Issue #1062: the newest ridden target per workout among `days` — rides done with a result,
+    /// their segments as they were ridden with the day's form taken out.
+    @MainActor
+    public static func lastRiddenTargets(_ days: [TrainingDay]) -> [String: RideTargetCheck.Ridden] {
+        RideTargetCheck.lastRidden(days.compactMap { day -> RideTargetCheck.RiddenRide? in
+            guard day.isCycling, day.status == .completed, day.rideResult != nil,
+                  let key = RideHistory.key(of: day) else { return nil }
+            let code = RideHistory.unitCode(ofKey: key)
+            // Issue #1112: a ride in watts (no template) has no references and keeps its targets.
+            let segments = RideTargetCheck.withoutForm(
+                day.rideSegments, references: day.rideTemplate?.segments.map { $0.power?.reference } ?? [],
+                scaling: day.rideScaling?.scaling
+            )
+            return RideTargetCheck.RiddenRide(code: code, date: RideHistory.riddenAt(day), segments: segments)
+        })
     }
 
     /// Counts each template id (review M3).

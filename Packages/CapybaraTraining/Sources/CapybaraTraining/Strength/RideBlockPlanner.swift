@@ -2,14 +2,15 @@ import Foundation
 import SwiftData
 
 /// Planning a ride block from the interval library (issue #465): library rides added to a
-/// block's weeks, swapped and removed, and a percentage per week ("W2 +2 %", "Deload −10 %"). Every ride stays relative to the power profile until
-/// it starts (`RideDayActions.stampStart`), so a profile change or the day's form always applies.
+/// block's weeks, swapped and removed, each with its own percentage (#1062). Every ride stays
+/// relative to the power profile until it starts (`RideDayActions.stampStart`), so a profile
+/// change or the day's form always applies.
 ///
 /// Rides sit on their own track beside the strength days (#446): at most one ride per date, a
 /// ride after a strength day on the same date.
 public enum RideBlockPlanner {
 
-    /// The week percentage's range and step (mockup: 1 % per tap, −20 … +10).
+    /// The range of a ride's own percentage (#1062), as a plan from Claude may set it.
     nonisolated public static let scaleRange = InterchangeRidePlan.scalePercentRange
 
     /// The seven dates of `cycle`'s week: from its first day's date (or `fallback`) on.
@@ -63,31 +64,36 @@ public enum RideBlockPlanner {
         return day
     }
 
-    /// Replaces a planned ride's unit with `template`. Its own percentage goes (it belonged to
-    /// the old unit); the week's stays.
+    /// Replaces a planned ride's unit with `template`. Its own percentage stays (issue #1062: the
+    /// ride's build-up in its week, which the new unit takes over).
     @MainActor
     public static func swapRide(_ day: TrainingDay, to template: RideTemplate, context: ModelContext) {
         guard isEditable(day) else { return }
         day.rideTemplateId = template.id
         day.rideName = template.name
-        day.ridePlanPercent = nil
         day.rideSegments = []
         context.saveChanges()
     }
 
-    /// Deletes a planned ride.
+    /// Deletes a planned ride. Returns the calendar entry it was linked to, for the app to remove
+    /// (review 57): `CalendarSync` only walks days that still exist.
     @MainActor
-    public static func removeRide(_ day: TrainingDay, context: ModelContext) {
-        guard isEditable(day) else { return }
+    @discardableResult
+    public static func removeRide(_ day: TrainingDay, context: ModelContext) -> [String] {
+        guard isEditable(day) else { return [] }
+        let eventIdentifiers = [day.calendarEventIdentifier].compactMap { $0 }
         context.delete(day)
         context.saveChanges()
+        return eventIdentifiers
     }
 
-    /// Sets the week's percentage, within `scaleRange`; 0 is stored as none.
+    /// Issue #1062: sets a planned library ride's own percentage, within `scaleRange`; 0 is
+    /// stored as none. A started or ridden ride, or one in watts, keeps its own.
     @MainActor
-    public static func setScale(_ percent: Int, on cycle: TrainingCycle, context: ModelContext) {
-        let clamped = min(scaleRange.upperBound, max(scaleRange.lowerBound, percent))
-        cycle.rideScalePercent = clamped == 0 ? nil : clamped
+    public static func setRidePercent(_ percent: Int, on day: TrainingDay, context: ModelContext) {
+        guard isEditable(day), day.rideTemplateId != nil else { return }
+        let clamped = InterchangeRidePlan.clampedPercent(percent)
+        day.ridePlanPercent = clamped == 0 ? nil : clamped
         context.saveChanges()
     }
 

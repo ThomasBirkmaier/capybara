@@ -109,8 +109,7 @@ extension ClaudeExchangeController {
     func scanForPlans(returningToForeground: Bool = false) -> Task<Void, Never>? {
         guard isEnabled else { return nil }
         if returningToForeground {
-            discardedPlanFiles.removeAll()
-            unreadablePlanFiles.removeAll()
+            planFiles.returnToForeground()
         }
         if isScanningForPlans { return planScan }
         guard pendingPlan == nil, let folder = resolveFolder(),
@@ -163,8 +162,7 @@ extension ClaudeExchangeController {
         }
         for path in paths {
             guard pendingPlan == nil else { return }
-            guard !discardedPlanFiles.contains(path), !settledPlanFiles.contains(path),
-                  !unreadablePlanFiles.contains(path) else { continue }
+            guard planFiles.mayRead(path) else { continue }
             let directory = (path as NSString).deletingLastPathComponent
             guard let target = targets.first(where: { $0.directory == directory })?.target else { continue }
             let outcome = await Task.detached(priority: .utility) {
@@ -172,24 +170,26 @@ extension ClaudeExchangeController {
             }.value
             if case .failure(let error as FileLimits.TooLarge) = outcome {
                 // Issue #892: never read; set aside with the reason, so it isn't tried at every launch.
-                settledPlanFiles.insert(path)
+                planFiles.settle(path, contentHash: nil)
                 lastError = error.localizedDescription
                 moveFolderPlan(at: path, to: InterchangeFolderLayout.rejectedDirectory, errorsReport: lastError)
                 continue
             }
             guard case .success(let data) = outcome else {
-                unreadablePlanFiles.insert(path)
+                planFiles.markUnreadable(path)
                 continue
             }
+            // Review import 1: a file of the same name with other content is a new plan.
+            guard planFiles.offers(path, contentHash: Self.contentHash(of: data)) else { continue }
             let name = (path as NSString).lastPathComponent
             let pending = evaluate(data, fileName: name, source: .folder(path: path), target: target)
             if case .rejected(let errors, _) = pending.verdict {
                 // Not (complete) JSON: maybe mid-sync — retry later instead of rejecting.
                 if errors.contains(where: { $0.code == .unreadableFile }) {
-                    unreadablePlanFiles.insert(path)
+                    planFiles.markUnreadable(path)
                     continue
                 }
-                settledPlanFiles.insert(path)
+                planFiles.settle(path, contentHash: pending.contentHash)
                 moveFolderPlan(at: path, to: InterchangeFolderLayout.rejectedDirectory, errorsReport: pending.report)
             }
             guard pendingPlan == nil else { return }
@@ -504,7 +504,7 @@ extension ClaudeExchangeController {
     private func settle(_ pending: PendingClaudePlan) {
         Self.rememberImported(pending.contentHash)
         if case .folder(let path) = pending.source {
-            settledPlanFiles.insert(path)
+            planFiles.settle(path, contentHash: pending.contentHash)
             offersNextPlan = true
             moveFolderPlan(at: path, to: InterchangeFolderLayout.importedDirectory, errorsReport: nil)
         }
@@ -518,7 +518,7 @@ extension ClaudeExchangeController {
     func discardPendingPlan() {
         guard let pending = pendingPlan else { return }
         if case .folder(let path) = pending.source {
-            discardedPlanFiles.insert(path)
+            planFiles.discard(path, contentHash: pending.contentHash)
             // A rejected file already moved to `Plans/Rejected/`; closing its report moves on.
             if case .rejected = pending.verdict { offersNextPlan = true }
         }
@@ -688,7 +688,7 @@ extension ClaudeExchangeController {
     // MARK: - Files
 
     /// Moves a settled folder file to `Plans/Imported/` or `Plans/Rejected/` off the main actor. A failed move
-    /// only means the file stays; `settledPlanFiles` already keeps this run from offering it again.
+    /// only means the file stays; `planFiles` already keeps this run from offering it again.
     private func moveFolderPlan(at path: String, to subfolder: String, errorsReport: String?) {
         guard let folder = resolveFolder() else { return }
         Task { [weak self] in
@@ -699,7 +699,10 @@ extension ClaudeExchangeController {
                     )
                 }
             }.value
-            guard case .failure(let error) = outcome else { return }
+            guard case .failure(let error) = outcome else {
+                self?.planFiles.movedOut(path)
+                return
+            }
             self?.lastError = String(
                 localized: "The plan \(path) couldn't be moved to \(subfolder)/: \(error.localizedDescription)"
             )

@@ -15,9 +15,12 @@ import CapybaraTraining
 struct StrengthSessionOverview: View {
     let day: TrainingDay
     /// The weight range planned for a set, to tell whether a done set departed from its plan.
+    /// Reopen sits in the screen's ⋯ menu (issue #1095).
     let suggestion: (PlannedExercise, LoggedSet) -> WeightSuggestion.Range?
-    /// Reopens a finished day; nil on History's read-only route, which can't.
-    var onReopen: (() -> Void)?
+    /// Issue #1092: the session was finished on this screen just now, so the check draws itself
+    /// and the cards come up one after the other, once; opened later, the page stands as it is
+    /// (design language §8).
+    var playsEntrance = false
 
     @Query private var allPhysiology: [StrengthSnapshot]
     @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
@@ -28,6 +31,9 @@ struct StrengthSessionOverview: View {
 
     @State private var summary: StrengthSessionSummary.Summary?
     @State private var shown = false
+    @State private var checkShown = false
+    /// The cards stand unless the entrance plays.
+    private var isShown: Bool { shown || !playsEntrance }
 
     private var snapshots: [StrengthSnapshot] {
         let profileID = day.cycle?.block?.profile?.id
@@ -43,18 +49,21 @@ struct StrengthSessionOverview: View {
             VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                 header
                 if isFinished, let summary {
-                    Text(text.headline(summary.headline))
-                        .font(.capyRowTitle)
-                        .foregroundStyle(CapyTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .overviewAppear(0, shown, reduceMotion)
-                    tiles(summary).overviewAppear(1, shown, reduceMotion)
+                    HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                        finishMark
+                        Text(text.headline(summary.headline))
+                            .font(.capyRowTitle)
+                            .foregroundStyle(CapyTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .overviewAppear(0, isShown, reduceMotion)
+                    tiles(summary).overviewAppear(1, isShown, reduceMotion)
                     if !summary.records.isEmpty {
-                        recordsCard(summary.records).overviewAppear(2, shown, reduceMotion)
+                        recordsCard(summary.records).overviewAppear(2, isShown, reduceMotion)
                     }
                 }
                 // The tiles carry the duration of a finished day; History's other days keep it here.
-                SessionStatsStrip(day: day, showsDuration: !isFinished, insetsHorizontally: false)
+                SessionStatsStrip(day: day, showsDuration: !isFinished)
                 exerciseCards
                 // Issue #521: the block's last session leads to its review.
                 BlockEndCard(day: day)
@@ -64,10 +73,12 @@ struct StrengthSessionOverview: View {
         }
         .onAppear {
             refresh()
-            if reduceMotion {
+            if reduceMotion || !playsEntrance {
                 shown = true
+                checkShown = true
             } else {
-                withAnimation(.easeOut(duration: 0.4)) { shown = true }
+                withAnimation(CapyTheme.Motion.move) { shown = true }
+                withAnimation(CapyTheme.Motion.move.delay(0.1)) { checkShown = true }
             }
         }
         // A reopen and a new finish change the figures; nothing else on a completed day does.
@@ -77,26 +88,28 @@ struct StrengthSessionOverview: View {
 
     // MARK: - Header (issue #1032)
 
-    /// The head every day page shares, with Reopen at the end of the date line.
+    /// Issue #1092: the finished session's check beside its result. Right after "Finish" it draws
+    /// itself, once; opened later it stands (design language §7, §8).
+    private var finishMark: some View {
+        ZStack {
+            if checkShown || !playsEntrance {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.capyRowTitle)
+                    .foregroundStyle(CapyTheme.accentText)
+                    .transition(.symbolEffect(.drawOn))
+            }
+        }
+        .frame(width: 20)
+        .accessibilityHidden(true)
+    }
+
+    /// The head every day page shares; Reopen is in the screen's ⋯ menu (issue #1095), as on a ride.
     private var header: some View {
         DayPageHeader(
             date: day.date, kind: String(localized: "Strength"), week: day.cycle?.name,
             title: DayHeading.strengthName(of: day).text,
             chips: DayHeading.trainedFigures(of: day).chips(unit: prefs.unit)
-        ) {
-            if isFinished, let onReopen {
-                Button(action: onReopen) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.capyCardTitle)
-                        .foregroundStyle(CapyTheme.accentText)
-                        .frame(width: CapyTheme.minTarget, height: CapyTheme.minTarget)
-                        .background(CapyTheme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Reopen"))
-            }
-        }
+        )
     }
 
     private func refresh() {
@@ -129,10 +142,11 @@ struct StrengthSessionOverview: View {
 
     private func exerciseCard(_ slot: PlannedExercise, lift: StrengthSessionSummary.MainLift?) -> some View {
         let content = SetTableContent(exercise: slot, unit: prefs.unit)
+        let table = content.doneTable { suggestion(slot, $0) }
         return SetTableCard(
             name: content.name, accent: content.accent, shortForm: content.doneShortForm,
-            columns: content.columns, rows: content.doneRows { suggestion(slot, $0) },
-            tags: content.tags, isDimmed: content.isSkipped
+            columns: content.columns, rows: table.rows,
+            tags: content.tags, isDimmed: content.isSkipped, sharedPlanNote: table.sharedPlanNote
         ) {
             if let lift { liftFoot(lift) }
         }
@@ -219,16 +233,16 @@ struct StrengthSessionOverview: View {
     private func tiles(_ summary: StrengthSessionSummary.Summary) -> some View {
         CapyCard {
             CapyTileRow {
-                CapyFigure(
-                    title: String(localized: "Duration"),
-                    value: summary.durationSeconds.map { IOSFormat.stopwatch($0) } ?? "—"
-                )
+                // Issue #1095: no "Duration –" tile for a day without a time.
+                if let duration = summary.durationSeconds {
+                    CapyFigure(title: String(localized: "Duration"), value: IOSFormat.stopwatch(duration))
+                }
                 CapyFigure(
                     title: String(localized: "Plan"),
                     value: summary.planCompletion.map { IOSFormat.wholePercent($0) } ?? "—"
                 )
-                CapyFigure(title: String(localized: "Hard sets"), value: "\(summary.hardSets)")
-                CapyFigure(title: String(localized: "Records"), value: "\(summary.records.count)")
+                CapyFigure(title: CountCaption.hardSets(summary.hardSets), value: "\(summary.hardSets)")
+                CapyFigure(title: CountCaption.records(summary.records.count), value: "\(summary.records.count)")
             }
         }
     }
@@ -328,10 +342,11 @@ struct StrengthSummaryText {
 }
 
 private extension View {
-    /// Staggered fade-in of the overview's cards, as on the ride overview.
+    /// Issue #1092: the cards rise one after the other with the one spring, only on the entrance,
+    /// as on the ride overview.
     func overviewAppear(_ index: Int, _ shown: Bool, _ reduceMotion: Bool) -> some View {
         opacity(shown ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 12)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(Double(index) * 0.06), value: shown)
+            .animation(reduceMotion ? nil : CapyTheme.Motion.move.delay(Double(index) * 0.06), value: shown)
     }
 }

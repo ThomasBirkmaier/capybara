@@ -209,14 +209,14 @@ struct TrainingSessionModelDefaultsTests {
 @MainActor
 struct TrainingSessionModelMutationTests {
 
-    @Test("setWeight rounds to 2 decimals, clamps at 0 and marks the set touched")
+    @Test("setWeight rounds to 4 decimals, clamps at 0 and marks the set touched")
     func sr_ad78b3c0_ak_yjp7_setWeightRoundsAndClamps() {
         let exercise = Fixtures.exercise(sets: 1)
         let set = Fixtures.addSet(to: exercise, index: 0)
         let model = TrainingSessionModel()
 
-        model.setWeight(12.345, set: set, exercise: exercise, suggestion: nil)
-        #expect(model.pending[set.id]?.weight == 12.35)
+        model.setWeight(12.345_67, set: set, exercise: exercise, suggestion: nil)
+        #expect(model.pending[set.id]?.weight == 12.3457)
         #expect(model.touched.contains(set.id))
 
         model.setWeight(-5, set: set, exercise: exercise, suggestion: nil)
@@ -481,36 +481,14 @@ struct TrainingSessionModelDisplayTests {
         #expect(TrainingSessionModel.position(of: LoggedSet(), in: exercise) == nil)
     }
 
-    @Test("completedSetProgress reports the number actually completed out of the row count")
-    func sr_fd85c76d_ak_c9jw_completedSetProgressReportsCompletedAndTotal() {
+    @Test("a trained day shows a logged set as done and a set not logged by its number, without values")
+    func sr_fd85c76d_ak_kntk_trainedRowsHideSetsNotLogged() {
         let exercise = Fixtures.exercise(sets: 3)
         Fixtures.addSet(to: exercise, index: 0, weight: 100)
         Fixtures.addSet(to: exercise, index: 1)
-        Fixtures.addSet(to: exercise, index: 2)
+        Fixtures.addSet(to: exercise, index: 2, weight: 90)
 
-        let progress = TrainingSessionModel.completedSetProgress(for: exercise)
-        #expect(progress.completed == 1)
-        #expect(progress.total == 3)
-    }
-
-    @Test("completedSetProgress falls back to 0/plannedSets when no sets are materialized")
-    func sr_fd85c76d_ak_c9jw_completedSetProgressFallsBackToPlannedSets() {
-        let exercise = Fixtures.exercise(sets: 4)
-
-        let progress = TrainingSessionModel.completedSetProgress(for: exercise)
-        #expect(progress.completed == 0)
-        #expect(progress.total == 4)
-    }
-
-    @Test("completedSetProgress reads all-done as total/total")
-    func sr_fd85c76d_ak_c9jw_completedSetProgressAllDone() {
-        let exercise = Fixtures.exercise(sets: 2)
-        Fixtures.addSet(to: exercise, index: 0, weight: 100)
-        Fixtures.addSet(to: exercise, index: 1, weight: 90)
-
-        let progress = TrainingSessionModel.completedSetProgress(for: exercise)
-        #expect(progress.completed == 2)
-        #expect(progress.total == 2)
+        #expect(SetTable.trainedRows(of: exercise) == [.done, .notDone(number: 2), .done])
     }
 
     @Test("hasOpenSets is true when any exercise on the day still has an open set")
@@ -927,13 +905,13 @@ struct TrainingSessionModelPreviousWeekMemoTests {
         #expect(store.model.previousWeekSet(for: set1, exercise: planned)?.weight == 110)
         #expect(store.model.previousWeekSet(for: set2, exercise: planned)?.weight == 120)
 
-        // Deleting the first row reindexes the survivors to setIndex 0/1 — their previous-week
-        // counterparts shift with them; stale memo entries would keep showing 110/120.
+        // Deleting the first row reindexes the survivors to setIndex 0/1, but they still stand for
+        // planned sets 2 and 3 (review 17), so last week's counterparts stay 110/120.
         store.deleteSet(set0, exercise: planned, in: ctx)
         #expect(set1.setIndex == 0)
         #expect(set2.setIndex == 1)
-        #expect(store.model.previousWeekSet(for: set1, exercise: planned)?.weight == 100)
-        #expect(store.model.previousWeekSet(for: set2, exercise: planned)?.weight == 110)
+        #expect(store.model.previousWeekSet(for: set1, exercise: planned)?.weight == 110)
+        #expect(store.model.previousWeekSet(for: set2, exercise: planned)?.weight == 120)
 
         // Undo re-inserts at the original position and reindexes back to 0/1/2 — the memo must
         // drop again so the shifted-back rows resolve to their original counterparts.

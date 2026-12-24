@@ -63,7 +63,7 @@ struct StorageErrorView: View {
                                 .fill(CapyTheme.caution.opacity(0.14))
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 let files = PersistenceController.storeFiles
                 if !files.isEmpty {
                     ShareLink(items: files) {

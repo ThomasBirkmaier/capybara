@@ -107,13 +107,14 @@ struct ExerciseWeightStepTests {
     func sr_cb13556d_ak_qf1q_tonnageUsesOwnStep() throws {
         let fixture = try makeFixture()
         fixture.lift.weightStepKg = 5
-        let mid = try #require(
-            WeightSuggestion.range(oneRM: 100, reps: 5, targetRPE: 8, increment: 5)?.mid
-        )
+        // Each set after the ones before it (issue #1091), every one on the 5 kg grid.
+        let mids = try (0..<3).map {
+            try #require(WeightSuggestion.range(oneRM: 100, reps: 5, targetRPE: 8, increment: 5, priorSets: $0)?.mid)
+        }
         let tonnage = TonnageDistribution.plannedTonnage(
             fixture.planned, allMetrics: [fixture.lift], snapshot: fixture.snapshot, increment: 2.5
         )
-        #expect(tonnage == 3 * 5 * mid)
+        #expect(tonnage == mids.reduce(0.0) { $0 + 5 * $1 })
     }
 
     // MARK: - Picker choices

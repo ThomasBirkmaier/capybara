@@ -7,7 +7,7 @@ import Foundation
 /// writes the file. It is the only writer: the app only reads the notebook.
 public struct CoachNotesTools {
     /// The notebook's sections, as a change names them.
-    public static let sections = ["issues", "agreements", "decisions", "week", "preferences"]
+    public static let sections = ["issues", "agreements", "decisions", "week", "preferences", "journal"]
 
     public let folder: ExchangeFolder
     public let calendar: Calendar
@@ -21,33 +21,6 @@ public struct CoachNotesTools {
 
     // MARK: - Reading
 
-    /// `coach_notes`: the notebook as it reads, or a note that there is none yet.
-    public func read() throws(ExchangeError) -> JSONValue {
-        guard let stored = try load() else {
-            return .object([
-                "exists": false,
-                "hint": """
-                    No notebook yet. When you learn something worth remembering (work week, complaints, \
-                    agreements), propose the entry and save it with update_coach_notes after the athlete's yes.
-                    """
-            ])
-        }
-        guard stored.isOwn else {
-            return .object(["exists": false, "hint": .string(Self.foreignMessage)])
-        }
-        do {
-            var result = try JSONValue.decode(stored.notes.encoded(timeZone: calendar.timeZone))
-            if stored.unreadableEntries > 0, case .object(var members) = result {
-                members["unreadableEntries"] = .integer(stored.unreadableEntries)
-                members["hint"] = .string(Self.unreadableMessage(stored.unreadableEntries))
-                result = .object(members)
-            }
-            return result
-        } catch {
-            throw ExchangeError("Could not encode the notebook: \(error.localizedDescription)")
-        }
-    }
-
     /// The notebook file as it reads, and what stands in the way of changing it.
     struct Stored {
         var notes: CoachNotes
@@ -55,6 +28,8 @@ public struct CoachNotesTools {
         var isOwn: Bool
         /// Entries in the file that the lenient reader left out; saving would delete them.
         var unreadableEntries: Int
+        /// The file's size.
+        var bytes: Int
     }
 
     static let foreignMessage = """
@@ -71,6 +46,9 @@ public struct CoachNotesTools {
 
     /// The notebook in the folder; nil without one.
     func load() throws(ExchangeError) -> Stored? {
+        // Without a readable export nobody knows whose folder this is, and a missing folder is no
+        // missing notebook (review finding mcp 13).
+        let athlete = try folder.loadContext().profile.id
         guard FileManager.default.fileExists(atPath: file.path) else {
             if FileManager.default.fileExists(atPath: ExchangeFolder.iCloudPlaceholder(for: file).path) {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: file)
@@ -80,14 +58,13 @@ public struct CoachNotesTools {
             }
             return nil
         }
-        // Without a readable export nobody knows whose folder this is.
-        let athlete = try folder.loadContext().profile.id
         do {
             let data = try Data(contentsOf: file)
             let notes = try CoachNotes.decode(data)
             return Stored(
                 notes: notes, isOwn: notes.athleteId == nil || notes.athleteId == athlete,
-                unreadableEntries: Self.entryCount(inFile: data) - Self.entryCount(in: notes)
+                unreadableEntries: Self.entryCount(inFile: data) - Self.entryCount(in: notes),
+                bytes: data.count
             )
         } catch CoachNotes.ReadError.unsupported(let version) {
             throw ExchangeError("""
@@ -107,7 +84,7 @@ public struct CoachNotesTools {
     private static func entryCount(inFile data: Data) -> Int {
         guard let raw = try? JSONValue.decode(data) else { return 0 }
         var count = 0
-        for section in ["issues", "agreements", "decisions"] {
+        for section in ["issues", "agreements", "decisions", "journal"] {
             if case .array(let entries)? = raw[section] { count += entries.count }
         }
         for section in ["week", "preferences"] {
@@ -117,7 +94,7 @@ public struct CoachNotesTools {
     }
 
     private static func entryCount(in notes: CoachNotes) -> Int {
-        notes.issues.count + notes.agreements.count + notes.decisions.count
+        notes.issues.count + notes.agreements.count + notes.decisions.count + notes.journal.count
             + (notes.week == nil ? 0 : 1) + (notes.preferences == nil ? 0 : 1)
     }
 
@@ -140,7 +117,7 @@ public struct CoachNotesTools {
         }
         var edit = CoachNotesEdit(
             original: stored?.notes ?? CoachNotes(updatedAt: now), now: now,
-            today: ExchangeDates.day(now, calendar: calendar)
+            today: ExchangeDates.day(now, calendar: calendar), calendar: calendar
         )
         for change in changes {
             try edit.apply(change)
@@ -152,15 +129,12 @@ public struct CoachNotesTools {
         var notes = edit.notes
         notes.updatedAt = now
         notes.athleteId = athlete
-        let problems = CoachNotesValidator.problems(in: notes, calendar: calendar)
-        guard problems.isEmpty else {
-            return .object([
-                "saved": false,
-                "reason": "The notebook would break its limits and was not saved. Fix every problem and send again.",
-                "problems": .array(problems.map { JSONValue.string("\($0.path): \($0.message)") })
-            ])
+        let data: Data
+        switch try saving(notes) {
+        case .data(let encoded): data = encoded
+        case .refused(let answer): return answer
         }
-        try write(notes)
+        try write(data)
         return .object([
             "saved": true,
             "changed": .array(edit.changed.map(JSONValue.string)),
@@ -168,14 +142,48 @@ public struct CoachNotesTools {
         ])
     }
 
-    private func write(_ notes: CoachNotes) throws(ExchangeError) {
+    private enum Saving {
+        case data(Data)
+        case refused(JSONValue)
+    }
+
+    /// The notebook's file contents, or the answer that says why it can't be saved.
+    private func saving(_ notes: CoachNotes) throws(ExchangeError) -> Saving {
+        let problems = CoachNotesValidator.problems(in: notes, calendar: calendar)
+        guard problems.isEmpty else {
+            return .refused(.object([
+                "saved": false,
+                "reason": "The notebook would break its limits and was not saved. Fix every problem and send again.",
+                "problems": .array(problems.map { JSONValue.string("\($0.path): \($0.message)") })
+            ]))
+        }
+        let data: Data
+        do {
+            data = try notes.encoded(timeZone: calendar.timeZone)
+        } catch {
+            throw ExchangeError("Could not encode the notebook: \(error.localizedDescription)")
+        }
+        // Issue #1073: the file size the app reads is the notebook's real bound.
+        guard data.count <= FileLimits.coachNotesBytes else {
+            return .refused(.object([
+                "saved": false,
+                "reason": .string("""
+                    The notebook would be \(data.count / 1024) KB, more than the \
+                    \(FileLimits.coachNotesBytes / 1024) KB the app reads. Remove old journal entries (coach_notes \
+                    with archive: true lists them) and send again.
+                    """)
+            ]))
+        }
+        return .data(data)
+    }
+
+    private func write(_ data: Data) throws(ExchangeError) {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.url.path, isDirectory: &isDirectory),
               isDirectory.boolValue else {
             throw ExchangeError("The athlete's folder \(folder.url.path) doesn't exist, so nothing was saved.")
         }
         do {
-            let data = try notes.encoded(timeZone: calendar.timeZone)
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true
             )
@@ -197,13 +205,20 @@ private struct CoachNotesEdit {
     let now: Date
     /// `yyyy-MM-dd`, the default for a new decision's date and a complaint resolved without one.
     let today: String
+    let calendar: Calendar
     var changed: [String] = []
+    /// Issue #1073: "section › id" of entries a change brought back from the archive.
+    var revived: Set<String> = []
+    /// Issue #1073: "issues › id" of open complaints past their recheck day that a change touched:
+    /// talking about one confirms it, so it keeps the new stamp even when nothing else differs.
+    var confirmed: Set<String> = []
 
-    init(original: CoachNotes, now: Date, today: String) {
+    init(original: CoachNotes, now: Date, today: String, calendar: Calendar) {
         self.original = original
         self.notes = original
         self.now = now
         self.today = today
+        self.calendar = calendar
     }
 
     mutating func settle() {
@@ -222,6 +237,7 @@ private struct CoachNotesEdit {
         if notes.preferences != original.preferences {
             changed.append(notes.preferences == nil ? "preferences (removed)" : "preferences")
         }
+        settle(\.journal, stamp: \.updatedAt, section: "journal")
     }
 
     private mutating func settle<Entry: Identifiable & Equatable>(
@@ -230,14 +246,21 @@ private struct CoachNotesEdit {
         let before = original[keyPath: list]
         for index in notes[keyPath: list].indices {
             var entry = notes[keyPath: list][index]
-            if let old = before.first(where: { $0.id == entry.id }) {
+            let key = "\(section) › \(entry.id)"
+            if let old = before.first(where: { $0.id == entry.id }), !confirmed.contains(key) {
                 entry[keyPath: stamp] = old[keyPath: stamp]
                 if entry == old {
                     notes[keyPath: list][index] = old
                     continue
                 }
             }
-            changed.append("\(section) › \(entry.id)")
+            if revived.contains(key) {
+                changed.append("\(key) (back from the archive)")
+            } else if confirmed.contains(key) {
+                changed.append("\(key) (confirmed)")
+            } else {
+                changed.append(key)
+            }
         }
         for old in before where !notes[keyPath: list].contains(where: { $0.id == old.id }) {
             changed.append("\(section) › \(old.id) (removed)")
@@ -260,6 +283,8 @@ private struct CoachNotesEdit {
             try decision(Self.entryID(change, section: section), fields, remove: remove)
         case "week":
             try week(fields, remove: remove)
+        case "journal":
+            try journal(change["id"], fields, remove: remove)
         default:
             try preferences(fields, remove: remove)
         }
@@ -280,12 +305,18 @@ private struct CoachNotesEdit {
     private mutating func issue(_ id: String, _ fields: CoachNotesFields, remove: Bool) throws(ExchangeError) {
         if remove { return try self.remove(id, from: \.issues, section: "issues") }
         let existing = notes.issues.first { $0.id == id }
+        let wasArchived = existing.map { !$0.isInView(today: today, calendar: calendar) } ?? false
+        if let currency = existing?.currency(today: today, calendar: calendar),
+           currency == .unconfirmed || currency == .lapsed {
+            confirmed.insert("issues › \(id)")
+        }
         var entry = existing ?? CoachNotes.Issue(id: id, title: "", status: .watch, summary: "", updatedAt: now)
         try fields.text("title", into: &entry.title)
         try fields.text("summary", into: &entry.summary)
         try fields.optionalText("since", into: &entry.since)
         try fields.optionalText("helps", into: &entry.helps)
         try fields.optionalText("check", into: &entry.check)
+        try fields.optionalText("recheckOn", into: &entry.recheckOn)
         try fields.optionalText("resolvedOn", into: &entry.resolvedOn)
         if let raw = fields.values["status"] {
             guard let status = raw.stringValue.flatMap(CoachNotes.IssueStatus.init(rawValue:)) else {
@@ -299,8 +330,55 @@ private struct CoachNotesEdit {
                 entry.resolvedOn = nil
             }
         }
+        if entry.status == .resolved {
+            // Issue #1073: nothing to recheck once it's over.
+            entry.recheckOn = nil
+            confirmed.remove("issues › \(id)")
+        } else {
+            try checkRecheck(entry, setNow: fields.values["recheckOn"] != nil)
+        }
         entry.updatedAt = now
+        // Review finding 35: a change that leaves an archived complaint archived would be lost from
+        // view, and a new complaint under an old id would inherit the old one's details.
+        if wasArchived {
+            guard entry.isInView(today: today, calendar: calendar), entry.status != .resolved else {
+                let title = existing?.title ?? id
+                throw ExchangeError("""
+                    issues › \(id) is archived (\(title), resolved \(existing?.resolvedOn ?? "earlier")). \
+                    For a new complaint pick a new id; to reopen this one send status limited or watch.
+                    """)
+            }
+            revived.insert("issues › \(id)")
+        }
         store(entry, in: \.issues)
+    }
+
+    /// Issue #1073: changing an open complaint confirms it, so its recheck day must lie ahead (on its
+    /// recheck day a complaint is unconfirmed again): from tomorrow to `Rules.maxRecheckDays` ahead.
+    /// Without one the default applies (`Rules.defaultRecheckDays` from now).
+    private func checkRecheck(_ entry: CoachNotes.Issue, setNow: Bool) throws(ExchangeError) {
+        guard let recheckOn = entry.recheckOn else { return }
+        let path = "issues › \(entry.id) › recheckOn"
+        guard CoachNotes.date(fromDay: recheckOn, calendar: calendar) != nil else {
+            throw ExchangeError("\(path) must be a day written yyyy-MM-dd.")
+        }
+        let latest = CoachNotes.day(today, adding: CoachNotes.Rules.maxRecheckDays, calendar: calendar) ?? today
+        let tomorrow = CoachNotes.day(today, adding: 1, calendar: calendar) ?? today
+        if recheckOn <= today {
+            throw ExchangeError(setNow
+                ? "\(path) must lie ahead. Pick a day from \(tomorrow) to \(latest)."
+                : """
+                    \(path) (\(recheckOn)) has come. Changing an open complaint confirms it: send a new \
+                    recheckOn (\(tomorrow) to \(latest)) or null for the default, \
+                    \(CoachNotes.Rules.defaultRecheckDays) days from now.
+                    """)
+        }
+        if setNow, recheckOn > latest {
+            throw ExchangeError("""
+                \(path) is more than \(CoachNotes.Rules.maxRecheckDays) days ahead. \
+                Ask again by \(latest) at the latest.
+                """)
+        }
     }
 
     private mutating func agreement(_ id: String, _ fields: CoachNotesFields, remove: Bool) throws(ExchangeError) {
@@ -309,7 +387,18 @@ private struct CoachNotesEdit {
         var entry = existing ?? CoachNotes.Agreement(id: id, text: "", since: today, updatedAt: now)
         try fields.text("text", into: &entry.text)
         try fields.optionalText("since", into: &entry.since)
+        try fields.optionalText("until", into: &entry.until)
         entry.updatedAt = now
+        if let existing, existing.hasEnded(today: today) {
+            // Review finding 35: only a change that brings it back into view is kept.
+            guard !entry.hasEnded(today: today) else {
+                throw ExchangeError("""
+                    agreements › \(id) ended on \(existing.until ?? "an earlier day") and is archived. \
+                    For a new agreement pick a new id; to bring this one back send a later until (or null).
+                    """)
+            }
+            revived.insert("agreements › \(id)")
+        }
         store(entry, in: \.agreements)
     }
 
@@ -320,8 +409,73 @@ private struct CoachNotesEdit {
         try fields.text("date", into: &entry.date)
         try fields.text("title", into: &entry.title)
         try fields.optionalText("reason", into: &entry.reason)
+        try fields.optionalBool("inPlan", into: &entry.inPlan)
+        try fields.optionalText("until", into: &entry.until)
+        try fields.limit("limit", into: &entry.limit)
         entry.updatedAt = now
+        if let existing, existing.hasEnded(today: today) {
+            guard !entry.hasEnded(today: today) else {
+                throw ExchangeError("""
+                    decisions › \(id) ended on \(existing.until ?? "an earlier day") and is archived. \
+                    For a new decision pick a new id; to bring this one back send a later until (or null).
+                    """)
+            }
+            revived.insert("decisions › \(id)")
+        }
         store(entry, in: \.decisions)
+    }
+
+    /// Issue #1073: a journal entry. Without an id a new one is added (`yyyy-MM-dd-n`), unless an
+    /// entry of the same day, kind and text is there already (a call sent twice adds nothing).
+    private mutating func journal(
+        _ rawID: JSONValue?, _ fields: CoachNotesFields, remove: Bool
+    ) throws(ExchangeError) {
+        var id: String?
+        if let rawID, !rawID.isNull {
+            guard let given = rawID.stringValue, CoachNotesValidator.isValidID(given) else {
+                throw ExchangeError("""
+                    A journal entry's "id" is lowercase letters, digits and hyphens, at most \
+                    \(CoachNotesValidator.Limits.idLength) characters; leave it out for a new entry.
+                    """)
+            }
+            id = given
+        }
+        if remove {
+            guard let id else { throw ExchangeError("Removing a journal entry needs its \"id\".") }
+            return try self.remove(id, from: \.journal, section: "journal")
+        }
+        let existing = id.flatMap { id in notes.journal.first { $0.id == id } }
+        var entry = existing ?? CoachNotes.JournalEntry(id: id ?? "", date: today, text: "", updatedAt: now)
+        try fields.text("date", into: &entry.date)
+        try fields.optionalText("kind", into: &entry.kind)
+        try fields.text("text", into: &entry.text)
+        try fields.optionalText("dayId", into: &entry.dayId)
+        try fields.optionalText("issueId", into: &entry.issueId)
+        try fields.figures("values", into: &entry.values)
+        guard CoachNotes.date(fromDay: entry.date, calendar: calendar) != nil else {
+            throw ExchangeError("journal › date must be a day written yyyy-MM-dd.")
+        }
+        guard entry.date <= today else {
+            throw ExchangeError("journal › date \(entry.date) lies ahead; the journal is about what happened.")
+        }
+        if id == nil {
+            if let twin = notes.journal.first(where: {
+                $0.date == entry.date && $0.kind == entry.kind && $0.text == entry.text
+            }) {
+                entry.id = twin.id
+            } else {
+                var number = 1
+                while notes.journal.contains(where: { $0.id == "\(entry.date)-\(number)" }) { number += 1 }
+                entry.id = "\(entry.date)-\(number)"
+            }
+            if let twin = notes.journal.first(where: { $0.id == entry.id }) {
+                entry.dayId = entry.dayId ?? twin.dayId
+                entry.issueId = entry.issueId ?? twin.issueId
+                entry.values = entry.values ?? twin.values
+            }
+        }
+        entry.updatedAt = now
+        store(entry, in: \.journal)
     }
 
     private mutating func remove<Entry: Identifiable>(
@@ -398,13 +552,14 @@ private struct CoachNotesEdit {
 }
 
 /// The `set` of one change: only fields its section has, read by type.
-private struct CoachNotesFields {
+struct CoachNotesFields {
     static let allowed: [String: [String]] = [
-        "issues": ["title", "status", "summary", "since", "helps", "check", "resolvedOn"],
-        "agreements": ["text", "since"],
-        "decisions": ["date", "title", "reason"],
+        "issues": ["title", "status", "summary", "since", "helps", "check", "recheckOn", "resolvedOn"],
+        "agreements": ["text", "since", "until"],
+        "decisions": ["date", "title", "reason", "inPlan", "until", "limit"],
         "week": ["days", "note"],
-        "preferences": ["likes", "avoids"]
+        "preferences": ["likes", "avoids"],
+        "journal": ["date", "kind", "text", "dayId", "issueId", "values"]
     ]
 
     let section: String
@@ -455,6 +610,39 @@ private struct CoachNotesFields {
         target = trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Issue #1062: sets `target` when the field is given; null clears it.
+    func optionalBool(_ key: String, into target: inout Bool?) throws(ExchangeError) {
+        guard let value = values[key] else { return }
+        if value.isNull {
+            target = nil
+            return
+        }
+        guard case .bool(let flag) = value else {
+            throw ExchangeError("\(section) › \(key) must be true, false or null.")
+        }
+        target = flag
+    }
+
+    /// Issue #1073: replaces `target` with the figures given (`{"pain": 2}`); null or `{}` clears them.
+    func figures(_ key: String, into target: inout [String: Double]?) throws(ExchangeError) {
+        guard let value = values[key] else { return }
+        if value.isNull {
+            target = nil
+            return
+        }
+        guard case .object(let members) = value else {
+            throw ExchangeError("\(section) › \(key) must be an object of numbers such as {\"pain\": 2}.")
+        }
+        var figures: [String: Double] = [:]
+        for (name, figure) in members {
+            guard let number = figure.doubleValue, number.isFinite else {
+                throw ExchangeError("\(section) › \(key) › \(name) must be a number.")
+            }
+            figures[name] = number
+        }
+        target = figures.isEmpty ? nil : figures
+    }
+
     /// Replaces `target` with the list given.
     func list(_ key: String, into target: inout [String]) throws(ExchangeError) {
         guard let value = values[key] else { return }
@@ -471,60 +659,4 @@ private struct CoachNotesFields {
         }
         target = texts
     }
-}
-
-// MARK: - Definitions
-
-extension CapybaraTools {
-    /// `coach_notes` and `update_coach_notes` (issue #662).
-    static let notebookTools: [Tool] = [
-        Tool(
-            name: "coach_notes",
-            description: """
-                The coach notebook (capybara.notes): what to remember about the athlete between conversations \
-                — complaints (issues), the usual work week, standing agreements, decisions from reviews and \
-                exercise preferences. Read it at the start of every conversation. The app shows the same file \
-                as "Coach notes".
-                """,
-            inputSchema: schema([:])
-        ),
-        Tool(
-            name: "update_coach_notes",
-            description: """
-                Changes single entries of the coach notebook and saves it (Coach/coach-notes.json in the \
-                athlete's folder); only after the athlete said yes. Each change names a section and what to \
-                set; only the fields given change, null clears an optional field. Texts are one line, in \
-                English. issues (id; title ≤ 40, status limited/watch/resolved, summary ≤ 200, since, helps \
-                ≤ 120, check ≤ 80, resolvedOn; at most 5 open, 12 in all), agreements (id; text ≤ 160, since; \
-                at most 8), decisions (id; date, title ≤ 100, reason ≤ 200; at most 40), week (days: mon…sun → \
-                office/home/free/other, note ≤ 160), preferences (likes, avoids: whole lists, at most 8 \
-                entries of ≤ 40). ids are short lowercase keys (left-knee); days are yyyy-MM-dd. Every broken \
-                limit comes back at once and nothing is saved.
-                """,
-            inputSchema: schema([
-                "changes": .object([
-                    "type": "array",
-                    "description": "The changes, applied in order.",
-                    "items": .object([
-                        "type": "object",
-                        "properties": .object([
-                            "section": .object([
-                                "type": "string",
-                                "enum": .array(CoachNotesTools.sections.map(JSONValue.string))
-                            ]),
-                            "id": property("string", "The entry's id (issues, agreements, decisions)."),
-                            "set": .object([
-                                "type": "object",
-                                "description": "The fields to set; a new id creates the entry."
-                            ]),
-                            "remove": property(
-                                "boolean", "Remove the entry (or the whole week or preferences) instead."
-                            )
-                        ]),
-                        "required": ["section"]
-                    ])
-                ])
-            ], required: ["changes"])
-        )
-    ]
 }

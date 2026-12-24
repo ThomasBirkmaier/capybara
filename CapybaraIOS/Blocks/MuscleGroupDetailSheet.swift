@@ -140,7 +140,7 @@ struct MuscleGroupDetailSheet: View {
                     content
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(Text("Shows this exercise's trend"))
             } else {

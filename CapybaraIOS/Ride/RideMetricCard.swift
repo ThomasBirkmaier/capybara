@@ -2,10 +2,10 @@ import SwiftUI
 import CapybaraTraining
 
 /// One metric card on the ride screen (issue #466, design spec §11): power, heart rate or
-/// cadence. Header: coloured symbol, name and source, target text. Middle: the number with its
-/// zone chip and status on the left, a quiet graph on the right (issue #932: power and heart rate
-/// as columns over the whole ride, cadence as the spread of the running segment). Bottom: the
-/// slim target bar from #448.
+/// cadence. Header: coloured symbol, name and source, status and zone chip. Middle: the number
+/// with its target large below it (issue #1144) on the left, a quiet graph on the right (issue
+/// #932: power and heart rate as columns over the whole ride, cadence as the spread of the running
+/// segment) that grows with the room the screen has. Bottom: the slim target bar from #448.
 ///
 /// Display only: the caller owns the `CorridorTracker` (value, state), the graph
 /// (`RideCardGraphModel`) and the zones (`TrainingZones`). Without zones (no power profile) the
@@ -18,8 +18,9 @@ struct RideMetricCard<Accessory: View>: View {
     var source: String?
     /// The planned target; nil = none.
     let target: TargetCorridor.Range?
-    /// Replaces the default "Target 250–270 W" (e.g. "· ERG 260", "· from plan").
-    var targetSuffix: String?
+    /// Replaces the target's range under the value: the one number the trainer holds ("260"), or
+    /// "off" without a target.
+    var targetText: String?
     /// The smoothed value; nil while there's no signal.
     let value: Double?
     let state: TargetCorridor.State
@@ -37,10 +38,15 @@ struct RideMetricCard<Accessory: View>: View {
     /// The accessory's ± for VoiceOver (swipe up/down on the card), since the card reads as one
     /// element: true = up. nil = not adjustable.
     var onAdjust: ((Bool) -> Void)?
-    /// Sits right of the target text in the header — the free ride's cadence ± (#464).
+    /// Sits at the header's right end — the free ride's cadence ± (#464).
     @ViewBuilder var accessory: () -> Accessory
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The graph beside the number: as low as it still reads, and as tall as it still looks calm.
+    /// Computed, since a generic type can't store a static.
+    private static var graphHeight: ClosedRange<CGFloat> { 72...180 }
 
     /// The heart rate's fixed zone scale (issue #836); nil for the other metrics and without zones.
     private var fixedScale: ClosedRange<Double>? {
@@ -55,9 +61,9 @@ struct RideMetricCard<Accessory: View>: View {
             header
             HStack(alignment: .center, spacing: CapyTheme.space12) {
                 valueColumn
-                    .frame(width: 136, alignment: .leading)
+                    .frame(width: 144, alignment: .leading)
                 graphView
-                    .frame(height: 86)
+                    .frame(minHeight: Self.graphHeight.lowerBound, maxHeight: Self.graphHeight.upperBound)
             }
             if let fixedScale {
                 RideHeartRateZoneBar(
@@ -93,34 +99,67 @@ struct RideMetricCard<Accessory: View>: View {
     private var header: some View {
         HStack(spacing: CapyTheme.space8) {
             CapyIconBadge(systemImage: metric.symbol, tint: metric.tint)
-            titleText
-                .font(.capyLabel)
-                .foregroundStyle(CapyTheme.muted)
-                .lineLimit(1)
-            Spacer(minLength: CapyTheme.space8)
-            if let targetText {
-                Text(targetText)
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            if dynamicTypeSize.isAccessibilitySize {
+                // One line would cut the status off (issue #1133).
+                VStack(alignment: .leading, spacing: 0) {
+                    headerTitle(source)
+                    HStack(spacing: CapyTheme.space8) {
+                        headerStatus
+                        zoneChip(short: true)
+                    }
+                }
+                Spacer(minLength: CapyTheme.space8)
+            } else {
+                // What doesn't fit goes in this order: the source, the zone's name.
+                ViewThatFits(in: .horizontal) {
+                    headerLine(source: source, shortZone: false)
+                    headerLine(source: nil, shortZone: false)
+                    headerLine(source: nil, shortZone: true)
+                }
             }
             accessory()
         }
     }
 
-    private var titleText: Text {
-        guard let source else { return Text(metric.title) }
-        return Text(verbatim: "\(metric.title) · \(source)")
+    private func headerLine(source: String?, shortZone: Bool) -> some View {
+        HStack(spacing: CapyTheme.space8) {
+            headerTitle(source)
+            Spacer(minLength: 0)
+            headerStatus
+            zoneChip(short: shortZone)
+        }
     }
 
-    private var targetText: String? {
-        guard let target else { return nil }
-        let lower = Int(target.lower.rounded())
-        let upper = Int(target.upper.rounded())
-        let base = String(localized: "Target \(lower)–\(upper) \(metric.unit)")
-        guard let targetSuffix else { return base }
-        return "\(base) · \(targetSuffix)"
+    private func headerTitle(_ source: String?) -> some View {
+        Text(verbatim: source.map { "\(metric.title) · \($0)" } ?? metric.title)
+            .font(.capyLabel)
+            .foregroundStyle(CapyTheme.muted)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var headerStatus: some View {
+        if let statusText {
+            Text(statusText)
+                .font(.capyCaption.weight(.semibold))
+                .foregroundStyle(statusColor)
+                .lineLimit(1)
+        }
+    }
+
+    /// A zone tag (design language §6): `ink` on the zone color at 22 %.
+    @ViewBuilder
+    private func zoneChip(short: Bool) -> some View {
+        if let zone {
+            Text(verbatim: short ? "Z\(zone.number)" : RideZoneStyle.chipText(zone))
+                .font(.capyTag)
+                .foregroundStyle(CapyTheme.ink)
+                .lineLimit(1)
+                .padding(.horizontal, CapyTheme.space8)
+                .padding(.vertical, CapyTheme.space4)
+                .capyTagBackground(RideZoneStyle.color(zone.number).opacity(0.22))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: zone.number)
+        }
     }
 
     // MARK: - Value column
@@ -134,25 +173,28 @@ struct RideMetricCard<Accessory: View>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .opacity(isPaused ? 0.5 : 1)
-            if let zone {
-                // A zone tag (design language §6): `ink` on the zone color at 22 %.
-                Text(RideZoneStyle.chipText(zone))
-                    .font(.capyTag)
-                    .foregroundStyle(CapyTheme.ink)
-                    .lineLimit(1)
-                    .padding(.horizontal, CapyTheme.space8)
-                    .padding(.vertical, CapyTheme.space4)
-                    .capyTagBackground(RideZoneStyle.color(zone.number).opacity(0.22))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: zone.number)
-            }
-            if let statusText {
-                Text(statusText)
-                    .font(.capyCaption.weight(.semibold))
-                    .foregroundStyle(statusColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            if let shownTarget {
+                targetLine(shownTarget)
             }
         }
+    }
+
+    /// Issue #1144: the target, read at a glance from the saddle.
+    private func targetLine(_ target: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space4) {
+            Text("Target")
+                .font(.capyCaption)
+                .foregroundStyle(CapyTheme.muted)
+            ValueUnitText(target, size: .kpi, emphasis: self.target == nil ? .planned : .done)
+                .capyNumericText()
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .opacity(isPaused ? 0.5 : 1)
+    }
+
+    private var shownTarget: String? {
+        targetText ?? target.map { RideFormat.range($0, unit: "", none: "") }
     }
 
     private var valueText: String {
@@ -236,12 +278,12 @@ private struct AdjustableCard: ViewModifier {
 extension RideMetricCard where Accessory == EmptyView {
     init(
         metric: TargetCorridor.Metric, source: String? = nil, target: TargetCorridor.Range?,
-        targetSuffix: String? = nil, value: Double?, state: TargetCorridor.State,
+        targetText: String? = nil, value: Double?, state: TargetCorridor.State,
         zones: [TrainingZones.Zone] = [], zone: TrainingZones.Zone? = nil, graph: RideCardGraphModel = .empty,
         inTargetText: String? = nil, noTargetText: String? = nil, isPaused: Bool = false
     ) {
         self.init(
-            metric: metric, source: source, target: target, targetSuffix: targetSuffix, value: value,
+            metric: metric, source: source, target: target, targetText: targetText, value: value,
             state: state, zones: zones, zone: zone, graph: graph,
             inTargetText: inTargetText,
             noTargetText: noTargetText, isPaused: isPaused, accessory: { EmptyView() }

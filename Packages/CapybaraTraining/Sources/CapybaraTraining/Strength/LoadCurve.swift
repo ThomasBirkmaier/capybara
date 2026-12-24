@@ -2,40 +2,59 @@ import Foundation
 import SwiftData
 
 /// An athlete's own load–reps curve for one main lift (issue #734): which share of the 1RM goes
-/// with a set of so many reps at so much RPE.
+/// with a set of so many reps at so much RPE, and how much less the same reps at the same RPE
+/// carry later in the day (issue #1091).
 ///
-/// The general chart (`RPETable`) fits the average lifter. Some athletes lose more over a long
-/// set than the chart says, others less. The curve bends the chart by one number, the `slope`:
+/// The general chart (`RPETable`) fits the average lifter on a fresh set. Some athletes lose more
+/// over a long set than the chart says, others less. The curve bends the chart by one number, the
+/// `slope`, and lowers it by the `fatigue` for every set of the same exercise done before that day:
 ///
-///     fraction(reps, RPE) = RPETable.fraction(reps, RPE) × exp(slope × (e − 1) / 10)
+///     fraction(reps, RPE, n) = RPETable.fraction(reps, RPE) × exp(slope × (e − 1) / 10 − fatigue × n)
 ///
-/// with `e` = reps to failure (reps + 10 − RPE, clamped exactly as the chart clamps it). A single
-/// at RPE 10 (`e` = 1) is always the whole 1RM, so with a curve the 1RM stays a true single; a
-/// negative slope means long sets are harder than the chart says (lower weights for them, and
-/// the same set implies a higher 1RM). `standard` (slope 0) is the chart itself.
+/// with `e` = reps to failure (reps + 10 − RPE, clamped exactly as the chart clamps it) and `n`
+/// the sets before. A single at RPE 10 (`e` = 1) as the first set is always the whole 1RM, so
+/// with a curve the 1RM stays a true single; a negative slope means long sets are harder than the
+/// chart says (lower weights for them, and the same set implies a higher 1RM). A fifth set of 5
+/// at RPE 8 carries about 8 % less than the first at the general fatigue of 2 % per set: the
+/// same RPE means a lighter weight once the sets before have tired the athlete. `standard`
+/// (slope 0, `generalFatigue`) is the chart with the general fatigue.
 ///
 /// Every reading of the chart that turns a 1RM into a weight or a set into a 1RM goes through
 /// a curve: the weight suggestion, the implied 1RM of a set, the running estimate (#664), the
-/// record test, the statistics and the export. `Strain` stays on the chart (it is an effort
-/// scale of its own, and moving it would shift the load of whole years).
+/// record test, the statistics and the export. Only the planned weights of later sets and the
+/// measurements of the running estimate pass `priorSets`; the record test and a set's shown e1RM
+/// read every set as a fresh one, so a tired set never becomes a record through the fatigue.
+/// `Strain` stays on the chart (it is an effort scale of its own, and moving it would shift the
+/// load of whole years).
 nonisolated public struct LoadCurve: Equatable, Sendable {
 
     /// Change of the log share per 10 reps to failure. 0 for the chart.
     public var slope: Double
+    /// Drop of the log share for every set of the same exercise done before that day (issue
+    /// #1091): 0.02 = each further set carries about 2 % less at the same reps and RPE.
+    public var fatigue: Double
 
-    public init(slope: Double) {
+    public init(slope: Double, fatigue: Double = LoadCurve.generalFatigue) {
         self.slope = slope
+        self.fatigue = fatigue
     }
 
-    /// The general chart.
+    /// The fatigue per set that holds without a personal one: about half an RPE point per set at
+    /// the same weight (Helms 2018, Tuchscherer's fatigue percentages), and what straight sets in
+    /// real logs show for main lifts.
+    public static let generalFatigue = 0.02
+
+    /// The general chart with the general fatigue.
     public static let standard = LoadCurve(slope: 0)
 
-    /// Fraction of 1RM for `reps` at `rpe` under this curve. 0 for non-positive reps, like the
-    /// chart.
-    public func fraction(reps: Int, rpe: Double) -> Double {
+    /// Fraction of 1RM for `reps` at `rpe` under this curve, as the set after `priorSets` sets of
+    /// the same exercise that day (0: a fresh set, and every reading that isn't about a planned
+    /// later set). 0 for non-positive reps, like the chart.
+    public func fraction(reps: Int, rpe: Double, priorSets: Int = 0) -> Double {
         let chart = RPETable.fraction(reps: reps, rpe: rpe)
-        guard chart > 0, slope != 0 else { return chart }
-        return chart * exp(slope * Self.feature(reps: reps, rpe: rpe))
+        let exponent = slope * Self.feature(reps: reps, rpe: rpe) - fatigue * Double(max(priorSets, 0))
+        guard chart > 0, exponent != 0 else { return chart }
+        return chart * exp(exponent)
     }
 
     /// (e − 1) / 10, the curve's input: 0 for a single at RPE 10, 1.4 at the end of the chart.
@@ -113,6 +132,20 @@ nonisolated public extension LoadCurve {
         min(max((slope * 1000).rounded() / 1000, -slopeLimit), slopeLimit)
     }
 
+    /// The prior spread of the athlete's shared fatigue around `generalFatigue` …
+    static let athleteFatigueDeviation = 0.01
+    /// … and of each lift's own deviation from it.
+    static let liftFatigueDeviation = 0.005
+    /// The range a fatigue in force keeps: never a later set heavier than a fresh one, and never
+    /// more than 6 % per set (the most any lift showed in real logs was about 3 %).
+    static let fatigueLimit = 0.0...0.06
+
+    /// The fatigue a learned `fatigue` puts in force: to three decimals, like `slopeInForce`, and
+    /// within `fatigueLimit`.
+    static func fatigueInForce(_ fatigue: Double) -> Double {
+        min(max((fatigue * 1000).rounded() / 1000, fatigueLimit.lowerBound), fatigueLimit.upperBound)
+    }
+
     /// What a learned curve says, for the line under a lift's 1RM figures (`Learned.reading`).
     nonisolated enum Reading: Equatable, Sendable {
         /// Still on the chart: `measuredDays` of `minimumPersonalDays` so far.
@@ -133,18 +166,33 @@ nonisolated public extension LoadCurve {
         public var deviation: Double
         /// Calendar days with at least one measurement that taught the curve.
         public var measuredDays: Int
+        /// The learned fatigue per set (the athlete's plus the lift's deviation, issue #1091) …
+        public var fatigue: Double
+        /// … and one standard deviation of it.
+        public var fatigueDeviation: Double
 
-        public init(slope: Double, deviation: Double, measuredDays: Int) {
+        public init(
+            slope: Double, deviation: Double, measuredDays: Int,
+            fatigue: Double = LoadCurve.generalFatigue,
+            fatigueDeviation: Double = LoadCurve.athleteFatigueDeviation
+        ) {
             self.slope = slope
             self.deviation = deviation
             self.measuredDays = measuredDays
+            self.fatigue = fatigue
+            self.fatigueDeviation = fatigueDeviation
         }
 
         /// Whether the lift has enough measured days for its own curve.
         public var isPersonal: Bool { measuredDays >= LoadCurve.minimumPersonalDays }
 
-        /// The curve in force: the learned one (`slopeInForce`) once personal, else the chart.
-        public var curve: LoadCurve { isPersonal ? LoadCurve(slope: LoadCurve.slopeInForce(slope)) : .standard }
+        /// The curve in force: the learned one (`slopeInForce`, `fatigueInForce`) once personal,
+        /// else the chart with the general fatigue.
+        public var curve: LoadCurve {
+            isPersonal
+                ? LoadCurve(slope: LoadCurve.slopeInForce(slope), fatigue: LoadCurve.fatigueInForce(fatigue))
+                : .standard
+        }
 
         /// How much less (negative) or more a set of 10 reps to failure carries than the chart
         /// says under the slope in force (`slopeInForce`), as a share: −0.09 for "long sets are
@@ -164,10 +212,15 @@ nonisolated public extension LoadCurve {
     /// The learned curves of the main lifts in `measurements` (by lift id), all of one athlete.
     ///
     /// One Kalman filter over every lift at once, in the logarithm. Its state is each lift's
-    /// log 1RM, the athlete's shared slope and each lift's deviation from it; the slopes start at
-    /// 0 (the chart) with spreads `athleteSlopeDeviation` and `liftSlopeDeviation`. A measurement
-    /// (only RPE ≥ `minimumLearningRPE`) reads log weight − log chart share = log 1RM + (shared +
-    /// own) × (e − 1) / 10, with the error of the running estimate (`Measurement.error`); between
+    /// log 1RM, the athlete's shared slope and each lift's deviation from it, and the same pair
+    /// for the fatigue per set (issue #1091); the slopes start at 0 (the chart) with spreads
+    /// `athleteSlopeDeviation` and `liftSlopeDeviation`, the fatigue at `generalFatigue` with
+    /// `athleteFatigueDeviation` and `liftFatigueDeviation`. A measurement (only RPE ≥
+    /// `minimumLearningRPE`) reads log weight − log chart share = log 1RM + (shared + own slope) ×
+    /// (e − 1) / 10 − (shared + own fatigue) × sets before, with the error of the running estimate
+    /// (`Measurement.error`). Only a day rated set by set teaches the fatigue: a row of an old
+    /// record carries one rating for all its sets, so its sets before are taken off with the
+    /// fatigue learned so far and it teaches only the 1RM and the slope. Between
     /// days each log 1RM drifts by `OneRepMaxEstimate.driftPerDay` per square-root day, exactly
     /// like the running estimate. A lift's first measurement starts its log 1RM. The order is
     /// fixed (by day, then lift id, then the measurement's order within the day), so a history
@@ -203,8 +256,10 @@ nonisolated public extension LoadCurve {
         var result: [UUID: Learned] = [:]
         for (index, lift) in lifts.enumerated() where !days[index].isEmpty {
             let (slope, variance) = filter.slope(of: index)
+            let (fatigue, fatigueVariance) = filter.fatigue(of: index)
             result[lift] = Learned(
-                slope: slope, deviation: max(variance, 0).squareRoot(), measuredDays: days[index].count
+                slope: slope, deviation: max(variance, 0).squareRoot(), measuredDays: days[index].count,
+                fatigue: fatigue, fatigueDeviation: max(fatigueVariance, 0).squareRoot()
             )
         }
         return result
@@ -218,8 +273,8 @@ nonisolated public extension LoadCurve {
         var measurement: OneRepMaxEstimate.Measurement
     }
 
-    /// The joint filter's state: x = [log 1RM of each lift, shared slope, each lift's deviation],
-    /// P its covariance (row-major).
+    /// The joint filter's state: x = [log 1RM of each lift, shared slope, each lift's deviation,
+    /// shared fatigue, each lift's deviation], P its covariance (row-major).
     nonisolated private struct Filter {
         let count: Int
         let size: Int
@@ -229,18 +284,25 @@ nonisolated public extension LoadCurve {
 
         init(lifts: Int) {
             count = lifts
-            size = 2 * lifts + 1
+            size = 3 * lifts + 2
             state = Array(repeating: 0, count: size)
             covariance = Array(repeating: 0, count: size * size)
             covariance[shared * size + shared] = LoadCurve.athleteSlopeDeviation * LoadCurve.athleteSlopeDeviation
+            state[sharedFatigue] = LoadCurve.generalFatigue
+            covariance[sharedFatigue * size + sharedFatigue] =
+                LoadCurve.athleteFatigueDeviation * LoadCurve.athleteFatigueDeviation
             for lift in 0..<lifts {
                 let own = deviationIndex(lift)
                 covariance[own * size + own] = LoadCurve.liftSlopeDeviation * LoadCurve.liftSlopeDeviation
+                let fatigue = fatigueIndex(lift)
+                covariance[fatigue * size + fatigue] = LoadCurve.liftFatigueDeviation * LoadCurve.liftFatigueDeviation
             }
         }
 
         var shared: Int { count }
         func deviationIndex(_ lift: Int) -> Int { count + 1 + lift }
+        var sharedFatigue: Int { 2 * count + 1 }
+        func fatigueIndex(_ lift: Int) -> Int { 2 * count + 2 + lift }
 
         mutating func drift(days: Double) {
             let step = days * OneRepMaxEstimate.driftPerDay * OneRepMaxEstimate.driftPerDay
@@ -252,13 +314,21 @@ nonisolated public extension LoadCurve {
         mutating func update(lift: Int, _ measurement: OneRepMaxEstimate.Measurement) {
             let chart = RPETable.fraction(reps: measurement.reps, rpe: measurement.rpe)
             guard chart > 0, measurement.weight > 0 else { return }
-            let reading = log(measurement.weight) - log(chart)
+            var reading = log(measurement.weight) - log(chart)
             let feature = LoadCurve.feature(reps: measurement.reps, rpe: measurement.rpe)
             let noise = measurement.error * measurement.error
+            let before = Double(max(measurement.priorSets, 0))
             var row = Array(repeating: 0.0, count: size)
             row[lift] = 1
             row[shared] = feature
             row[deviationIndex(lift)] = feature
+            if measurement.ratedPerSet {
+                row[sharedFatigue] = -before
+                row[fatigueIndex(lift)] = -before
+            } else {
+                // One rating for a whole row: take its sets before off with the fatigue so far.
+                reading += (state[sharedFatigue] + state[fatigueIndex(lift)]) * before
+            }
             if started.contains(lift) {
                 correct(row: row, reading: reading, noise: noise)
             } else {
@@ -324,10 +394,18 @@ nonisolated public extension LoadCurve {
 
         /// A lift's slope (shared + own deviation) and its variance.
         func slope(of lift: Int) -> (Double, Double) {
-            let own = deviationIndex(lift)
-            let value = state[shared] + state[own]
-            let variance = covariance[shared * size + shared] + covariance[own * size + own]
-                + 2 * covariance[shared * size + own]
+            sum(shared, deviationIndex(lift))
+        }
+
+        /// A lift's fatigue per set (shared + own deviation) and its variance.
+        func fatigue(of lift: Int) -> (Double, Double) {
+            sum(sharedFatigue, fatigueIndex(lift))
+        }
+
+        private func sum(_ first: Int, _ second: Int) -> (Double, Double) {
+            let value = state[first] + state[second]
+            let variance = covariance[first * size + first] + covariance[second * size + second]
+                + 2 * covariance[first * size + second]
             return (value, variance)
         }
     }

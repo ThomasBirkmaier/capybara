@@ -61,6 +61,8 @@ nonisolated public enum BlockWeekStrip {
         public var id: UUID
         public var kind: Kind
         public var mark: Mark
+        /// The session's day, for counting sessions per seven days (`BlockReview`, issue #1101).
+        public var date: Date
     }
 
     /// One week column.
@@ -127,7 +129,7 @@ nonisolated public enum BlockWeekStrip {
             weeks.append(Week(
                 id: week.id, name: week.name, isDeload: week.isDeload,
                 isCurrent: index == currentIndex,
-                entries: sessions.map { Entry(id: $0.id, kind: $0.kind, mark: mark(for: $0.status)) }
+                entries: sessions.map { Entry(id: $0.id, kind: $0.kind, mark: mark(for: $0.status), date: $0.date) }
             ))
         }
         return Strip(

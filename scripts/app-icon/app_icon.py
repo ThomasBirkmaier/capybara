@@ -62,9 +62,9 @@ class Scheme:
 SCHEMES = [
     Scheme("lavender", "AppIcon", light_fill="#5B47E0", dark_line="#AA9DFF"),
     Scheme("graphite", "AppIcon-Graphite", light_fill="#141414", dark_line="#F4F4F4"),
-    Scheme("fjord", "AppIcon-Fjord", light_fill="#0A6A7B", dark_line="#5CCBDD"),
-    Scheme("moss", "AppIcon-Moss", light_fill="#2C6A43", dark_line="#7BD09A"),
-    Scheme("ember", "AppIcon-Ember", light_fill="#C2410C", dark_line="#FF8C57"),
+    Scheme("fjord", "AppIcon-Fjord", light_fill="#0A7C90", dark_line="#6FDDEE"),
+    Scheme("moss", "AppIcon-Moss", light_fill="#3E6B1F", dark_line="#B9EA77"),
+    Scheme("ember", "AppIcon-Ember", light_fill="#C2410C", dark_line="#FF9A66"),
 ]
 
 APPEARANCES = ("light", "dark", "tinted")

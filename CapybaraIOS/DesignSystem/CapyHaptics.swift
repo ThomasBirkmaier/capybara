@@ -54,12 +54,21 @@ enum CapyHaptics {
         case formStep
         /// A confirmed delete (or discard) went through.
         case deleteConfirmed
+        /// A drag reached the point where letting go acts, or went back below it (issue #1092).
+        case dragThreshold
+        /// A row swipe reached the point where letting go acts in full (issue #1092).
+        case fullSwipe
+        /// A chart reading moved to another data point (issue #1092).
+        case readoutPoint
+        /// A chart reading moved to its line's highest value (issue #1092).
+        case readoutPeak
 
         /// The moment as SwiftUI's sensory feedback.
         var feedback: SensoryFeedback {
             switch self {
-            case .wheelDetent, .dragOverDay, .toggle, .formStep: .selection
-            case .setSaved, .dragDrop: .impact(weight: .medium)
+            case .wheelDetent, .dragOverDay, .toggle, .formStep, .dragThreshold, .readoutPoint: .selection
+            case .setSaved, .dragDrop, .fullSwipe: .impact(weight: .medium)
+            case .readoutPeak: .impact(flexibility: .rigid)
             case .restAdjusted, .intervalTick, .intoLevelInterval, .dragLift: .impact(weight: .light)
             case .intoHarderInterval: .impact(weight: .heavy)
             case .intoEasierInterval: .impact(flexibility: .soft)
@@ -73,11 +82,11 @@ enum CapyHaptics {
     /// Plays `moment` now, for actions that have no value to trigger SwiftUI's feedback on.
     static func play(_ moment: Moment) {
         switch moment {
-        case .wheelDetent, .dragOverDay, .toggle, .formStep:
+        case .wheelDetent, .dragOverDay, .toggle, .formStep, .dragThreshold, .readoutPoint:
             selection.selectionChanged()
             selection.prepare()
         case .setSaved, .dragDrop, .restAdjusted, .intervalTick, .intoLevelInterval, .dragLift,
-             .intoHarderInterval, .intoEasierInterval:
+             .intoHarderInterval, .intoEasierInterval, .fullSwipe, .readoutPeak:
             if let generator = generator(for: moment) {
                 generator.impactOccurred()
                 generator.prepare()
@@ -99,7 +108,7 @@ enum CapyHaptics {
             return
         }
         switch moment {
-        case .wheelDetent, .dragOverDay, .toggle, .formStep: selection.prepare()
+        case .wheelDetent, .dragOverDay, .toggle, .formStep, .dragThreshold, .readoutPoint: selection.prepare()
         default: notification.prepare()
         }
     }
@@ -114,6 +123,16 @@ enum CapyHaptics {
         case .intervalChange(.easier): .intoEasierInterval
         case .intervalChange(.same): .intoLevelInterval
         case .offTarget: .offTarget
+        }
+    }
+
+    /// The feel of a drag's or chart reading's detent (`TouchDetent`, issue #1092).
+    static func moment(for cue: TouchDetent.Cue) -> Moment {
+        switch cue {
+        case .threshold: .dragThreshold
+        case .full: .fullSwipe
+        case .point: .readoutPoint
+        case .peak: .readoutPeak
         }
     }
 
@@ -133,10 +152,12 @@ enum CapyHaptics {
     private static let medium = UIImpactFeedbackGenerator(style: .medium)
     private static let heavy = UIImpactFeedbackGenerator(style: .heavy)
     private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
 
     private static func generator(for moment: Moment) -> UIImpactFeedbackGenerator? {
         switch moment {
-        case .setSaved, .dragDrop: medium
+        case .setSaved, .dragDrop, .fullSwipe: medium
+        case .readoutPeak: rigid
         case .restAdjusted, .intervalTick, .intoLevelInterval, .dragLift: light
         case .intoHarderInterval: heavy
         case .intoEasierInterval: soft

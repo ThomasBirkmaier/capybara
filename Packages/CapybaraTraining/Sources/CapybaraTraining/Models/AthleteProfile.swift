@@ -136,7 +136,8 @@ public final class AthleteProfile {
         }
     }
 
-    /// The focus that applies now (issue #658); nil before the first one.
+    /// The newest focus (issue #658), Claude's latest word; nil before the first one. Since #1146 it
+    /// may begin on a later day: the focus in force is `focusHistory.inForce(on:)`.
     public var currentFocus: AthleteFocusHistory.Version? { focusHistory.current }
 
     /// The athlete's own ride templates (issue #463); empty for none or an undecodable blob.

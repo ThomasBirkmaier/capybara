@@ -304,7 +304,7 @@ struct RideCompareSheet: View {
 }
 
 /// Both rides on one time axis: the newer solid, the older dashed; the intervals as lighter
-/// stripes, the target corridor soft purple with hairlines. The lines draw in once.
+/// stripes, the target corridor soft purple with hairlines.
 struct RideCompareChart: View {
     let newer: [Int?]
     let older: [Int?]
@@ -317,9 +317,6 @@ struct RideCompareChart: View {
     /// The rides' dates, naming the lines in the readout (issue #865).
     var newerLabel = ""
     var olderLabel = ""
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress: CGFloat = 0
 
     private var total: Double {
         max(axis.map(\.end).max() ?? 0, Double(max(newer.count, older.count) * 10), 1)
@@ -395,17 +392,8 @@ struct RideCompareChart: View {
             draw(older, in: context, x: x, y: y, isOlder: true)
             draw(newer, in: context, x: x, y: y, isOlder: false)
         }
-        .mask(alignment: .leading) {
-            GeometryReader { proxy in
-                Rectangle().frame(width: proxy.size.width * (reduceMotion ? 1 : progress))
-            }
-        }
         .canvasReadout { fraction in readout(at: fraction) }
         .accessibilityChartDescriptor(audioDescriptor)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.2)) { progress = 1 }
-        }
     }
 
     /// Both rides' values at the finger (issue #865): at the ride time, or at the kilometre when

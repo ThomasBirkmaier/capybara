@@ -19,6 +19,11 @@ public final class LoggedSet {
     /// When the athlete explicitly checked this set off (swipe-right). Values are written together
     /// with this stamp, so completed ⟺ weight > 0. Cleared when a set is re-activated for editing.
     public var completedAt: Date?
+    /// The place in the exercise's set plan this row was laid out for (`PlannedExercise
+    /// .plan(for:)`), stamped when a set before it is deleted and the rows are numbered anew, so
+    /// the back-off set keeps the back-off plan (review 17). nil = its `setIndex`, as every row
+    /// stored before this field.
+    public var planSetIndex: Int?
 
     public var exercise: PlannedExercise?
 
@@ -32,18 +37,34 @@ public final class LoggedSet {
         completedAt != nil || weight > 0 || (durationSeconds ?? 0) > 0
     }
 
-    /// Performed ⟺ the set's measurement value > 0. Which value that is depends on the effective
-    /// exercise's `SetLoad`/`SetTarget` (weight when loaded, duration for `.time`, else reps);
-    /// defaults to loaded (weight) when the exercise can't be resolved. A `.bodyweightPlus`
-    /// exercise (issue #430) is not loaded, so it gates on reps like bodyweight work: an added
-    /// weight of 0 ("bodyweight only") is a valid performed set.
+    /// The place in the set plan whose values this row was laid out with.
+    public var planIndex: Int { planSetIndex ?? setIndex }
+
+    /// Not performed: the set's measurement value is 0. Which value that is depends on the
+    /// effective exercise's `SetLoad`/`SetTarget` (weight when loaded, duration for `.time`, else
+    /// reps); defaults to loaded (weight) when the exercise can't be resolved, and once the
+    /// exercise was deleted the measure noted then decides (`deletedExerciseMeasure`). A
+    /// `.bodyweightPlus` exercise (issue #430) gates on reps: an added weight of 0 ("bodyweight
+    /// only") is a valid performed set.
+    ///
+    /// Review 20: what an exercise is set to measure today must not turn open rows into done ones
+    /// or logged sets into skipped ones. Open rows carry the plan's pre-filled reps, so reps count
+    /// only on a row the athlete checked off (`completedAt`), or on a finished day where no row
+    /// was checked off at all (logged before `completedAt` existed). (A bodyweight exercise later
+    /// set to "Weight" still reads its sets as skipped: a loaded set without weight is one.)
     public var isSkipped: Bool {
-        if exercise?.effectiveExercise?.isLoaded ?? true {
-            return weight <= 0
-        } else if (exercise?.effectiveExercise?.target ?? .reps) == .time {
-            return (durationSeconds ?? 0) <= 0
-        } else {
-            return reps <= 0
+        let live = exercise?.effectiveExercise.map(DeletedExerciseMeasure.init)
+        switch live ?? exercise?.deletedExerciseMeasure ?? .weight {
+        case .weight: return weight <= 0
+        case .time: return (durationSeconds ?? 0) <= 0
+        case .reps: return reps <= 0 || !(completedAt != nil || Self.isLoggedBeforeCheckOffs(exercise?.day))
         }
+    }
+
+    /// A finished day none of whose rows carries a check-off time: logged before `completedAt`
+    /// existed.
+    static func isLoggedBeforeCheckOffs(_ day: TrainingDay?) -> Bool {
+        guard let day, day.status == .completed else { return false }
+        return !day.exercises.contains { exercise in exercise.loggedSets.contains { $0.completedAt != nil } }
     }
 }

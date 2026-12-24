@@ -34,15 +34,20 @@ extension BlockPlanner {
     }
 
     /// "Create the weeks": materializes every cycle with pending iterations (kept weeks with
-    /// training stay as they are, see `materialize`). Returns how many cycles were created.
+    /// training stay as they are, see `materialize`). Returns how many cycles were created;
+    /// `removedEvent` gets each calendar entry of a replaced week's day, for the app to remove
+    /// (review 57).
     @discardableResult
     public static func expandPendingIterations(
         in block: TrainingBlock,
         context: ModelContext,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        removedEvent: (String) -> Void = { _ in }
     ) -> Int {
         cyclesWithPendingIterations(in: block).reduce(0) { created, cycle in
-            created + materialize(cycle, in: block, context: context, calendar: calendar).createdCount
+            let result = materialize(cycle, in: block, context: context, calendar: calendar)
+            result.removedEventIdentifiers.forEach(removedEvent)
+            return created + result.createdCount
         }
     }
 

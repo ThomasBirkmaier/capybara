@@ -53,8 +53,9 @@ stays the own profile.
   (ignoring case), both get the first four characters of their id appended (`Anna 1F3C`). Code:
   `InterchangeAthlete.folderNames`.
 - If the athlete renames someone, the app moves the folder along on the next run (including
-  `Plans/`). If they delete someone, it removes that athlete's export files and README, and the
-  folder if nothing else lies in it.
+  `Plans/`). If they delete someone, it removes that athlete's export files, README and
+  coach notebook, and the folder if nothing else lies in it. The notebook of an athlete who is only
+  missing because an older backup was restored stays (#1114).
 - `profile.coached` is `true` in a coached athlete's context and history file and missing for the
   own profile. `profile.id` is the id a plan for this athlete must carry as `athleteId`
   (`plan-v1.md`).
@@ -131,8 +132,8 @@ across all states.
 
 ## Blocks
 
-Context file: all blocks with status `active` or `planning` and the closed block with the latest
-start. History file: all blocks, sorted by start. The structure is the same in both:
+Context file: all blocks with status `active` or `planning` and the closed training block with the latest
+start (never the hidden container for free rides). History file: all blocks, sorted by start. The structure is the same in both:
 
 - **Block:** `id`, `name`, `startDate`, `createdAt`, `status` (`planning`/`active`/`closed`;
   `planning` = not running yet: a draft, or scheduled with its first day in the future, #574),
@@ -142,19 +143,25 @@ start. History file: all blocks, sorted by start. The structure is the same in b
   a block that hasn't begun yet is the `replacesBlockId` of a plan that replaces it (#720,
   `plan-v1.md`).
 - **Cycle:** `id`, `name`, `iterations`, `isRoot`, `generatedFromCycleId`, `progression`,
-  `accessoryProgression`, `rideScalePercent`, `deload` (as in v1), `days[]` in order.
+  `accessoryProgression`, `rideScalePercent` (as in v1: no longer written since #1062), `deload` (`true` or, since review 56, `false` as the plan marked the week; missing for an unmarked week),
+  `days[]` in order.
 - **Day:** `id`, `date`, `iteration`, `type` (`"strength"`/`"cycling"`, tolerate unknown values),
   `status`, `note` (missing if empty), `startedAt`, `logTimeBase`, `durationSeconds`,
   `timeToFirstSetSeconds`, `averageSetGapSeconds`, `setGapSampleCount`, `tonnageKg` (missing at 0),
   `exercises[]` (missing if empty), `cycling`, `checksum` (since #518: 16 hex digits over the day's
   date, status, note, exercises with plan and log, and ride; since #919 a logged set without a
   recorded value (no `t`, no weight, no duration: a row the app laid out when the session was opened)
-  doesn't count; a week plan returns it unchanged, see `plan-v1.md` › "Week plan"), `startTime`
+  doesn't count, and since 3.2 neither does the day's `sortOrder`, which moves when a day is added to or removed from its week; a week plan returns it unchanged, see `plan-v1.md` › "Week plan"), `startTime`
   (since #942: the planned start time `"HH:mm"` on the iPhone's clock, only for a planned day that
-  is not started and has nothing logged; missing otherwise; part of the checksum when present).
-- **Exercise on the day:** `exerciseId` (missing if the exercise was deleted; then `name` is
+  is not started and has nothing logged; missing otherwise; part of the checksum when present),
+  `ratedPerSet` (since #1091, on a strength day with logged sets: `true` when it was logged in the
+  app with a rating per set, `false` for a day from a history import or a scanned weekly sheet, which
+  may carry one rating per row of equal sets; see `calculation-rules.md` › "Fatigue over the sets").
+- **Exercise on the day:** `exerciseId` (missing if the exercise, or the substitute its sets were logged for, was deleted; then `name` is
   given), `loggedExerciseId` (only for a substitute), `status`, `note` (missing if empty), `plan`
-  (rows), `log` (rows, missing without logged sets). Order = order on the day.
+  (rows), `log` (rows, missing without logged sets), `dailyForm` (the athlete's answer to the
+  day-form suggestion for this exercise: `accepted` or `dismissed`; missing while unanswered or never
+  offered; not part of the checksum). Order = order on the day.
 - **Ride day (`cycling`):** as in `export-v1.md` › "Rides", but **without `result.samples`**. The
   raw data at 10-s intervals is only in the FIT files now. Since #856 a ridden session also carries
   `origin`, `unitKey` and `result.work` (the figures over the work seconds); export only, an import
@@ -177,14 +184,15 @@ the same package logic as the statistics, so app and file show the same numbers.
 
 | Field | Meaning |
 |---|---|
-| `rulesVersion` | version of the calculation rules (currently `10`; since `2` (#516) the week's deload flag counts, since `3` (#667) the median of an even number of weeks is the mean of the two middle weeks, since `4` (#734) e1RM and planned weights read the exercise's personal load curve, since `5` (#746) the estimated FTP and MAP of a past day keep the rides of the year before with a discount and the estimated max HR the two years before, which changes `ftpThen`, `maxHrThen`, load and IF of older rides, since `6` (#745) a main lift's `focus.standing[].best` is the highest level of the running 1RM estimate, since `7` (#748) the bike's `focus.standing[].now` is the running FTP estimate from heart rate as a 20-minute value with `nowBand` and `nowSessions`, since `8` (#756) the estimated LTHR of a past day keeps a hard ride in full for a year and then with a discount of 1 beat per year until two years after it, which changes `lthrThen`, heart-rate zones and load of later rides, since `9` (#758) the estimated FTP and MAP of a past day don't fall below 90 % of a ride in the first year after it and count for up to two years, LTHR and max HR hold for five years with a discount of 1 beat per year after the first, and the running FTP estimate is carried forward with a discount for up to two years, even if the line's band is too wide, which changes `ftpThen`, `lthrThen`, `maxHrThen`, load, IF and `profile.thresholdEstimate`, since `10` (#862) the catalog's strain factors are the systemic load from the rubric, which changes the `strain` of strength sessions). Goes up when a rule changes; don't compare values of different versions directly. |
+| `rulesVersion` | version of the calculation rules (currently `13`; since `2` (#516) the week's deload flag counts, since `3` (#667) the median of an even number of weeks is the mean of the two middle weeks, since `4` (#734) e1RM and planned weights read the exercise's personal load curve, since `5` (#746) the estimated FTP and MAP of a past day keep the rides of the year before with a discount and the estimated max HR the two years before, which changes `ftpThen`, `maxHrThen`, load and IF of older rides, since `6` (#745) a main lift's `focus.standing[].best` is the highest level of the running 1RM estimate, since `7` (#748) the bike's `focus.standing[].now` is the running FTP estimate from heart rate as a 20-minute value with `nowBand` and `nowSessions`, since `8` (#756) the estimated LTHR of a past day keeps a hard ride in full for a year and then with a discount of 1 beat per year until two years after it, which changes `lthrThen`, heart-rate zones and load of later rides, since `9` (#758) the estimated FTP and MAP of a past day don't fall below 90 % of a ride in the first year after it and count for up to two years, LTHR and max HR hold for five years with a discount of 1 beat per year after the first, and the running FTP estimate is carried forward with a discount for up to two years, even if the line's band is too wide, which changes `ftpThen`, `lthrThen`, `maxHrThen`, load, IF and `profile.thresholdEstimate`, since `10` (#862) the catalog's strain factors are the systemic load from the rubric, which changes the `strain` of strength sessions, since `11` (#1091) a later set at the same RPE carries less by the load curve's `fatigue` per set before it, which lowers the planned weights of later rows and changes the running 1RM estimate (every rated set of a day rated per set counts, the day together about as one set), `profile.loadCurves` and `profile.learnedFactors`; read an older export with fatigue 0 and one measurement per group of equal sets, since `12` the free rides from the Bike tab, which share one hidden container, count one row per calendar week (Monday first) instead of one row for all of them, since `13` (review 56) a week's `deload: false` is kept and a block that flags any week is no longer guessed by volume, which changes `deload` of short weeks). Goes up when a rule changes; don't compare values of different versions directly. |
 | `columns.lifts`, `columns.rides` | column names of the two tables |
 | `lifts` | exercise id of a main lift (`main_lift`, weight × reps) → rows, oldest week first; only weeks in which the exercise was planned or done |
 | `rides` | rows, oldest week first; only weeks with at least one completed ride |
 
-Shared columns: `weekStart` (date of the cycle's first day), `blockId`, `cycleId`, `deload` (`1` if
-the week is flagged as a deload; for weeks without a flag, if the cycle's name contains "Deload" or
-its planned hard sets are below 60 % of the median of the block's weeks). All rules in detail:
+Shared columns: `weekStart` (date of the cycle's first day; for the free rides from the Bike tab, the first ride of the calendar week), `blockId`, `cycleId`, `deload` (`1` if
+the week is flagged as a deload, `0` if flagged as none; for weeks without a flag, if the cycle's name
+contains "Deload" or, in a block where no week is flagged, its planned hard sets are below 60 % of the
+median of the block's weeks). All rules in detail:
 `calculation-rules.md`.
 
 | Column (`lifts`) | Meaning |
@@ -212,7 +220,9 @@ is learned and where it applies: `calculation-rules.md` › "Personal load curve
 | `slope` | Number | slope `s`, three decimals (limited to ±0.25 while in force): share = table share × exp(s × (e − 1) ÷ 10). Negative: long sets are harder than the table says |
 | `deviation` | Number | one standard deviation of `slope` |
 | `measuredDays` | Number | calendar days the curve learned from |
-| `personal` | Bool | `true` from 20 such days: the app calculates with the curve. Otherwise with the table (`s = 0`) |
+| `personal` | Bool | `true` from 20 such days: the app calculates with the curve. Otherwise with the table (`s = 0`) and the general fatigue (0.02) |
+| `fatigue` | Number | since #1091: the learned fatigue `f` per set before (three decimals, limited to 0 to 0.06 while in force): share × exp(−f × sets before). Missing in exports before `rulesVersion` 11 |
+| `fatigueDeviation` | Number | since #1091: one standard deviation of `fatigue` |
 
 With a personal curve the working 1RM is a true single: with a negative slope it lies above what the
 table would make of the same sets, and the weights of long sets lie lower.
@@ -349,7 +359,7 @@ day doesn't count, even if sets are logged on it.
 | Column (`columns.blocks`) | Meaning |
 |---|---|
 | `blockId`, `name` | the block (training blocks that have begun, without the container for free rides) |
-| `start`, `end` | first day to the end of the last day, for the running block up to the export |
+| `start`, `end` | first day to the end of the last day, for the running block up to the export; a block that has ended (closed, or left open when a later block began) ends after its last trained or skipped day, and its deload weeks end there too |
 | `weeks` | length in weeks (at least 1) |
 | `rideHoursPerWeek`, `rideLoadPerWeek`, `strengthLoadPerWeek` | per week in the block |
 | `best5minW`, `best20minW` | best 5- and 20-min power of all rides in the block (trained and imported): what was ridden, not a measure of form (for that, `profile.thresholdEstimate`, since #748) |
@@ -366,11 +376,15 @@ day doesn't count, even if sets are logged on it.
 
 ## Focus (`focus`, since #658)
 
-Only in the context file. Three parts:
+Only in the context file. These parts:
 
-- `current`: the focus in force, as Claude wrote it as a plan with `kind: "focus"` (`plan-v1.md` ›
+- `current`: the newest focus, as Claude wrote it as a plan with `kind: "focus"` (`plan-v1.md` ›
   "Focus"), plus `appliedAt` (when the athlete tapped Apply) and `createdBy`. Missing as long as no
-  focus was adopted.
+  focus was adopted. Since #1146 its `focus.from` may lie ahead: then it hasn't begun yet.
+- `inForce` (since #1146): the focus in force, in the same shape, only while `current` waits for its
+  `from` and an earlier focus is in force until then; missing otherwise. The standing below and the
+  extension's `focus` tool compare against `current`, the focus Claude plans the next block for;
+  the app's card shows the focus in force.
 - `standing[]`: every main lift of the library and the bike, independent of the focus, so targets
   and floors don't have to be guessed. Per entry `exerciseId` (missing for the bike), `name`,
   `unit` (`"kg"` = estimated 1RM, `"W"` = best 20 minutes), `now` and `nowDate`, `nowRecent`

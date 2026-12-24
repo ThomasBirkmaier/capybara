@@ -14,8 +14,13 @@ package_dir="$(cd "$(dirname "$0")/.." && pwd)"
 docs_source="$(cd "$package_dir/../../docs/interchange" && pwd)"
 cd "$package_dir"
 
-swift build -c release --product capybara-mcp
-binary="$(swift build -c release --show-bin-path)/capybara-mcp"
+# CAPYBARA_MCP_SCRATCH: a build folder outside the checkout. "Mac checks" sets it so the build stays
+# incremental between runs (the checkout's .build is wiped each run, issue #1085); a hand build
+# and the App Store archive leave it unset and build in .build.
+scratch=()
+[[ -n "${CAPYBARA_MCP_SCRATCH:-}" ]] && scratch=(--scratch-path "$CAPYBARA_MCP_SCRATCH")
+swift build -c release --product capybara-mcp ${scratch[@]+"${scratch[@]}"}
+binary="$(swift build -c release --show-bin-path ${scratch[@]+"${scratch[@]}"})/capybara-mcp"
 
 stage=".build/mcpb"
 output=".build/capybara.mcpb"

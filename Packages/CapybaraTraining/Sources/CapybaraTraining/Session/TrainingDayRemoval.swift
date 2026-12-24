@@ -34,19 +34,26 @@ public enum TrainingDayRemoval {
 
     /// Deletes `day` and saves. Returns whether the save went through — only then may the caller
     /// release what lives outside the store (stopwatch, recording, calendar event). A failed save
-    /// is rolled back, so the day stays as it was.
+    /// is rolled back, so the day stays as it was and no later save commits the delete; sets that
+    /// were still waiting to be saved stay (`allOrNothing`).
     @MainActor
     @discardableResult
     public static func delete(_ day: TrainingDay, context: ModelContext) -> Bool {
-        // Out of the cycle first, so its `days` doesn't hand out the deleted day before the save.
-        day.cycle?.days.removeAll { $0.id == day.id }
-        context.delete(day)
+        delete(day, context: context) { try $0.save() }
+    }
+
+    @MainActor
+    static func delete(
+        _ day: TrainingDay, context: ModelContext, save: (ModelContext) throws -> Void
+    ) -> Bool {
         do {
-            try context.saveChangesOrThrow()
+            try context.allOrNothing(save: save) {
+                // Out of the cycle first, so its `days` doesn't hand out the deleted day before the save.
+                day.cycle?.days.removeAll { $0.id == day.id }
+                context.delete(day)
+            }
             return true
         } catch {
-            // Undone, so no later save elsewhere commits a delete the caller was told failed.
-            context.rollback()
             return false
         }
     }

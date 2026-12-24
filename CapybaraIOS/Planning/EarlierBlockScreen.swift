@@ -15,9 +15,8 @@ struct EarlierBlockScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(AppRouter.self) private var router
-    @Environment(CalendarSync.self) private var calendarSync
     @State private var showReopenConfirmation = false
-    @State private var showDeleteConfirmation = false
+    @State private var blockToDelete: TrainingBlock?
     @State private var showRepeat = false
     /// The block "Repeat block" created; opened once its form has gone (a push during the
     /// dismissal can land at the wrong depth).
@@ -54,65 +53,33 @@ struct EarlierBlockScreen: View {
         .toolbar {
             // In the menu, not the bar: beside the report button more items left no room for the
             // block's name, and as buttons above the weeks they took a screenful (issue #985).
-            ToolbarItem(placement: .secondaryAction) {
-                Button {
-                    // Issue #1015: a page above this one, not a sheet; Back leads to the weeks.
-                    if let block { router.planningPath.append(.blockOverview(block.id)) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let block { menuItems(block) }
                 } label: {
-                    Label("Block review", systemImage: "rosette")
+                    Label("More", systemImage: "ellipsis")
                 }
-            }
-            ToolbarItem(placement: .secondaryAction) {
-                // Issue #412: a new block from this one, this one left as it is.
-                Button {
-                    showRepeat = true
-                } label: {
-                    Label("Repeat block", systemImage: "arrow.clockwise")
+                .disabled(block == nil)
+                .confirmationDialog(
+                    "Reopen block?",
+                    isPresented: $showReopenConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Reopen block") { reopen() }
+                } message: {
+                    Text("You can plan and train it again; the running block stays the one that started last.")
                 }
+                .blockDeleteQuestion(block, pending: $blockToDelete)
             }
-            ToolbarItem(placement: .secondaryAction) {
-                Button {
-                    showReopenConfirmation = true
-                } label: {
-                    Label("Reopen", systemImage: "arrow.uturn.backward")
-                }
-            }
-            ToolbarItem(placement: .secondaryAction) {
-                Button(role: .destructive) {
-                    showDeleteConfirmation = true
-                } label: {
-                    Label("Delete block", systemImage: "trash")
-                }
-            }
-        }
-        .confirmationDialog(
-            "Reopen block?",
-            isPresented: $showReopenConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Reopen block") { reopen() }
-        } message: {
-            Text("It opens again for planning and training. The running block is always the one that started last.")
-        }
-        .confirmationDialog(
-            "Delete “\(block?.name ?? "")”?",
-            isPresented: $showDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Delete block", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                delete()
-            }
-        } message: {
-            Text("""
-                All weeks, days and logged sets of this block are deleted. \
-                This can't be undone. Your 1RM history is kept.
-                """)
         }
         .sheet(
             isPresented: $showRepeat,
             onDismiss: {
-                if let repeatedID { router.openPlanningBlock(repeatedID) }
+                // Review CR19: under the coached athlete, as every other way.
+                if let repeatedID {
+                    let athlete = block?.profile?.isCoachedAthlete == true ? block?.profile?.id : nil
+                    router.openPlanningBlock(repeatedID, coachedAthleteID: athlete)
+                }
                 repeatedID = nil
             },
             content: {
@@ -150,10 +117,30 @@ struct EarlierBlockScreen: View {
         dismiss()
     }
 
-    /// Deletes the block (cascade) and pops the whole Plan stack back to the list — the block
-    /// may sit under a pushed session screen, and none may outlive it.
-    private func delete() {
-        guard let block else { return }
-        router.delete(block, context: modelContext, calendarSync: calendarSync)
+    /// The ⋯ menu: the block's review, a new block from it, back to open, delete.
+    @ViewBuilder
+    private func menuItems(_ block: TrainingBlock) -> some View {
+        Button {
+            // Issue #1015: a page above this one, not a sheet; Back leads to the weeks.
+            router.planningPath.append(.blockOverview(block.id))
+        } label: {
+            Label("Block review", systemImage: "rosette")
+        }
+        // Issue #412: a new block from this one, this one left as it is.
+        Button {
+            showRepeat = true
+        } label: {
+            Label("Repeat block", systemImage: "arrow.clockwise")
+        }
+        Button {
+            showReopenConfirmation = true
+        } label: {
+            Label("Reopen", systemImage: "arrow.uturn.backward")
+        }
+        Button(role: .destructive) {
+            blockToDelete = block
+        } label: {
+            Label("Delete block", systemImage: "trash")
+        }
     }
 }

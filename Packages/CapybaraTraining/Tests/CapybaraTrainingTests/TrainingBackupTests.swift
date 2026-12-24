@@ -212,18 +212,38 @@ struct TrainingBackupTests {
 
         let file = try backup.fileData()
         let json = try backup.encoded()
-        #expect(file.starts(with: TrainingBackup.compressedMagic))
+        #expect(file.starts(with: TrainingBackup.checkedMagic))
         #expect(file.count < json.count)
         #expect(try TrainingBackup.json(ofFile: file) == json)
         #expect(try TrainingBackup.decode(file).encoded() == json)
         #expect(try TrainingBackup.decode(json).encoded() == json)
+        // Compressed without a checksum, as before issue #1114.
+        let unchecked = TrainingBackup.compressedMagic + file.dropFirst(TrainingBackup.checkedMagic.count + 4)
+        #expect(try TrainingBackup.decode(unchecked).encoded() == json)
 
         // A damaged compressed file is no backup, not a crash.
         #expect(throws: TrainingBackup.CodingError.notABackup) {
             try TrainingBackup.decode(TrainingBackup.compressedMagic + Data([1, 2, 3, 4]))
         }
         #expect(throws: TrainingBackup.CodingError.notABackup) {
-            try TrainingBackup.decode(file.prefix(file.count / 2))
+            try TrainingBackup.decode(unchecked.prefix(unchecked.count / 2))
+        }
+    }
+
+    @Test("A backup file with any flipped bit or a missing end is refused as damaged")
+    func sr_7d21a6be_ak_vdvn_checksum() throws {
+        // The standard check value of CRC-32.
+        #expect(CRC32.checksum(Data("123456789".utf8)) == 0xCBF4_3926)
+        let source = try TestSchema.makeContainer()
+        TrainingBackupFixture.populate(source.mainContext)
+        let file = try TrainingBackupBuilder.build(context: source.mainContext, appVersion: "test").fileData()
+        for position in stride(from: 4, to: file.count, by: max(1, file.count / 200)) {
+            var damaged = file
+            damaged[position] ^= UInt8(1 << (position % 8))
+            #expect(throws: TrainingBackup.CodingError.damaged) { try TrainingBackup.decode(damaged) }
+        }
+        for length in [4, 7, 8, file.count / 2, file.count - 1] {
+            #expect(throws: TrainingBackup.CodingError.damaged) { try TrainingBackup.decode(file.prefix(length)) }
         }
     }
 
@@ -757,6 +777,7 @@ enum TrainingBackupFixture {
         block.repeatedFromBlockId = UUID()
         block.defaultTrainingWeekdaysRawValue = "1,3,5"
         block.plannedOneRepMaxesData = blob
+        block.pinsBeforeAdoptionData = blob
         context.insert(block)
         block.profile = profile
 
@@ -818,6 +839,7 @@ enum TrainingBackupFixture {
         slot.note = "Belt"
         slot.statusRawValue = "completed"
         slot.dailyFormDecisionRawValue = "keep"
+        slot.deletedExerciseMeasureRaw = "reps"
         context.insert(slot)
         slot.exercise = squat
         slot.loggedExercise = front
@@ -831,6 +853,7 @@ enum TrainingBackupFixture {
             set.rpe = 8.5
             set.durationSeconds = 12.5
             set.completedAt = Date(timeIntervalSinceReferenceDate: 700_300_500 + Double(index) * 180)
+            set.planSetIndex = index + 1
             context.insert(set)
             set.exercise = slot
         }

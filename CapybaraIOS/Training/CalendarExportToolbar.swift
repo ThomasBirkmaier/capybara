@@ -53,8 +53,8 @@ struct CalendarExportToolbar: ViewModifier {
     /// ONE store for the whole flow — the calendars `writableCalendarsBySource` lists, the
     /// `EKEvent` `createEvent` builds, and the `save` that commits it all read/write through this
     /// same instance. Must be `@State`: this `ViewModifier` is a struct SwiftUI re-creates on
-    /// every render of the training session screen, which re-renders every second from
-    /// `SessionHeaderView`'s stopwatch `TimelineView` — a plain `let` would allocate a fresh
+    /// every render of the training session screen, which can re-render every second while
+    /// its stopwatch runs — a plain `let` would allocate a fresh
     /// `EKEventStore` (Apple: expensive to create) on every tick, and would let the sheet's
     /// listed calendars and the eventually-saved event be read/written through DIFFERENT store
     /// instances if a re-render ever landed between presenting the sheet and its `onSelect`
@@ -194,10 +194,7 @@ private struct CalendarExportAlerts: ViewModifier {
                 }
                 Button(String(localized: "Not now"), role: .cancel) {}
             } message: {
-                Text(String(localized: """
-                    Capybara can't add this session without calendar access. Enable it in \
-                    Settings → Capybara → Calendars.
-                    """))
+                Text(String(localized: "Capybara can't add this session without calendar access."))
             }
             .alert(
                 String(localized: "Couldn't add to calendar"),

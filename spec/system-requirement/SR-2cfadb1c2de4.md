@@ -25,6 +25,8 @@ acceptance-criteria:
     text: Given a coached athlete, when rides are asked for, then no ride is listed and a note says that coached athletes ride no rides in Capybara.
   - key: n6s3
     text: Given free rides and imported rides of the same name, when a unit is shown, then free rides form no unit and imported rides are only counted.
+  - key: kd08
+    text: Given compared rides whose work watts differ by more than 3 %, a last compared ride at RPE 9.5 or more, or one with two or more work intervals not in target, when the trend says fitter or less fit, then it carries a caveat of that kind; rides without any of these carry none.
 packages:
   - { id: d3441c6d-7b45-4873-95e4-c6ea1b75a48c, version: n2:795a0037be68f9a8, title: MCP server for Claude Desktop }
 verification-method: test
@@ -32,4 +34,4 @@ derives-from:
   - { id: 07e3a6e2-9096-472a-8152-374b0b302659, version: n2:ce60e228b3cc5168, title: Let Claude read my data without reading whole files }
 ---
 
-The MCP server SHALL show, for one unit of [rides](reqseq:a9e28cfd-5c74-41f7-a9bd-c85f5d989127?version=n2:48072c22be67f31d) the athlete trained in Capybara, how each ride went against its plan, per ride and per series of work intervals. It SHALL say whether the athlete got fitter in that unit by the app's rule for watts per heartbeat. A unit is the rides with the app's comparison key, and a library template counts in its current version. Work intervals are the segments whose ridden power target reaches 90 % of the hardest one's; a ride without them counts as a whole.
+The MCP server SHALL show, for one unit of [rides](reqseq:a9e28cfd-5c74-41f7-a9bd-c85f5d989127?version=n2:48072c22be67f31d) the athlete trained in Capybara, how each ride went against its plan, per ride and per series of work intervals. It SHALL say whether the athlete got fitter in that unit by the app's rule for watts per heartbeat. A unit is the rides with the app's comparison key, and a library template counts in its current version. Work intervals are the segments whose power target, before the athlete moved the efforts by hand, reaches 90 % of the hardest one's; a ride without them counts as a whole.

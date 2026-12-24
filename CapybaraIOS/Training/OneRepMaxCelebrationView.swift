@@ -115,7 +115,7 @@ struct OneRepMaxCelebrationView: View {
             }
             .padding(.top, CapyTheme.space4)
 
-            Text("This block keeps its plan; new blocks use the new value.")
+            Text("This block keeps its plan; blocks not begun yet use the new value.")
                 .font(.capyCaption)
                 .foregroundStyle(CapyTheme.muted)
                 .multilineTextAlignment(.center)

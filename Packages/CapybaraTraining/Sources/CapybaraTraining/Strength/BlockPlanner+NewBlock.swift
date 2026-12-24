@@ -6,6 +6,16 @@ import SwiftData
 @MainActor
 extension BlockPlanner {
 
+    /// The name the block form suggests for a new block (issue #1099), so "Create" works without
+    /// the keyboard: "Block n", n one more than the athlete's blocks, counted on past a name that
+    /// is already taken (case and surrounding spaces don't count).
+    public static func suggestedName(existing names: [String]) -> String {
+        let taken = Set(names.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        var number = names.count + 1
+        while taken.contains("block \(number)") { number += 1 }
+        return "Block \(number)"
+    }
+
     /// What the "New Block" sheet collects.
     public struct NewBlockSpec {
         public var name: String
@@ -63,7 +73,8 @@ extension BlockPlanner {
             .max()
             .map { $0 + 1 } ?? 0
         // Freeze the main-lift 1RMs valid at the block's start, so the whole block keeps planning
-        // against them even if a max is bumped later (see TrainingBlock.plannedOneRepMaxes).
+        // against them even if a max is bumped once it is under way (see
+        // TrainingBlock.plannedOneRepMaxes; until then they follow the history, review 27).
         block.plannedOneRepMaxes = PhysiologyResolver.snapshot(
             for: block.startDate, in: snapshots
         )?.oneRepMaxes ?? [:]

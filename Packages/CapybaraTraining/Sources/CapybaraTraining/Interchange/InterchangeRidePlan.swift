@@ -101,8 +101,13 @@ nonisolated public enum InterchangeRidePlan {
         return issues
     }
 
-    /// The plan's adjustment of a library day, in percent (also the block's weekly range, #465).
+    /// The plan's adjustment of a library day, in percent (issue #463).
     public static let scalePercentRange = -20...10
+
+    /// `percent` within `scalePercentRange`.
+    public static func clampedPercent(_ percent: Int) -> Int {
+        min(scalePercentRange.upperBound, max(scalePercentRange.lowerBound, percent))
+    }
 
     private static func rangeIssues(_ pair: [Double]?, path: String, unit: String, max: Double) -> [Issue] {
         guard let pair else { return [] }
@@ -208,12 +213,13 @@ nonisolated public enum InterchangeRidePlan {
     @MainActor
     private static func computedResult(of day: TrainingDay) -> InterchangeCyclingSession.Result? {
         guard let ridden = day.rideResult else { return nil }
-        let samples = ridden.source == .trainer ? day.rideSamples : nil
+        let samples = ridden.source == .trainer ? day.rideSamplesReadOnce : nil
         var exported = result(from: ridden, samples: samples, scaling: day.rideScaling)
         let changes = day.rideFormChanges
         exported.formChanges = changes.isEmpty ? nil : changes.map {
             InterchangeCyclingSession.FormChange(
-                segmentIndex: $0.segment, atSecond: $0.second, percent: $0.percent, watts: $0.watts
+                segmentIndex: $0.segment, atSecond: $0.second, percent: $0.percent, watts: $0.watts,
+                effortPercent: $0.effortPercent, effortSegments: $0.effortSegments
             )
         }
         let summary = samples == nil ? nil : RideAnalysis.summarize(day, profile: nil)

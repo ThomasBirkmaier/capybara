@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 /// "This week" on the home screen (issue #962), small and medium: the seven days of the week as
-/// fine circles like the week strip — done a light fill, still to do a ring, today's weekday in
+/// fine circles like the week strip — done a full disc, still to do a ring, today's weekday in
 /// a small ink circle — and the next session below. A tap opens Today. It reads only the
 /// snapshot the app writes into their shared App Group container (`WeekSnapshotFile`); nothing
 /// goes over the network.
@@ -103,6 +103,8 @@ private struct WeekStripView: View {
     let circle: CGFloat
     let showsSymbols: Bool
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     private static let letters: [String] = {
         let symbols = Calendar.current.veryShortWeekdaySymbols   // Sunday first
         guard symbols.count == 7 else { return Array(repeating: "", count: 7) }
@@ -133,9 +135,10 @@ private struct WeekStripView: View {
         if day.isToday {
             Text(verbatim: letter)
                 .font(.system(size: showsSymbols ? 11 : 9, weight: .semibold))
-                .foregroundStyle(palette.surface.color)
+                .foregroundStyle(renderingMode == .fullColor ? palette.surface.color : palette.ink.color)
                 .frame(width: size, height: size)
-                .background(Circle().fill(palette.ink.color))
+                // Review CR13: a light disc where the system paints every view white.
+                .background(Circle().fill(palette.ink.color.opacity(renderingMode == .fullColor ? 1 : 0.3)))
         } else {
             Text(verbatim: letter)
                 .font(.system(size: showsSymbols ? 11 : 9, weight: .medium))
@@ -156,7 +159,7 @@ private struct WeekStripView: View {
 }
 
 /// One day's circle, drawn like the app's week strip (`CapyWeekMark`, design language §6): done =
-/// a 15 % fill in the session's data color with its symbol (a dot when small); still to do = a
+/// a full disc in the data color with the symbol in `surface` (#1068); still to do = a
 /// 1.25 pt ring at 55 % with the symbol in the full color; missed = a caution wash and ring with
 /// the symbol in the caution text color; skipped = a `faint` ring with a cross; no session = a
 /// 3 pt `faint` dot.
@@ -167,6 +170,9 @@ private struct DayMarkView: View {
     let showsSymbol: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    /// Review CR13: on a tinted or clear Home Screen the system keeps only each view's opacity, so
+    /// a full disc would swallow its symbol; there the disc is light.
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     /// Caution is a fixed color (zone 4 as the wash, the caution text color for the symbol).
     private var fixed: FixedPalette {
@@ -182,11 +188,13 @@ private struct DayMarkView: View {
                     .frame(width: 3, height: 3)
             case .done(let isRide):
                 let color = dataColor(isRide)
-                Circle().fill(color.opacity(0.15))
-                if showsSymbol {
-                    symbol(isRide).foregroundStyle(color)
+                // Issue #1068: a full disc, so done stands apart from the planned ring.
+                if renderingMode == .fullColor {
+                    Circle().fill(color)
+                    if showsSymbol { symbol(isRide).foregroundStyle(palette.surface.color) }
                 } else {
-                    Circle().fill(color).frame(width: size * 0.4, height: size * 0.4)
+                    Circle().fill(color.opacity(0.3))
+                    if showsSymbol { symbol(isRide).foregroundStyle(color) }
                 }
             case .planned(let isRide):
                 let color = dataColor(isRide)
@@ -232,7 +240,7 @@ private struct NextSessionView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(palette.ink.color)
                         .lineLimit(1)
-                    when(next)
+                    SessionDayText.when(next, at: entry.date)
                         .font(.footnote)
                         .foregroundStyle(palette.muted.color)
                         .lineLimit(1)
@@ -248,23 +256,5 @@ private struct NextSessionView: View {
                 .foregroundStyle(palette.muted.color)
                 .lineLimit(2)
         }
-    }
-
-    /// "Today", "Tomorrow" or the weekday, with the planned start time if there is one.
-    private func when(_ session: WeekSnapshot.Session) -> Text {
-        let calendar = Calendar.current
-        let day: Text
-        if calendar.isDate(session.day, inSameDayAs: entry.date) {
-            day = Text("Today")
-        } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: entry.date)),
-                  calendar.isDate(session.day, inSameDayAs: tomorrow) {
-            day = Text("Tomorrow")
-        } else {
-            day = Text(session.day, format: .dateTime.weekday(.abbreviated).day())
-        }
-        guard let minute = session.startMinute,
-              let time = calendar.date(byAdding: .minute, value: minute, to: calendar.startOfDay(for: session.day))
-        else { return day }
-        return Text("\(day) · \(Text(time, format: .dateTime.hour().minute()))")
     }
 }

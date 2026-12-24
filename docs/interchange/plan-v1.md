@@ -98,6 +98,9 @@ second block:
   @ RPE, kg), a changed note or ride, new and removed days, changed starting 1RMs. Days are paired
   within their week by date and kind, exercises within the day by name.
 - `validate_plan` (MCP) names the block under `summary.replaces` (`blockId`, `block`, `explicit`).
+- `load_block` (MCP, since #1140) writes such a block as this plan, with `replacesBlockId`, its
+  frozen main-lift 1RMs as `startOneRepMaxes` and every week written out, so Claude changes single
+  days with `patch_plan` instead of writing the block again.
 
 ## Ground rules
 
@@ -208,8 +211,8 @@ rounded to two decimals. The MCP server gives the observed factor per variation 
 | Field | Type | Meaning |
 |---|---|---|
 | `weeks[].name` | String | cycle name, e.g. `"W1"` or `"Deload"` |
-| `weeks[].rideScalePercent` | Int? | since #465: increase of all library ride days of this week in percent, −20 to +10 (e.g. W2 `2`, W3 `4`, Deload `-10`); added to the day's `scalePercent` |
-| `weeks[].deload` | Bool? | since #516: `true` marks a deload week; the Progress tab and the export read it instead of guessing from name or volume. Missing means a normal week |
+| `weeks[].rideScalePercent` | Int? | retired since #1062: a week no longer scales its rides, so anything other than `0` or missing is refused (`weekRideScaleRetired`). Give each ride day its own `scalePercent` instead (e.g. a deload ride `-10`); a ride that should not rise gets none |
+| `weeks[].deload` | Bool? | since #516: `true` marks a deload week, `false` a normal one; the Progress tab and the export read it instead of guessing from name or volume. Missing means a normal week, but in a plan that marks no week at all the app guesses deloads from the name or a light volume |
 | `weeks[].days[]` | Array | days of the week |
 | `date` | Date | training day; ascending across the whole block. At most one strength day and one ride day per calendar day |
 | `note` | String? | note for the day |
@@ -241,9 +244,43 @@ first). "Add cycle" later moves a ride day by whole weeks, so it keeps its weekd
 
 Instead of writing out watts, a ride day can name a template from the **interval library**. Its
 targets are relative to the power profile (e.g. "95–100 % FTP"); the app converts them to watts only
-at the start: profile × (1 + (`scalePercent` + the week's `rideScalePercent`)/100) × daily form,
-rounded to 5 W; the sum of the two percentages stays within −20 to +10. That way a new profile and
-the daily form always apply without the plan being rewritten.
+at the start: profile × (1 + `scalePercent`/100) × daily form, rounded to 5 W. That way a new
+profile and the daily form always apply without the plan being rewritten. Since #1062 the
+percentage belongs to the ride alone (a week's `rideScalePercent` is refused): progress a ride by
+raising its own `scalePercent` from week to week, and leave a ride whose watts were agreed without
+one. A block still carrying a week's percentage from before #1062 had it moved into its rides once,
+with the same watts.
+
+Since #1062 `validate_plan` (MCP) lists every ride of the plan under `summary.rides` (columns
+`week`, `date`, `name`, `targetW`, `scalePercent`, `lastRiddenDate`, `lastRiddenW`,
+`changePercent`): `targetW` is the ride's highest ERG target in watts as the app will ride it
+(profile × own percentage, without the daily form), the other three the last ride of the same
+workout (`unitKey`, its target with that day's form taken out) and the change against it. Read the watts before saving.
+
+Since MCP 1.61.0 a week plan's check shows the whole week after the plan under `summary.weekAfter`
+(columns `date`, `weekday`, `startTime`, `kind`, `name`, `status`, `targetW`, `movedFrom`), and
+`summary.pastBlockEnd` names each day moved past the block's last day, with the next block's start.
+
+Since #1075 `validate_plan` adds `summary.context` to a block plan, a revision and a week plan:
+the numbers a coach reads before saving, worked out as `calculation-rules.md` › "Planned figures"
+says, never a warning. `weeks` (per calendar week the plan touches: `weekStart`, `planWeeks`,
+`sessions`, `hardDays`, `heavyLiftDays`, `freeDays`, `strengthLoad`, `rideLoad`, `load`, `vsRecentPercent`),
+`recentWeeklyLoad` (the 4 weeks before), `days` (each day the plan writes: `week`, `date`, `kind`,
+`name`, `sets`, `hardSets`, `minutes`, `load`, `hard` = `legs`, `ride` or `long`, `heavyLift`; since
+MCP 1.63.0 a hard day has heavy legs, a hard ride or a ride of 150 minutes or more, and
+`heavyLiftDays` counts the days with a main-lift or variation set at RPE 8 or more, bench too),
+`medianSessionMinutes`, `legsAndHardRide` (heavy legs and a hard ride on the same or the next day,
+at least one written by the plan: `legsDate`, `legs`, `legsFrom`, `rideDate`, `ride`, `rideFrom`,
+`rideDaysAfterLegs`; `…From` is `plan`, `trained` or `planned`), `lastSessions` (`strength`, `ride`:
+`date`, `daysBefore` the plan's first day; since MCP 1.61.0 also `plannedStrength`, `plannedRide`: the latest
+session of each still planned from today on before the plan's first day, which the plan leaves where it is), for a block plan `oneRepMaxes` (`lift`, `startKg`,
+`startFrom`, `estimateKg`, `bandKg`, `differencePercent`, `withinBand`; since MCP 1.62.0 `via`, the
+variations that train a main lift, so a lift trained only through one, Sumo for Deadlift, keeps its row;
+since MCP 1.63.0 `lastMeasured` and `stale`, true when the lift has no measured day in the last 6 weeks,
+with `staleEstimates` naming those lifts; since then a revision has the table too, with `startFrom`
+`block`: the block's frozen 1RM, which a revision never changes), and for a block plan and a
+revision `mainLiftSets` (`week`, `date`, `lift`, `sets`, `reps`, `rpe`, `kg`, `kind`; since MCP 1.62.0
+`countsFor`, the main lift a variation's row counts toward).
 
 | Field in `cycling` | Type | Meaning |
 |---|---|---|
@@ -326,7 +363,7 @@ seconds and a cadence target on the three work segments.
 | Field | Type | Meaning |
 |---|---|---|
 | `reps` | Int? | required for `target = reps` (1–50); leave out for `target = time` (or 0) |
-| `rpe` | Number | 6–10 in steps of 0.5 (as in the day planner) |
+| `rpe` | Number? | 6–10 in steps of 0.5 (as in the day planner). Left out (or 0): a lighter set, e.g. a ramp-up row before the work sets (#1117). The app doesn't count it among the sets before, so the work sets after it aren't planned lighter for it; not with `isAMRAP` |
 | `weight` | Number? | kg, ≥ 0 — see the table below |
 | `durationSeconds` | Number? | required (> 0) for `target = time`, otherwise leave out |
 | `isAMRAP` | Bool? | "as many as possible", `reps` is then the minimum; not with `target = time` |
@@ -335,7 +372,7 @@ seconds and a cadence target on the three work segments.
 
 | Exercise | `weight` |
 |---|---|
-| main lift (`main_lift`) or variation with a base | **leave out** — the app derives the weight from reps + RPE and the block 1RM |
+| main lift (`main_lift`) or variation with a base | **leave out** — the app derives the weight from reps + RPE and the block 1RM. A row without `rpe` instead **requires** its kg (> 0) and comes before every row with an RPE of the exercise |
 | `load = loaded` (accessory etc.) | **required**, absolute kg |
 | `load = bodyweightPlus` | optional, added weight (0 or missing = bodyweight only) |
 | `load = bodyweight` | leave out (or 0) |
@@ -372,7 +409,8 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
   `W1 › 2026-12-12 › Threshold › segments[1].power`)
 - ride day from the library: unknown `templateId`, `segments` next to `templateId`, `scalePercent`
   outside −20 to +10 or without `templateId`
-- `weeks[].rideScalePercent` outside −20 to +10 (path `W2 › rideScalePercent`)
+- since #1062: `weeks[].rideScalePercent` other than `0` (`weekRideScaleRetired`, path
+  `W2 › rideScalePercent`); the message names the ride day's own `scalePercent`
 - ride days or `rideTemplates` in a coached athlete's plan (strength only)
 - new ride template: id empty, duplicated or a built-in id, name empty, no segments, a segment with
   `seconds` ≤ 0 or above 6 hours, a percentage outside 1–400, `erg` without `power`, a cadence above
@@ -398,8 +436,10 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
 - a planned main lift (or the main-lift base of a planned variation) has **no 1RM at all** —
   neither a starting 1RM nor a value in Settings: "no weights can be suggested". This always applies
   to a new main lift without a starting 1RM
-- set: no sets, reps missing or outside 1–50, RPE outside 6–10 or not in steps of 0.5, weight < 0
-  or above 1,000 kg (`valueTooLarge`), kg on a main lift or variation, weight missing for `loaded`,
+- set: no sets, reps missing or outside 1–50, RPE outside 6–10 or not in steps of 0.5, AMRAP without
+  RPE, weight < 0 or above 1,000 kg (`valueTooLarge`), kg on a main lift or variation with an RPE,
+  a main-lift or variation row without RPE that has no kg or comes after a row with an RPE (#1117),
+  weight missing for `loaded`,
   weight on `bodyweight`, duration missing or ≤ 0 for `time`, duration above 3,600 seconds
   (`valueTooLarge`), duration for `reps`, reps for `time`, AMRAP for `time`
 - a day before 1990 or more than two years from today (`dateOutOfRange`, #891)
@@ -430,8 +470,9 @@ complete list with "Copy errors", a folder file gets it as `.errors.txt`.
 - since #856: a `basedOn` set on an own template that had none — its earlier rides join that lineage
   (`rideTemplateBaseAdded`); a template whose segment durations differ from its base's — its rides
   start a new version and aren't compared with the base's (`rideTemplateNewVersion`)
-- a day's `scalePercent` plus its week's `rideScalePercent` lies outside −20 to +10; the app then
-  rides the limit
+- since #1062: a ride's target rises more than 3 % (and more than 5 W) above the last ride of the
+  same workout (`rideTargetJump`); the message names both targets in watts, the rise and the day of
+  the last ride. Check that the rise is meant; otherwise set the ride's own `scalePercent`
 - there already is a block with the same name and the same first strength day (imported twice?) or
   the plan overlaps an existing block; not for the block that `replacesBlockId` replaces (#720)
 - the plan overlaps several blocks that haven't begun and names none in `replacesBlockId`
@@ -509,7 +550,9 @@ moves to `Plans/Imported/`, a rejected one to `Plans/Rejected/`, as for the bloc
 
 ## Adjusting the running block (`kind: "revision"`, since #762)
 
-The coaching mode: Claude changes a block that **has begun**, for instance after an injury (bench
+The coaching mode: Claude changes a block that **is open**: running, or scheduled or a draft that
+hasn't begun (checked the same way; `load_block` loads the running block as a revision draft and
+one that hasn't begun as a block plan replacing it, since #1140). For instance after an injury (bench
 out for two weeks, a rehab exercise added), with fatigue (fewer sets, higher RIR) or when the
 athlete needs longer. The file names **only the days that change**; everything else, above all
 every trained day with its sets, stays exactly as it is. The block 1RMs never change: Claude sets
@@ -527,7 +570,7 @@ Code: `InterchangeBlockRevision` (value types), `InterchangeBlockRevisionValidat
 | `blockId` | UUID | `id` of the open block from the context file |
 | `note` | String? | why the block is changed like this; shown in the preview, not stored |
 | `newExercises`, `rideTemplates`, `exerciseAdjustments` | | as for the block plan (new exercises, own rides, factors of variations) |
-| `newWeeks[]` | Array? | weeks appended to the end of the block: `key` (free, only within this file), `name` (missing = "W<n>"), `deload`, `rideScalePercent` |
+| `newWeeks[]` | Array? | weeks appended to the end of the block: `key` (free, only within this file), `name` (missing = "W<n>"), `deload`; `rideScalePercent` other than `0` is refused since #1062 |
 | `removeWeeks[]` | Array? | since #855: `id`s of existing weeks that go; each holds no day afterwards (see "Shortening the block") |
 | `days[]` | Array | the days that change, go or are added |
 | `days[].dayId` | UUID? | an existing day; missing = a new day |
@@ -561,8 +604,11 @@ The **whole** plan is rejected if any of these applies:
   (`invalidStartTime`, #942)
 - a new week without `key` or with a duplicated `key` (`revisionInvalidNewWeek`) or, in the end,
   without days (`emptyWeek`)
-- afterwards, the days of a week span more than 7 days or lie before those of the previous week; a
-  day falls into another block (`revisionOverlapsBlock`)
+- afterwards, the days of a week span more than 7 days or lie before those of the previous week,
+  where the revision causes it (a week the app already left so, for example after "Move to today"
+  caught up a missed ride on the next week's first day, may still be revised as long as the overlap
+  doesn't grow); a day the revision adds or moves falls into another block (`revisionOverlapsBlock`;
+  a closed block counts only up to its last trained day)
 - a day's exercises or rides break a rule of the block plan; a main lift without a 1RM
 - a week under `removeWeeks` is unknown or named twice (`revisionUnknownWeek`), is week 1 or a
   week later weeks were created from, or still holds a day afterwards: a trained, skipped, started,
@@ -573,7 +619,11 @@ Warnings: export older than the last logged set, two strength sessions on the sa
 revision changes nothing (`revisionChangesNothing`), it ends the block because no open day remains
 afterwards (`revisionEndsBlock`), it extends it (`revisionExtendsBlock`), it removes weeks
 (`revisionShortensBlock`), an existing week has no day left afterwards but can't go, because it is
-week 1 or later weeks were created from it, and stays empty in the block (`emptyWeek`).
+week 1 or later weeks were created from it, and stays empty in the block (`emptyWeek`), and since
+#1062 a ride whose target rises more than 3 % above the last ride of the same workout
+(`rideTargetJump`, as in a block plan). `validate_plan` lists the revision's rides under
+`summary.rides` like a block plan's; a ride of an existing week that still holds a percentage from
+an older export counts it.
 
 **Shortening the block** (since #855). An existing week the revision leaves without days (all
 removed or moved elsewhere) goes on "Apply" by itself. `removeWeeks` names a week that goes
@@ -853,9 +903,16 @@ same ways into the app) with `"kind": "focus"`. The app shows an "old → new" p
 with **Apply** as a new version. It creates nothing and changes no training; the old versions stay
 stored with their date (and in the backup). The app has no input for it.
 
-It is shown in Progress as the "Where you stand" card (now, best, goal, floor, weekly targets of the
-last 12 weeks). Block plans are checked against it; that gives only **hints** (warnings), never an
-error (see below).
+It is shown in Progress as the "Focus" card (now, best, goal, floor per lift and the bike; Claude's
+note, the start day and the weekly targets' tally over the last 12 weeks behind its info button).
+Block plans are checked against the newest focus, also one that hasn't begun yet; that gives only
+**hints** (warnings), never an error (see below).
+
+**Start day (`focus.from`, since #1146).** A focus may begin on a later day, typically the first day
+of the block it was written for. Until then the focus adopted before stays in force, and the card
+shows it with "Next focus from …"; without one the card shows the new focus with "from …". Without
+`from` the focus applies from adoption. A newer focus replaces every older one that hadn't begun when
+the newer one was adopted, so a corrected upcoming focus never comes into force in its old form.
 
 Code: `Focus/AthleteFocus` (value types, history), `InterchangeFocusPlan` (file + check),
 `InterchangeFocusImporter` (applying), `Focus/FocusStanding` (standing), `Focus/FocusPlanCheck`
@@ -866,7 +923,8 @@ Code: `Focus/AthleteFocus` (value types, history), `InterchangeFocusPlan` (file 
 | `format`, `formatVersion` | | as for the block plan: `"capybara.plan"`, `1` |
 | `kind` | String | `"focus"` |
 | `createdAt`, `createdBy`, `athleteId` | | as for the block plan (`athleteId` required for a coached athlete) |
-| `focus.note` | String? | one sentence on the focus as a whole, shown on the card |
+| `focus.note` | String? | one sentence on the focus as a whole, shown behind the card's info button |
+| `focus.from` | Date? | since #1146: the day the focus begins (midnight in the athlete's time zone, like `since`); missing = from adoption |
 | `focus.lifts[]` | Array? | one entry per main lift (only `kind = main_lift`; its variations count with it) |
 | `focus.lifts[].exerciseId` | UUID | the main lift from the context file's library |
 | `focus.ride` | Object? | the bike |
@@ -884,9 +942,10 @@ Values: strength as **estimated 1RM in kg** (1–600), bike as **best 20-minute 
 **What the app shows from it.** "Now" is, for strength, the running 1RM estimate with its range
 (since #708), for the bike and without an estimate the highest value of the last six weeks; if there
 is none there, the last known one with its date. "Best" is the highest ever. A limited entry stands
-in grey with its note and "since", without a verdict, even if it lies below the floor. A weekly
-target shows the last 12 weeks as met / not met, the running week as open as long as it isn't met
-yet.
+in grey with its note and "since", without a verdict, even if it lies below the floor. An entry
+without its own `since` counts from `focus.from`, else from adoption. A weekly target counts the
+sessions done in each of the last 12 weeks; the card's info button says in how many it was met (the
+running week counts once it is met).
 
 The **whole** file is rejected if any of these applies:
 
@@ -896,8 +955,9 @@ The **whole** file is rejected if any of these applies:
 - a value lies outside its range; a floor lies above the goal
 - `athleteId` doesn't match (as for the block plan)
 
-Warnings: a goal date lies in the past; `limited` without a note; the focus is the same as the one
-in force.
+Warnings: a goal date lies in the past; `limited` without a note; the focus is the same as the
+newest one; `focus.from` lies before today (`focusStartInPast`: the focus applies at once, and entries
+without their own `since` count from that day).
 
 **Block plans against the focus.** For every block plan (`validate_plan`/`save_plan` of the
 extension and the preview in the app), these hints are added, one per rule and lift or target, with
@@ -918,6 +978,7 @@ the weeks concerned:
   "createdAt" : "2026-11-25T18:30:00.000+01:00",
   "focus" : {
     "note" : "Spare the knee, keep the bike steady",
+    "from" : "2026-12-01T00:00:00.000+01:00",
     "lifts" : [
       {
         "exerciseId" : "C0FFEE00-0000-4000-8000-000000000001",

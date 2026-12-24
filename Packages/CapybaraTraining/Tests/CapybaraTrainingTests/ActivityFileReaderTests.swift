@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import CapybaraTraining
+import CapybaraTrainingTestSupport
 
 /// Issue #592: reading FIT, GPX and TCX activity files and Strava's `activities.csv`.
 @Suite("ActivityFileReader")
@@ -184,6 +185,66 @@ struct ActivityFileReaderTests {
         #expect(activity.sport == .run)
         #expect(activity.seriesData == nil)   // other sports keep their summary only
         #expect(activity.averageHeartRate == 125)
+    }
+
+    /// A GPX of two tracks, the later one first, written a day after the ride; the first
+    /// points have no fix and no type names the sport.
+    static let untypedGPX = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1" creator="Health" xmlns="http://www.topografix.com/GPX/1/1">
+          <metadata><time>2025-06-03T08:00:00Z</time></metadata>
+          <trk><name>Later</name><trkseg>
+            <trkpt lat="48.1010" lon="11.5000"><time>2025-06-02T07:10:00</time></trkpt>
+            <trkpt lat="48.1020" lon="11.5000"><time>2025-06-02T07:11:00</time></trkpt>
+          </trkseg></trk>
+          <trk><trkseg>
+            <trkpt lat="0" lon="0"><time>2025-06-02T07:00:00</time></trkpt>
+            <trkpt lat="48.1000" lon="11.5000"><time>2025-06-02T07:01:00</time></trkpt>
+          </trkseg></trk>
+        </gpx>
+        """
+
+    @Test("Issue #1116: a GPX starts at its first point, oldest first, zone-less times are UTC, 0° 0° is no fix")
+    func sr_99a1f0b0_ak_r7qr_gpxStartAndPoints() throws {
+        let content = try GPXActivityParser.parse(Data(Self.untypedGPX.utf8))
+        let seven = Date(timeIntervalSince1970: 1_748_847_600)   // 2 June 2025, 07:00 UTC
+        #expect(content.start == seven)
+        #expect(content.points.map(\.time) == [0, 60, 600, 660].map { seven.addingTimeInterval($0) })
+        #expect(content.points[0].latitude == nil)
+        #expect(content.points[0].longitude == nil)
+        #expect(content.points[1].latitude == 48.1)
+        // Without timed points the file's own time stands in.
+        let untimed = try GPXActivityParser.parse(Data("""
+            <gpx><metadata><time>2025-06-03T08:00:00Z</time></metadata></gpx>
+            """.utf8))
+        #expect(untimed.start == seven.addingTimeInterval(25 * 3_600))
+        #expect(ElementCollector.lacksZone("2025-06-02T07:00:00.5"))
+        #expect(!ElementCollector.lacksZone("2025-06-02T07:00:00+02:00"))
+        #expect(!ElementCollector.lacksZone("2025-06-02T07:00:00Z"))
+    }
+
+    @Test("Issue #1116: a file that names no sport keeps its series and can be counted as a ride")
+    func sr_99a1f0b0_ak_r7qr_untypedKeepsSeries() throws {
+        let parsed = try ActivityFileReader.read(Data(Self.untypedGPX.utf8), fileName: "health.gpx")
+        #expect(parsed.sport == .other)
+        #expect(parsed.seriesData != nil)
+        #expect(parsed.elapsedSeconds == 660)
+        // A run keeps its summary only, as before.
+        #expect(try ActivityFileReader.read(Data(Self.gpx.utf8), fileName: "run.gpx").seriesData == nil)
+
+        let container = try TestSchema.makeContainer()
+        let saved = try ActivityImport.insert([parsed], refreshing: [], into: container.mainContext)
+        let activity = try #require(saved.first)
+        #expect(activity.canCountAsRide)
+        activity.countAsRide()
+        #expect(activity.sport == .ride)
+        #expect(!activity.canCountAsRide)
+
+        #expect(ActivitySport.fromName("Gravel-Fahrt") == .ride)
+        #expect(ActivitySport.fromName("Eislaufen") == .other)
+        #expect(ActivitySport.fromName("Tourenskilauf") == .other)
+        #expect(ActivitySport.fromName("Skilanglauf") == .other)
+        #expect(ActivitySport.fromName("Lauf") == .run)
     }
 
     @Test("A TCX file with blanks before its XML declaration reads its laps and points")

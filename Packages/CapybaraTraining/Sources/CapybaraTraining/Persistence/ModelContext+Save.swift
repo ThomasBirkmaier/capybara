@@ -47,3 +47,32 @@ public extension ModelContext {
         }
     }
 }
+
+extension ModelContext {
+    /// Makes `change` and saves it: all of it or, when the save fails, nothing (rolled back, the
+    /// error rethrown). A rollback drops everything pending in the context, so what an earlier
+    /// failed save left waiting (issue #894) is stored first. When that fails too, `change` isn't
+    /// made and what waits keeps waiting (issue #1114).
+    @MainActor
+    func allOrNothing<Result>(
+        save: (ModelContext) throws -> Void = { try $0.save() }, _ change: () throws -> Result
+    ) throws -> Result {
+        do {
+            if hasChanges { try save(self) }
+            SaveHealth.record(self, succeeded: true)
+        } catch {
+            SaveHealth.record(self, succeeded: false)
+            Logger.persistence.error("SwiftData save failed before a change: \(error.localizedDescription)")
+            throw error
+        }
+        do {
+            let result = try change()
+            try save(self)
+            return result
+        } catch {
+            Logger.persistence.error("SwiftData change rolled back: \(error.localizedDescription)")
+            rollback()
+            throw error
+        }
+    }
+}

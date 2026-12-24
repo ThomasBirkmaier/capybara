@@ -179,6 +179,7 @@ public enum TrainingBackupBuilder {
             repeatedFromBlockId: model.repeatedFromBlockId,
             defaultTrainingWeekdaysRawValue: model.defaultTrainingWeekdaysRawValue,
             plannedOneRepMaxesData: model.plannedOneRepMaxesData,
+            pinsBeforeAdoptionData: model.pinsBeforeAdoptionData,
             profileId: model.profile?.id
         )
     }
@@ -220,7 +221,8 @@ public enum TrainingBackupBuilder {
             plannedSets: model.plannedSets, plannedReps: model.plannedReps, targetRPE: model.targetRPE,
             plannedWeightManual: model.plannedWeightManual, plannedDurationManual: model.plannedDurationManual,
             setPlansData: model.setPlansData, note: model.note, statusRawValue: model.statusRawValue,
-            dailyFormDecisionRawValue: model.dailyFormDecisionRawValue, dayId: model.day?.id
+            dailyFormDecisionRawValue: model.dailyFormDecisionRawValue,
+            deletedExerciseMeasureRaw: model.deletedExerciseMeasureRaw, dayId: model.day?.id
         )
     }
 
@@ -228,7 +230,7 @@ public enum TrainingBackupBuilder {
         .init(
             id: model.id, setIndex: model.setIndex, reps: model.reps, weight: model.weight,
             rpe: model.rpe, durationSeconds: model.durationSeconds, completedAt: model.completedAt,
-            exerciseId: model.exercise?.id
+            planSetIndex: model.planSetIndex, exerciseId: model.exercise?.id
         )
     }
 

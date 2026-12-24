@@ -5,8 +5,8 @@ import Foundation
 /// is normally stamped on the training sheet's `workoutRoute → nil` transition
 /// (`RootTabView.onChange`), which never fires for a crash, and `workoutRoute` itself is
 /// in-memory only, so it can't fire late on relaunch either. Left un-normalized,
-/// `SessionPeekBar`'s single non-ticking `elapsed(at:)` read (deliberately not a `TimelineView` —
-/// see the issue's product decision) shows a number that already includes the dead
+/// the resume bar's `elapsed(at:)` read (it only ticks for a running stopwatch, issue #1097)
+/// shows a number that already includes the dead
 /// phone-in-pocket span and then freezes while the true elapsed time keeps climbing underneath.
 ///
 /// Pausing at `now` (the naive version) is wrong: it folds the ENTIRE dead span into

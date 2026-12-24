@@ -7,8 +7,10 @@ import CapybaraTraining
 /// hold, then move along the chart. A thin rule stands at the data point nearest the finger
 /// (`ChartReadout` in the package picks it), a small dot sits on each line there, and a plain box
 /// at the top of the plot, beside the rule, names the point and its values. Lifting the finger
-/// clears it. No shadow, no glow, no animation; the chart's own marks are not rebuilt while the
-/// finger moves, because the selection lives in the modifier, not in the chart's view.
+/// clears it. No shadow, no glow; the rule glides to the next point with the short follow spring
+/// and each new point clicks under the finger, more firmly on a line's highest value (issue #1092,
+/// `TouchDetent`). The chart's own marks are not rebuilt while the finger moves, because the
+/// selection lives in the modifier, not in the chart's view.
 ///
 /// Swift Charts use `.chartReadout(X.self) { x in … }` (selection through `chartXSelection`, which
 /// inside a scroll view waits for a short hold, so a swipe still scrolls). Canvas charts use
@@ -41,6 +43,53 @@ struct ChartReadoutContent<X: Plottable> {
     /// The point's date, session or ride time.
     var title: String
     var rows: [ChartReadoutRow]
+    /// Issue #1092: the point is the highest value of the chart's first line, felt more firmly.
+    var isPeak = false
+}
+
+extension View {
+    /// Issue #1092: a reading's rule standing at `x` (in points) clicks as it moves to another
+    /// data point, more firmly on a line's highest value. A point is told apart by where it
+    /// stands, so two rides on one day still click; on a dense line (a ride in 10-second steps)
+    /// a click needs the rule to have moved `ReadoutClicks.spacing` since the last one, so a slow
+    /// drag never turns into a buzz. Put it on the marker, which leaves the tree when the finger
+    /// lifts.
+    func readoutClicks(x: CGFloat, isPeak: Bool = false) -> some View {
+        modifier(ReadoutClicks(x: x, isPeak: isPeak))
+    }
+}
+
+struct ReadoutClicks: ViewModifier {
+    /// The least travel of the rule, in points, between two plain clicks.
+    static let spacing: CGFloat = 8
+
+    let x: CGFloat
+    let isPeak: Bool
+
+    /// Where the last click stood, and whether it was the peak's.
+    @State private var clicked: (x: CGFloat, isPeak: Bool)?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: ReadoutStop(x: x, isPeak: isPeak), initial: true) { _, stop in
+            feel(stop)
+        }
+    }
+
+    private func feel(_ stop: ReadoutStop) {
+        let last = clicked
+        let isNewPeak = stop.isPeak && !(last?.isPeak == true && last?.x == stop.x)
+        let movedFar = last.map { abs($0.x - stop.x) >= Self.spacing } ?? true
+        guard isNewPeak || movedFar,
+              let cue = TouchDetent.readoutCue(from: last?.x, to: stop.x, isPeak: isNewPeak) else { return }
+        CapyHaptics.play(CapyHaptics.moment(for: cue))
+        clicked = (stop.x, isNewPeak)
+    }
+}
+
+/// Where the rule stands and whether it marks the peak, as one value to watch.
+private struct ReadoutStop: Equatable {
+    var x: CGFloat
+    var isPeak: Bool
 }
 
 extension View {
@@ -85,7 +134,7 @@ private struct ChartReadoutModifier<X: Plottable>: ViewModifier {
                        let x = proxy.position(forX: readout.x) {
                         ChartReadoutMarker(
                             title: readout.title, rows: readout.rows, plot: plot, x: x,
-                            y: { value in proxy.position(forY: value) }
+                            y: { value in proxy.position(forY: value) }, isPeak: readout.isPeak
                         )
                     }
                 }
@@ -121,7 +170,7 @@ private struct CanvasReadoutModifier: ViewModifier {
                             ChartReadoutMarker(
                                 title: readout.title, rows: readout.rows, plot: plot,
                                 x: CGFloat(readout.x) * plot.width,
-                                y: { value in CGFloat(value) * plot.height }
+                                y: { value in CGFloat(value) * plot.height }, isPeak: readout.isPeak
                             )
                             .allowsHitTesting(false)
                         }
@@ -165,24 +214,31 @@ private struct ChartReadoutMarker: View {
     let plot: CGRect
     let x: CGFloat
     let y: (Double) -> CGFloat?
+    var isPeak = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let ruleX = plot.minX + min(max(x, 0), plot.width)
         let isRight = ruleX < plot.midX
         ZStack(alignment: .topLeading) {
-            Rectangle()
-                .fill(CapyTheme.ink.opacity(0.4))
-                .frame(width: 1, height: plot.height)
-                .offset(x: ruleX - 0.5, y: plot.minY)
-            ForEach(rows) { row in
-                if let value = row.y, let dotY = y(value), dotY.isFinite {
-                    Circle()
-                        .fill(row.color)
-                        .overlay(Circle().stroke(CapyTheme.surface, lineWidth: 1.5))
-                        .frame(width: 8, height: 8)
-                        .offset(x: ruleX - 4, y: plot.minY + dotY - 4)
+            Group {
+                Rectangle()
+                    .fill(CapyTheme.ink.opacity(0.4))
+                    .frame(width: 1, height: plot.height)
+                    .offset(x: ruleX - 0.5, y: plot.minY)
+                ForEach(rows) { row in
+                    if let value = row.y, let dotY = y(value), dotY.isFinite {
+                        Circle()
+                            .fill(row.color)
+                            .overlay(Circle().stroke(CapyTheme.surface, lineWidth: 1.5))
+                            .frame(width: 8, height: 8)
+                            .offset(x: ruleX - 4, y: plot.minY + dotY - 4)
+                    }
                 }
             }
+            // Issue #1092: the rule and its dots glide to the next point instead of jumping.
+            .animation(reduceMotion ? nil : CapyTheme.Motion.follow, value: ruleX)
             box
                 .alignmentGuide(HorizontalAlignment.leading) { size in
                     let wanted = isRight ? ruleX + 6 : ruleX - 6 - size.width
@@ -191,6 +247,7 @@ private struct ChartReadoutMarker: View {
                 .alignmentGuide(VerticalAlignment.top) { _ in -(plot.minY + 2) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .readoutClicks(x: ruleX, isPeak: isPeak)
         .accessibilityHidden(true)
     }
 
@@ -257,6 +314,14 @@ enum DayChartSeriesKind {
         }
     }
 
+    /// Every value of the line, for its highest (issue #1092).
+    fileprivate var values: [Double] {
+        switch self {
+        case .dots(let values), .daily(let values), .steps(let values): values.map(\.value)
+        case .trend(let segments): segments.joined().map(\.value)
+        }
+    }
+
     /// The line's value on `day`, or nil where it has none.
     fileprivate func value(on day: Date, calendar: Calendar) -> Double? {
         switch self {
@@ -295,6 +360,10 @@ enum DayChartReadout {
             }
         }
         guard !rows.isEmpty else { return nil }
-        return ChartReadoutContent(x: day, title: ReadoutText.day(day), rows: rows)
+        // Issue #1092: the first line's highest value is felt more firmly.
+        let isPeak = series.first.map { first in
+            first.kind.value(on: day, calendar: calendar).map { TouchDetent.isPeak($0, in: first.kind.values) } ?? false
+        } ?? false
+        return ChartReadoutContent(x: day, title: ReadoutText.day(day), rows: rows, isPeak: isPeak)
     }
 }

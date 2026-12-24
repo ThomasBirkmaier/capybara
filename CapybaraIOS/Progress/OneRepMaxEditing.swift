@@ -25,13 +25,12 @@ struct OneRepMaxEditing {
     /// (updated in place). A moved date is a delete-then-record: the old change-point is removed
     /// first (resetting to the prior value), then the value is recorded at the new date — both
     /// steps propagate forward, so later frozen copies stay consistent.
+    /// A block that plans with an adopted value follows the correction (review 19).
     func edit(_ change: OneRepMax.OneRepMaxChange, to kilograms: Double, at newDate: Date) {
         guard let profile else { return }
-        if !Calendar.current.isDate(change.date, inSameDayAs: newDate) {
-            OneRepMax.removeChangePoint(for: exercise.id, at: change.date, snapshots: snapshots, context: context)
-        }
-        OneRepMax.record(
-            kilograms, for: exercise.id, profile: profile, snapshots: snapshots, context: context, at: newDate
+        OneRepMax.correct(
+            change, to: kilograms, at: newDate, for: exercise.id, profile: profile, snapshots: snapshots,
+            context: context, blocks: blocks
         )
     }
 

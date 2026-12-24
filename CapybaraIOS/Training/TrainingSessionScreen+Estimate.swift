@@ -45,7 +45,7 @@ extension TrainingSessionScreen {
             context: ctx.context, block: day.cycle?.block, at: min(day.date, Date())
         )
         OneRepMaxEstimateDeclines.clear(offer.id)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
             estimateOffers.removeAll { $0.id == offer.id }
         }
     }
@@ -55,7 +55,7 @@ extension TrainingSessionScreen {
         if let proposal = offer.proposal {
             OneRepMaxEstimateDeclines.decline(proposal, for: offer.id)
         }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : CapyTheme.Motion.tap) {
             estimateOffers.removeAll { $0.id == offer.id }
         }
     }

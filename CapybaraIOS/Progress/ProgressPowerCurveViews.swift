@@ -117,7 +117,7 @@ private struct PowerCurveLegend: View {
     let showsPrevious: Bool
 
     var body: some View {
-        HStack(spacing: CapyTheme.space12) {
+        StatsLegendRow {
             StatsLegendEntry(
                 color: PowerCurveStyle.periodLine, label: TimeText.shortPeriodTitle(overview.scale, overview.interval)
             )
@@ -129,19 +129,45 @@ private struct PowerCurveLegend: View {
                 )
             }
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
     }
 }
 
-/// What the three arcs on the radar's rim stand for.
+/// What the three arcs on the radar's rim stand for, each key drawn as a piece of its arc. Issue
+/// #1101: as dots, the zone colors of the areas read like the period's dot below them; the ride
+/// color of every scheme lies close to one of the zones (Sprint's red beside Lavender's pink).
 private struct PowerCurveAreaLegend: View {
     var body: some View {
-        HStack(spacing: CapyTheme.space12) {
+        StatsLegendRow {
             ForEach(PowerCurve.Area.allCases, id: \.self) { area in
-                StatsLegendEntry(color: PowerCurveStyle.color(area), label: PowerCurveStyle.name(area))
+                HStack(spacing: 4) {
+                    PowerCurveArcKey(color: PowerCurveStyle.color(area))
+                    Text(PowerCurveStyle.name(area))
+                        .font(.capyLegend)
+                        .foregroundStyle(CapyTheme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
         }
+    }
+}
+
+/// A short arc in an area's color, curved like the rim it marks and as thick.
+private struct PowerCurveArcKey: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            var arc = Path()
+            arc.addArc(
+                center: CGPoint(x: size.width / 2, y: size.height * 1.6),
+                radius: size.height * 1.3,
+                startAngle: .degrees(-122), endAngle: .degrees(-58), clockwise: false
+            )
+            context.stroke(arc, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+        }
+        .frame(width: 16, height: 10)
+        .accessibilityHidden(true)
     }
 }
 

@@ -29,6 +29,9 @@ public struct ExchangeData {
         /// Issue #862: the systemic load per hard set as the app resolves it; nil for movement
         /// exercises and in exports written before the column.
         public var systemicLoad: Double?
+        /// Issue #1075: the exercise's own weight step in kg (#510); nil = the settings' step,
+        /// which the export doesn't carry.
+        public var weightStepKg: Double?
 
         public var kind: ExerciseKind? { ExerciseKind(rawValue: kindRaw) }
 
@@ -75,6 +78,10 @@ public struct ExchangeData {
     /// Issue #735: each variation's factor learned from its own sets (`profile.learnedFactors`),
     /// by the variation's id; empty for an older export.
     public let learnedFactors: [UUID: InterchangeExport.LearnedFactorRecord]
+    /// Issue #1091: whether the export's rules know the fatigue per set
+    /// (`InterchangeWeeklySeries.setFatigueRulesVersion`). An older export is read as the app that
+    /// wrote it computed: every set as a fresh one, one measurement per group of equal sets.
+    public let knowsSetFatigue: Bool
 
     public init(context: InterchangeCompactExport.Context, history: InterchangeCompactExport.History?) {
         self.context = context
@@ -93,6 +100,8 @@ public struct ExchangeData {
         weeklySeries = Self.mergedSeries(context: context.weeklySeries, history: history?.weeklySeries)
         trainingLoad = Self.mergedLoad(context: context.trainingLoad, history: history?.trainingLoad)
         loadCurves = InterchangeExport.LoadCurveRecord.curves(context.profile.loadCurves)
+        knowsSetFatigue = (context.weeklySeries?.rulesVersion ?? InterchangeWeeklySeries.currentRulesVersion)
+            >= InterchangeWeeklySeries.setFatigueRulesVersion
         learnedFactors = Dictionary(
             (context.profile.learnedFactors ?? []).map { ($0.exerciseId, $0) }, uniquingKeysWith: { first, _ in first }
         )
@@ -183,7 +192,7 @@ public struct ExchangeData {
                 loadRaw: row.string("load") ?? "", baseExerciseId: row.uuid("baseExerciseId"),
                 oneRepMaxFactor: row.double("oneRepMaxFactor"), category: row.string("category"),
                 muscleShares: muscleShares[id.uuidString] ?? [:], catalogKey: row.string("catalogKey"),
-                systemicLoad: row.double("systemicLoad")
+                systemicLoad: row.double("systemicLoad"), weightStepKg: row.double("weightStepKg")
             )
         }
     }
@@ -210,20 +219,37 @@ extension ExchangeData {
             || (set.double("durationSeconds") ?? 0) > 0
     }
 
-    /// The set's estimated 1RM by the app's rule: loaded, RPE ≥ 7, 1–8 reps
-    /// (`OneRepMax.isReliableEstimate`), read through `exerciseId`'s load curve (issue #734); nil
-    /// otherwise.
-    public func reliableEstimate(_ set: Row, exerciseId: UUID?) -> Double? {
-        guard Self.isPerformed(set), let weight = set.double("weightKg"), let reps = set.int("reps"),
-              let rpe = set.double("rpe"), OneRepMax.isReliableEstimate(reps: reps, rpe: rpe) else { return nil }
-        return OneRepMax.estimated(weight: weight, reps: reps, rpe: rpe, curve: curve(forExercise: exerciseId))
+    /// The set's estimated 1RM by the app's rule: a loaded exercise (review finding 36: a pull-up's
+    /// added weight is no 1RM), RPE ≥ 7, 1–8 reps (`OneRepMax.isReliableEstimate`), read through
+    /// `exerciseId`'s load curve (issue #734); nil otherwise. With `priorSets` 0 the set reads as a
+    /// fresh one, as the app shows a set's e1RM; the sets before it that day (issue #1091) give the
+    /// reading the running estimate measures.
+    public func reliableEstimate(_ set: Row, exerciseId: UUID?, priorSets: Int = 0) -> Double? {
+        guard Self.isPerformed(set), isLoaded(exerciseId), let weight = set.double("weightKg"),
+              let reps = set.int("reps"), let rpe = set.double("rpe"),
+              OneRepMax.isReliableEstimate(reps: reps, rpe: rpe) else { return nil }
+        let curve = curve(forExercise: exerciseId)
+        let fraction = curve.fraction(reps: reps, rpe: rpe, priorSets: priorSets)
+        guard weight > 0, fraction > 0 else { return nil }
+        return weight / fraction
+    }
+
+    /// Whether an exercise is loaded with a weight (`SetLoad.loaded`); true for an unknown one.
+    public func isLoaded(_ exerciseId: UUID?) -> Bool {
+        guard let exercise = exerciseId.flatMap({ exercise(id: $0) }) else { return true }
+        let load = SetLoad(rawValue: exercise.loadRaw) ?? exercise.kind.map { SetLoad.default(for: $0) } ?? .loaded
+        return load == .loaded
     }
 
     /// The load curve an exercise's sets are read through, as in the app (`LoadCurves.curve(for:)`):
     /// a main lift's own, a variation's base lift's, else the general chart.
     public func curve(forExercise id: UUID?) -> LoadCurve {
-        guard let id, let exercise = exercises.first(where: { $0.id == id }) else { return .standard }
-        return loadCurves.curve(forLift: exercise.kind == .mainLift ? exercise.id : exercise.baseExerciseId)
+        var curve = LoadCurve.standard
+        if let id, let exercise = exercises.first(where: { $0.id == id }) {
+            curve = loadCurves.curve(forLift: exercise.kind == .mainLift ? exercise.id : exercise.baseExerciseId)
+        }
+        if !knowsSetFatigue { curve.fatigue = 0 }
+        return curve
     }
 
     /// When the set was logged: the day's `startedAt` (or `logTimeBase`) plus `t`.

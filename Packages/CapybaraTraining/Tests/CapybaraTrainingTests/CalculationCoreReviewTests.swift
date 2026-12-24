@@ -36,6 +36,41 @@ struct CalculationCoreReviewTests {
         #expect(abs((cached.normalizedPower ?? 0) - 250) < 0.5)
     }
 
+    /// Code review E7: before its fingerprint is stored, an imported ride gives the load, time
+    /// and curve caches what the stored fingerprint gives them afterwards, so the numbers don't
+    /// move when the background pass is done.
+    @Test("An unprinted ride reads like its stored fingerprint in all three caches")
+    func sr_a9c8703d_ak_vbd8_unprintedRideReadsLikeStored() throws {
+        let points = (0..<1_500).map { (second: Int) -> ActivityPoint in
+            let power: Int? = second % 50 == 0 ? nil : 180 + (second / 60) * 6
+            let heartRate: Int = 120 + second / 30
+            return ActivityPoint(
+                time: start.addingTimeInterval(TimeInterval(second)), heartRate: heartRate, power: power
+            )
+        }
+        let series = ActivitySeries(points: points, start: start)
+        let container = try TestSchema.makeContainer()
+        func activity() throws -> ExternalActivity {
+            let activity = ExternalActivity()
+            activity.startDate = start
+            activity.elapsedSeconds = 1_500
+            activity.seriesData = try series.encoded()
+            container.mainContext.insert(activity)
+            return activity
+        }
+        let unprinted = try activity()
+        let printed = try activity()
+        printed.fingerprintData = RideFingerprint.make(seriesData: try series.encoded(), distanceMeters: nil)
+        let profile = PowerProfile(thresholdWatts: 250, maxHeartRate: 190)
+
+        #expect(unprinted.fingerprint == nil)
+        #expect(RideFigureCache.figures(of: unprinted) == RideFigureCache.figures(of: printed))
+        #expect(RideCurveCache.curve(of: unprinted) == RideCurveCache.curve(of: printed))
+        #expect(!RideCurveCache.curve(of: unprinted).isEmpty)
+        #expect(RideIntensityCache.split(of: unprinted, seconds: 1_500, profile: profile)
+            == RideIntensityCache.split(of: printed, seconds: 1_500, profile: profile))
+    }
+
     // MARK: - N1: no RPE, no computed weight
 
     @Test("A row without an RPE gets no suggested weight")

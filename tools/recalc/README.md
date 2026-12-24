@@ -62,8 +62,8 @@ from the docs turns the check red.
 |---|---|
 | `capyrecalc/export.py` | reads the two export files |
 | `capyrecalc/fitfile.py`, `tracks.py` | FIT, TCX and GPX into a per-second series |
-| `capyrecalc/rpe.py`, `strength.py` | RPE table and load curve, e1RM, tonnage, weekly series |
-| `capyrecalc/curves.py` | learning the personal load curve of each main lift (#734) |
+| `capyrecalc/rpe.py`, `strength.py` | RPE table and load curve with the fatigue per set (#1091), e1RM, tonnage, weekly series, running estimate |
+| `capyrecalc/curves.py` | learning the personal load curve and fatigue of each main lift (#734, #1091) |
 | `capyrecalc/factors.py` | learning a variation's factor from its own sets (#735) |
 | `capyrecalc/rides.py`, `activities.py` | ride figures, matching recordings to activities |
 | `capyrecalc/profile.py` | FTP, max heart rate and LTHR of a ride's day |

@@ -110,7 +110,7 @@ public enum EarlierBlockSessions {
         var done = 0, planned = 0
         for slot in day.sortedExercises where slot.plannedSets > 0 {
             planned += slot.plannedSets
-            done += slot.performedSets.filter { $0.setIndex < slot.plannedSets }.count
+            done += slot.performedSets.filter { $0.planIndex < slot.plannedSets }.count
         }
         return (done, planned)
     }

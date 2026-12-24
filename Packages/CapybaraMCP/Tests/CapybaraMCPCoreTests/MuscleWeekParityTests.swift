@@ -202,7 +202,7 @@ struct MuscleWeekParityTests {
         let week = try Self.makeWeek()
         let row = try Self.mcpWeek(week)
         let summary = try #require(BlockSystemicLoad.summary(
-            of: week.block, blocks: [week.block], allMetrics: week.exercises, snapshots: []
+            of: week.block, allMetrics: week.exercises, snapshots: []
         ))
         let appWeek = try #require(summary.weeks.first)
         // Squat (main lift default 0.9): set 1 at its planned 8 (0.63), set 2 at 7.5 (0.54); the

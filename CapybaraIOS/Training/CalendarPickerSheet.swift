@@ -46,7 +46,7 @@ struct CalendarPickerSheet: View {
                                     // Plain, else the borderless list style tints the whole label —
                                     // the ink/muted hierarchy must resolve inside, as in
                                     // OptionPickerSheet's row.
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.capyPress)
                                     .capyListRow()
                                 }
                             }

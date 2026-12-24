@@ -163,16 +163,18 @@ nonisolated public struct InterchangeWeekPlanState: Equatable, Sendable {
         /// Issue #762: what the day plans, in the preview's terms — the old side of a revised day.
         /// Only the app fills it; without it a revision's preview shows no differences.
         public var content: InterchangePlanSummary.DayLine?
-        /// Issue #919: the fingerprint an export from before that change carried for this day,
-        /// when it differs (empty rows of an opened session); nil otherwise.
-        public var legacyChecksum: String?
+        /// The fingerprints older exports carried for this day where they differ from `checksum`:
+        /// with the empty rows of an opened session (before issue #919) and with the day's place in
+        /// its week (before review import 6). Empty otherwise.
+        public var formerChecksums: [String] = []
         /// Issue #942: the day's planned start time in minutes after midnight; nil = none. The app
         /// fills it from the day, the MCP server from the export's `startTime`, never from `date`.
         public var startMinute: Int?
 
         /// Whether `sent` is this day's fingerprint, now or as an older export wrote it.
         public func matches(checksum sent: String?) -> Bool {
-            sent == checksum || (sent != nil && sent == legacyChecksum)
+            guard let sent else { return false }
+            return sent == checksum || formerChecksums.contains(sent)
         }
 
         /// Nothing of it is trained: still planned (not skipped or done), not started, nothing logged.

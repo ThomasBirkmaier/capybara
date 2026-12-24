@@ -8,11 +8,11 @@ import CapybaraTraining
 /// toolbar swaps in the editor cards (`PlanExerciseCardView`). In edit mode a tap on a row
 /// opens the wheel sheet (`PlanSetWheelSheet`); every set stands on its own (per-set plan,
 /// `SetPlan`): a single set's wheels edit only that row; a uniform plan collapses back into the
-/// exercise-level base (`PlannedExercise.updateSetPlans`). "+ set"/swipe-left adjust the set
-/// count, a ghost card adds exercises, and "Done" asks once whether the changes also go to the
-/// coming weeks. The cards scroll freely as one plain list (issue #806), every card at full
-/// height; touch-and-hold on a name moves the exercise up or down, and a newly added exercise
-/// scrolls into view. Where the training header carries the stopwatch, this one carries the day's
+/// exercise-level base (`PlannedExercise.updateSetPlans`). "Add set"/swipe-left adjust the set
+/// count, the plus next to "Done" adds exercises (an empty day offers "Add exercise" itself), and
+/// "Done" asks once whether the changes also go to the coming weeks. The cards scroll freely as
+/// one plain list (issue #806), every card at full height; each card's ⋯ moves the exercise up or
+/// down (issue #1096), and a newly added exercise scrolls into view. Where the training header carries the stopwatch, this one carries the day's
 /// date, which edit mode moves (issue #788), and "Start training" under the cards once the session
 /// lies on today. Its head is the one every day page shares (`DayPageHeader`, issue #1032).
 struct PlanDayScreen: View {
@@ -30,7 +30,6 @@ struct PlanDayScreen: View {
 
     @State private var substituting: PlannedExercise?
     @State private var showAddExercise = false
-    @State private var exerciseToRemove: PlannedExercise?
     /// Issue #569: the day asked to be deleted.
     @State private var dayToDelete: TrainingDay?
     /// Issue #516: this visit's edits, offered for the same day of the coming weeks.
@@ -63,11 +62,12 @@ struct PlanDayScreen: View {
             if let day {
                 cards(day)
             } else {
-                CapyEmptyState.page("Training day not found", message: "It may have been deleted.")
+                CapyEmptyState.page("Session not found", message: "It may have been deleted.")
             }
         }
         .background(CapyTheme.background)
-        .navigationTitle(day.map { DayHeading.strengthName(of: $0).text } ?? "")
+        // Issue #1099: the bar shows the title only once the page's own has scrolled away.
+        .capyCollapsingTitle(day.map { DayHeading.strengthName(of: $0).text } ?? "", collapses: day != nil)
         .navigationBarTitleDisplayMode(.inline)
         // Edit mode ends only through "Done", so the question about the coming weeks can't be
         // skipped by going back.
@@ -75,88 +75,61 @@ struct PlanDayScreen: View {
         // Issue #569: a day planned by mistake goes from here too.
         .toolbar {
             if let day {
+                if isEditing {
+                    // Issue #1096: adding an exercise sits next to "Done", not in a dashed row
+                    // under the cards.
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showAddExercise = true
+                        } label: {
+                            Label("Add exercise", systemImage: "plus")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     if isEditing {
-                        Button("Done") { finishEditing(day) }
-                            .fontWeight(.semibold)
+                        doneButton(day)
                     } else {
                         // Issue #1032: "Edit" in sight, what the page is mostly opened for; only
                         // the rare delete stays in the menu.
                         HStack(spacing: CapyTheme.space12) {
                             Button("Edit") {
-                                withAnimation(.easeInOut(duration: 0.2)) { isEditing = true }
+                                withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) { isEditing = true }
                             }
                             Menu {
                                 Button("Delete session", systemImage: "trash", role: .destructive) {
                                     dayToDelete = day
                                 }
                             } label: {
-                                Label("Session", systemImage: "ellipsis.circle")
+                                Label("Session", systemImage: "ellipsis")
                             }
+                            // Issue #1098: the question opens at the menu that asked it.
+                            .sessionDeleteConfirmation($dayToDelete)
                         }
                     }
                 }
             }
         }
-        .sessionDeleteConfirmation($dayToDelete)
         .sheet(item: $wheelRequest) { request in
             PlanSetWheelSheet(request: request, unit: prefs.unit) { values in
                 applyWheels(values, for: request)
             }
         }
-        .confirmationDialog(
-            "Also apply to the coming weeks?",
-            isPresented: $asksComingWeeks,
-            titleVisibility: .visible
-        ) {
-            if let day {
-                let count = PlanPropagation.targetDays(after: day).count
-                Button("Apply to \(count) weeks") {
-                    applyToComingWeeks(from: day)
-                    endEditing()
-                }
-                Button("Only this week") {
-                    changes.clear()
-                    endEditing()
-                }
-            }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text("The same changes for this day in the later weeks that aren't trained yet. Their progression stays.")
-        }
         .sheet(item: $substituting) { exercise in
             ExercisePickerSheet(exercises: libraryExercises, block: day?.cycle?.block) { selected in
-                if let previous = exercise.exercise, previous.id != selected.id {
-                    changes.record(.replaceExercise(from: previous.id, to: selected.id), on: exercise.id)
+                let previousID = exercise.exercise?.id
+                let occurrence = exercise.occurrence
+                guard PlanSlotEdit.replace(exercise, with: selected, context: modelContext) else { return }
+                if let previousID, previousID != selected.id {
+                    changes.record(
+                        .replaceExercise(from: previousID, to: selected.id), on: exercise.id, occurrence: occurrence
+                    )
                 }
-                // A weight planned for a different load mode means nothing for the new exercise
-                // (60 kg Lat Pulldown → "+60 kg" Pull-Up), so it doesn't carry over (#430).
-                if let previous = exercise.exercise, previous.load != selected.load {
-                    exercise.clearPlannedWeights()
-                }
-                exercise.exercise = selected
-                seedTimeTargetIfNeeded(exercise, for: selected)
-                seedRepsTargetIfNeeded(exercise, for: selected)
-                modelContext.saveChanges()
             }
         }
         .sheet(isPresented: $showAddExercise) {
             ExercisePickerSheet(exercises: libraryExercises, block: day?.cycle?.block) { selected in
                 if let day { addExercise(selected, to: day) }
-            }
-        }
-        .confirmationDialog(
-            "Remove “\(exerciseToRemove?.effectiveExercise?.name ?? "")”?",
-            isPresented: Binding(
-                get: { exerciseToRemove != nil },
-                set: { if !$0 { exerciseToRemove = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: exerciseToRemove
-        ) { exercise in
-            Button("Remove exercise", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                remove(exercise)
             }
         }
     }
@@ -165,18 +138,45 @@ struct PlanDayScreen: View {
 
     /// Issue #1032: the head every day page shares. In edit mode the date opens a calendar and the
     /// session moves there (issue #788), even ahead of the block's start (which starts the block,
-    /// after a question).
+    /// after a question). The date stands only in that button, with its weekday (issue #1099).
     private func header(_ day: TrainingDay) -> some View {
         DayPageHeader(
             date: day.date, kind: String(localized: "Strength"), week: day.cycle?.name,
             title: DayHeading.strengthName(of: day).text,
-            chips: DayHeading.plannedFigures(of: day, plannedTonnage: plannedTonnage(day)).chips(unit: prefs.unit)
+            chips: DayHeading.plannedFigures(of: day, plannedTonnage: plannedTonnage(day)).chips(unit: prefs.unit),
+            accessoryShowsDate: true
         ) {
             PlanSessionDatePicker(day: day, isEnabled: isEditing)
         }
     }
 
     // MARK: - Coming weeks (issue #516)
+
+    /// "Done", with "Also apply to the coming weeks?" asked at the button itself (issue #1096).
+    private func doneButton(_ day: TrainingDay) -> some View {
+        Button("Done") { finishEditing(day) }
+            .fontWeight(.semibold)
+            .confirmationDialog(
+                "Also apply to the coming weeks?",
+                isPresented: $asksComingWeeks,
+                titleVisibility: .visible
+            ) {
+                let count = PlanPropagation.targetDays(after: day).count
+                Button(count == 1 ? "Apply to 1 week" : "Apply to \(count) weeks") {
+                    applyToComingWeeks(from: day)
+                    endEditing()
+                }
+                Button("Only this week") {
+                    changes.clear()
+                    endEditing()
+                }
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text(
+                    "The same changes for this day in the later weeks that aren't trained yet; their progression stays."
+                )
+            }
+    }
 
     /// "Done": the changes of this visit are offered for the same day of the coming weeks once,
     /// here, instead of a band that slid in under the thumb while a value was still changing.
@@ -190,7 +190,7 @@ struct PlanDayScreen: View {
     }
 
     private func endEditing() {
-        withAnimation(.easeInOut(duration: 0.2)) { isEditing = false }
+        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) { isEditing = false }
     }
 
     private func applyToComingWeeks(from day: TrainingDay) {
@@ -216,9 +216,15 @@ struct PlanDayScreen: View {
                         card(for: exercise, on: day)
                             .id(exercise.id)
                     }
-                    // An empty day keeps the card that adds an exercise, which starts edit mode.
-                    if isEditing || day.sortedExercises.isEmpty {
-                        AddExerciseCard { showAddExercise = true }
+                    // An empty day offers the one way forward itself; adding starts edit mode.
+                    if day.sortedExercises.isEmpty {
+                        CapyEmptyState.card(
+                            "No exercises yet",
+                            message: "Add the exercises for this session.",
+                            action: CapyEmptyState.Action("Add exercise", systemImage: "plus") {
+                                showAddExercise = true
+                            }
+                        )
                     }
                     // Issue #1032: one wide start under the plan, as on a ride's day.
                     if !isEditing, day.startsFromPlan() {
@@ -265,10 +271,14 @@ struct PlanDayScreen: View {
             editorCard(for: exercise, rows: setRows, on: day)
         } else {
             let content = SetTableContent(exercise: exercise, unit: prefs.unit)
+            // Review 26: a weight planned for the exercise swapped out isn't shown for the one done.
+            let shownRows = setRows.map {
+                PlanSetRow(index: $0.index, plan: exercise.shownPlan($0.plan), range: $0.range)
+            }
             SetTableCard(
                 name: content.name, accent: content.accent,
-                shortForm: content.plannedShortForm(setRows), columns: content.columns,
-                rows: content.plannedRows(setRows), tags: content.tags
+                shortForm: content.plannedShortForm(shownRows), columns: content.columns,
+                rows: content.plannedRows(shownRows), tags: content.tags
             )
         }
     }
@@ -283,11 +293,11 @@ struct PlanDayScreen: View {
             isEditing: isEditing,
             actions: PlanExerciseCardActions(
                 edit: { scope in openWheels(scope, for: exercise, rows: setRows) },
-                toggleAMRAP: { index in toggleAMRAP(at: index, exercise: exercise) },
                 addSet: { addSet(to: exercise) },
-                removeSet: { index in removeSetOrExercise(at: index, exercise: exercise) },
-                substitute: { substituting = exercise },
-                remove: { exerciseToRemove = exercise },
+                removeSet: { index in removeSet(at: index, exercise: exercise) },
+                // Issue #1114: an exercise with a logged set stays as trained, as in the gym.
+                substitute: PlanSlotEdit.canChange(exercise) ? { substituting = exercise } : nil,
+                remove: PlanSlotEdit.canChange(exercise) ? { remove(exercise) } : nil,
                 moveUp: move(exercise, by: -1, in: day),
                 moveDown: move(exercise, by: 1, in: day)
             )
@@ -296,12 +306,16 @@ struct PlanDayScreen: View {
 
     // MARK: - Derivations
 
-    /// The card's resolved set rows, each with the range computed from ITS reps/RPE.
+    /// The card's resolved set rows, each with the range computed from ITS reps/RPE and its
+    /// place in the day (issue #1091: a later row at the same RPE is planned lighter).
     private func rows(for exercise: PlannedExercise, on date: Date) -> [PlanSetRow] {
         exercise.resolvedSetPlans.enumerated().map { index, plan in
             PlanSetRow(
                 index: index, plan: plan,
-                range: suggestion(for: exercise, plan: plan, on: date)
+                range: suggestion(
+                    for: exercise, plan: plan, on: date,
+                    priorSets: SetPosition.priorSets(beforeRow: index, of: exercise)
+                )
             )
         }
     }
@@ -310,11 +324,12 @@ struct PlanDayScreen: View {
     /// (main lifts and variations, see `OneRepMax`) — computed per set row. Thin wrapper around
     /// `SessionSuggestions.range`, supplying this screen's own `@Query`/`@AppStorage` results.
     private func suggestion(
-        for exercise: PlannedExercise, plan: SetPlan, on date: Date
+        for exercise: PlannedExercise, plan: SetPlan, on date: Date, priorSets: Int
     ) -> WeightSuggestion.Range? {
         SessionSuggestions.range(
             for: exercise, plan: plan, allMetrics: allMetrics, snapshots: snapshots,
-            block: exercise.day?.cycle?.block, date: date, increment: prefs.effectiveStepKg, curves: loadCurves
+            block: exercise.day?.cycle?.block, date: date, increment: prefs.effectiveStepKg, curves: loadCurves,
+            priorSets: priorSets
         )
     }
 
@@ -346,10 +361,13 @@ struct PlanDayScreen: View {
         let target = exercise.effectiveExercise?.target ?? .reps
         let load = exercise.effectiveExercise?.load ?? .loaded
         let hasRange = rows.contains { $0.range != nil }
+        var initial = PlanWheelEdit.Values(plan: plans[index], sets: plans.count)
+        // Issue #1096: AMRAP is switched in the sheet, for a reps target only (issue #408).
+        if target == .reps { initial.isAMRAP = PlanWheelEdit.amrapStart(of: plans, scope: scope) }
         wheelRequest = PlanWheelRequest(
             exercise: exercise,
             scope: scope,
-            initial: PlanWheelEdit.Values(plan: plans[index], sets: plans.count),
+            initial: initial,
             showsWeight: !hasRange && target != .time && load.recordsWeight,
             isTimed: target == .time,
             load: load,
@@ -366,11 +384,11 @@ struct PlanDayScreen: View {
                 exerciseID: exercise.exercise?.id, weightStepKg: request.weightStepKg
               )
         else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
             _ = apply(result.plans, to: exercise)
         }
         for change in result.changes {
-            changes.record(change, on: exercise.id)
+            changes.record(change, on: exercise.id, occurrence: exercise.occurrence)
         }
     }
 
@@ -381,7 +399,8 @@ struct PlanDayScreen: View {
     @discardableResult
     private func apply(_ plans: [SetPlan]?, to exercise: PlannedExercise) -> Bool {
         guard let plans, plans != exercise.resolvedSetPlans else { return false }
-        exercise.updateSetPlans(plans)
+        // Review 14: the rows an opened session laid out follow the plan.
+        PlanSlotEdit.updateSetPlans(exercise, to: plans, context: modelContext)
         modelContext.saveChanges()
         return true
     }
@@ -393,13 +412,7 @@ struct PlanDayScreen: View {
         _ plans: [SetPlan]?, to exercise: PlannedExercise, _ change: (UUID) -> PlanChange
     ) {
         guard apply(plans, to: exercise), let id = exercise.exercise?.id else { return }
-        changes.record(change(id), on: exercise.id)
-    }
-
-    /// Flips one row's AMRAP flag (issue #408); the base reps stay as the minimum.
-    private func toggleAMRAP(at index: Int, exercise: PlannedExercise) {
-        let plans = PlanEditor.togglingAMRAP(in: exercise.resolvedSetPlans, at: index)
-        applyAndRecord(plans, to: exercise) { .toggleAMRAP(exerciseID: $0, index: index) }
+        changes.record(change(id), on: exercise.id, occurrence: exercise.occurrence)
     }
 
     /// The exercise's own weight step, else the global one (issue #510).
@@ -413,22 +426,12 @@ struct PlanDayScreen: View {
         applyAndRecord(plans, to: exercise) { .addSet(exerciseID: $0) }
     }
 
-    /// Swipe-left: removes exactly this row; the last remaining set stays.
+    /// Swipe-left: removes exactly this row; the last remaining set stays, its swipe asks the card's
+    /// "Remove …?" for the whole exercise.
     private func removeSet(at index: Int, exercise: PlannedExercise) {
         guard let plans = PlanEditor.removingSet(from: exercise.resolvedSetPlans, at: index) else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(CapyTheme.Motion.move(reduceMotion: reduceMotion)) {
             applyAndRecord(plans, to: exercise) { .removeSet(exerciseID: $0, index: index) }
-        }
-    }
-
-    /// Swipe-left routing: an exercise always keeps >=1 set, so swiping the last remaining
-    /// set can't drop a set in isolation - it removes the whole exercise, through the same
-    /// "Remove exercise?" confirmation as the header menu. Any other row drops just that set.
-    private func removeSetOrExercise(at index: Int, exercise: PlannedExercise) {
-        if exercise.resolvedSetPlans.count <= 1 {
-            exerciseToRemove = exercise          // -> existing confirmationDialog -> remove(_:)
-        } else {
-            removeSet(at: index, exercise: exercise)
         }
     }
 
@@ -441,8 +444,7 @@ struct PlanDayScreen: View {
     private func addExercise(_ selected: Exercise, to day: TrainingDay) {
         let planned = PlannedExercise()
         planned.exercise = selected
-        seedTimeTargetIfNeeded(planned, for: selected)
-        seedRepsTargetIfNeeded(planned, for: selected)
+        planned.seedTargets(for: selected)
         planned.plannedSets = 3
         planned.targetRPE = 8
         if selected.isLoaded {
@@ -465,44 +467,13 @@ struct PlanDayScreen: View {
         scrollTarget = planned.id
     }
 
-    /// Seeds the manual hold-time target from the exercise's last hold, else 30 s (issues #310,
-    /// #523) — shared by `addExercise` and exercise substitution so the two paths can't disagree.
-    /// Only seeds when
-    /// `exercise` is `.time`-targeted AND the slot doesn't already carry a usable hold
-    /// (`SetTarget.needsHoldSeed`): a fresh slot always qualifies, but substituting one `.time`
-    /// exercise for another must not stomp an athlete-tuned duration (e.g. plank → hollow hold
-    /// keeps the athlete's 45s).
-    private func seedTimeTargetIfNeeded(_ planned: PlannedExercise, for exercise: Exercise) {
-        guard SetTarget.needsHoldSeed(
-            currentDuration: planned.plannedDurationManual, target: exercise.target
-        ) else { return }
-        planned.plannedDurationManual = exercise.holdSeedSeconds
-    }
-
-    /// Seeds the planned rep count with a sensible default (issue #337) — symmetric with
-    /// `seedTimeTargetIfNeeded` above, and shared the same way by `addExercise` and exercise
-    /// substitution so the two paths can't disagree. Only seeds when `exercise` is
-    /// `.reps`-targeted AND the slot doesn't already carry a usable rep count
-    /// (`SetTarget.needsRepsSeed`): a fresh slot always qualifies (`plannedReps` starts at the
-    /// model default 0), but substituting one `.reps` exercise for another must not stomp an
-    /// athlete-tuned rep count (e.g. a 5×5 back squat swapped for a front squat keeps the
-    /// athlete's 5). A `.time`-targeted exercise is left alone — reps has no meaning there
-    /// (issue #310), the hold duration is its target instead (seeded above), and every reader
-    /// that matters gates on `target == .time` and ignores reps (`ExportSetCells.repsText`,
-    /// `LoggedSet.isSkipped`).
-    private func seedRepsTargetIfNeeded(_ planned: PlannedExercise, for exercise: Exercise) {
-        guard SetTarget.needsRepsSeed(
-            currentReps: planned.plannedReps, target: exercise.target
-        ) else { return }
-        planned.plannedReps = 8
-    }
-
     private func remove(_ exercise: PlannedExercise) {
-        if let id = exercise.exercise?.id {
-            changes.record(.removeExercise(exerciseID: id), on: exercise.id)
+        let slotID = exercise.id
+        let exerciseID = exercise.exercise?.id
+        let occurrence = exercise.occurrence
+        guard PlanSlotEdit.remove(exercise, context: modelContext) else { return }
+        if let exerciseID {
+            changes.record(.removeExercise(exerciseID: exerciseID), on: slotID, occurrence: occurrence)
         }
-        modelContext.delete(exercise)
-        modelContext.saveChanges()
-        exerciseToRemove = nil
     }
 }

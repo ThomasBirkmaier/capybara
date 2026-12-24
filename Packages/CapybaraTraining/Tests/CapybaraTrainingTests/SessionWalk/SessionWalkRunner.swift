@@ -351,8 +351,9 @@ final class SessionWalkRunner {
             guard credited < was - 0.5 else { continue }
             let lost = Int((was - credited).rounded())
             if key != actor {
-                // Decided (review R-11): a ride that takes over from another ride discards it.
-                if key.isRide, action == .startRide { continue }
+                // Decided (review R-11): a ride that takes over from another ride discards it,
+                // once it ran under a minute; a longer one is saved as ridden (issue #1058).
+                if key.isRide, action == .startRide, was < RideDayActions.displacedRideKeptFrom { continue }
                 problems.append(
                     "others-time-kept: \"\(action)\" on \(actor?.rawValue ?? "nothing") took \(lost) s from day \(key.rawValue)"
                 )
@@ -402,7 +403,7 @@ final class SessionWalkRunner {
         // The idle cap takes back time nobody trained through (issue #352).
         case .wait:
             !isRide
-        case .discardRide, .menuSkipRide, .menuLogRide, .menuReopenRide:
+        case .discardRide, .menuSkipRide, .menuReopenRide:
             isRide
         default:
             false

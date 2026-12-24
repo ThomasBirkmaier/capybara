@@ -30,7 +30,7 @@ struct BlockDaysList: View {
         ForEach(block.sortedCycles) { cycle in
             VStack(alignment: .leading, spacing: CapyTheme.sectionTitleGap) {
                 BlockWeekTitle(cycle: cycle)
-                let days = cycle.sortedDays
+                let days = cycle.daysByDate
                 if !days.isEmpty {
                     CapyRowGroup {
                         ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
@@ -41,7 +41,7 @@ struct BlockDaysList: View {
                                 dayRow(day, mark: marks[day.id] ?? .planned)
                                     .capyGroupRow()
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.capyPress)
                         }
                     }
                 }
@@ -102,10 +102,7 @@ struct BlockDaysList: View {
     // MARK: - Text
 
     private func title(_ day: TrainingDay) -> String {
-        guard day.isCycling else { return day.strengthRowTitle }
-        let weekday = day.date.formatted(.dateTime.weekday(.abbreviated))
-        let name = day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
-        return "\(weekday) · \(name)"
+        day.isCycling ? day.rideRowTitle : day.strengthRowTitle
     }
 
     /// The session's result; the date where there is none.
@@ -113,12 +110,8 @@ struct BlockDaysList: View {
         let date = day.date.formatted(date: .abbreviated, time: .omitted)
         if day.isCycling {
             guard day.status == .completed else { return date }
-            var parts: [String] = []
-            if let seconds = day.rideResult?.durationSeconds ?? day.durationSeconds {
-                parts.append(RideFormat.minutes(Int(clampingRounded: seconds)))
-            }
-            if let power = day.rideResult?.avgPower { parts.append("\(Int(clampingRounded: power)) W") }
-            return parts.isEmpty ? date : parts.joined(separator: " · ")
+            let result = RideFormat.resultLine(day)
+            return result.isEmpty ? date : result
         }
         guard day.status == .completed, let result = results[day.id] else { return date }
         guard result.hasSets else { return String(localized: "No sets logged") }

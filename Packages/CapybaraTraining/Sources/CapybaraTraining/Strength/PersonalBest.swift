@@ -72,6 +72,6 @@ extension Exercise {
     /// substituted away, plus every slot substituted TO it — mirrors
     /// `PlannedExercise.effectiveExercise`. Shared by `PersonalBest` and `ExerciseHistory`.
     var effectiveHistorySlots: [PlannedExercise] {
-        plannedSlots.filter { $0.loggedExercise == nil } + substitutedSlots
+        plannedSlots.filter { $0.effectiveExercise?.id == id } + substitutedSlots
     }
 }

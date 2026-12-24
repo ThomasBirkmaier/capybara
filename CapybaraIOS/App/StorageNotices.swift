@@ -25,9 +25,11 @@ import CapybaraTraining
 /// backup that hasn't succeeded for days although a folder is set up.
 struct StorageNotices: ViewModifier {
     let backup: TrainingBackupController
-    let openBackupSettings: () -> Void
 
+    @Environment(ClaudeExchangeController.self) private var exchange
     @State private var saveHealth = SaveHealthMonitor.shared
+    /// Issue #1098: "Open Backup" shows the Backup page itself, which says why.
+    @State private var showsBackup = false
     @State private var backupOverdue = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -46,18 +48,29 @@ struct StorageNotices: ViewModifier {
                     } else if backupOverdue {
                         StorageNoticeBand(
                             title: String(localized: "Backup isn't working"),
-                            message: String(localized: """
-                                Your changes of the last days aren't in the backup folder yet. \
-                                Settings › Backup shows why.
-                                """),
-                            actionTitle: String(localized: "Open Settings"),
-                            action: openBackupSettings
+                            message: String(
+                                localized: "Your changes of the last days aren't in the backup folder yet."
+                            ),
+                            actionTitle: String(localized: "Open Backup"),
+                            action: { showsBackup = true }
                         )
                     }
                 }
                 .padding(.horizontal, CapyTheme.screenMargin)
                 .padding(.vertical, saveHealth.hasUnsavedChanges || backupOverdue ? CapyTheme.space8 : 0)
                 .background(CapyTheme.background)
+            }
+            .sheet(isPresented: $showsBackup) {
+                NavigationStack {
+                    BackupScreen()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showsBackup = false }
+                            }
+                        }
+                }
+                .environment(backup)
+                .environment(exchange)
             }
             .onAppear { backupOverdue = backup.isOverdue }
             .onChange(of: scenePhase) { _, phase in
@@ -101,7 +114,7 @@ private struct StorageNoticeBand: View {
                                 .fill(CapyTheme.caution.opacity(0.14))
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
         }
         .padding(CapyTheme.cardPadding)
@@ -113,7 +126,7 @@ private struct StorageNoticeBand: View {
 
 extension View {
     /// Issue #894: see `StorageNotices`.
-    func storageNotices(backup: TrainingBackupController, openBackupSettings: @escaping () -> Void) -> some View {
-        modifier(StorageNotices(backup: backup, openBackupSettings: openBackupSettings))
+    func storageNotices(backup: TrainingBackupController) -> some View {
+        modifier(StorageNotices(backup: backup))
     }
 }

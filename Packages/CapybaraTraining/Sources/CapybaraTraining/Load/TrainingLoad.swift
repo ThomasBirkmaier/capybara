@@ -48,6 +48,11 @@ nonisolated public enum TrainingLoad {
     public static let maxStrengthSeconds = 4.0 * 3_600
     /// Intensity (NP ÷ FTP or HR ÷ threshold HR) is capped here, so a wrong FTP can't explode a ride.
     public static let maxIntensity = 1.5
+    /// Form below this share of fitness is unusually low (issue #1101). Form between 0 and about
+    /// −30 % of fitness is what steady training looks like; the usual reading of fitness and form
+    /// curves calls the stretch below it heavy fatigue, the risk of overreaching. So a negative
+    /// form alone, the normal state in the middle of a block, isn't marked.
+    public static let lowFormShare = -0.3
 
     // MARK: - Sessions
 
@@ -158,6 +163,15 @@ nonisolated public enum TrainingLoad {
         public var total: Double { strength + ride }
         /// Fitness − fatigue.
         public var form: Double { fitness - fatigue }
+        /// Whether the form is unusually low (`TrainingLoad.isFormLow`), the only form marked.
+        public var isFormLow: Bool { TrainingLoad.isFormLow(form: form, fitness: fitness) }
+    }
+
+    /// Whether `form` is unusually low for `fitness` (issue #1101): shown below zero (it rounds to
+    /// −1 or less) and below `lowFormShare` of the fitness. Without fitness yet, any form shown
+    /// below zero is.
+    public static func isFormLow(form: Double, fitness: Double) -> Bool {
+        form.rounded() < 0 && form < lowFormShare * max(0, fitness)
     }
 
     /// Every day from the first session's day to `now`'s day, with the loads of that day and the
@@ -340,41 +354,6 @@ nonisolated public enum TrainingLoad {
                 bestTwentyMinutes: blockBests.compactMap(\.twentyMinutes).max()
             )
         }
-    }
-
-    /// The newest block against the one before it: relative changes (+0.1 = 10 % more), nil where
-    /// either side has no value.
-    public struct Comparison: Equatable, Sendable {
-        public var current: BlockFigures
-        public var previous: BlockFigures
-        public var rideTimeChange: Double?
-        public var rideLoadChange: Double?
-        public var fiveMinuteChange: Double?
-        public var twentyMinuteChange: Double?
-    }
-
-    /// The last of `figures` (by start) against the one before it; nil with fewer than two.
-    public static func comparison(_ figures: [BlockFigures]) -> Comparison? {
-        let sorted = figures.sorted { $0.window.start < $1.window.start }
-        guard sorted.count >= 2 else { return nil }
-        let current = sorted[sorted.count - 1]
-        let previous = sorted[sorted.count - 2]
-        func change(_ now: Double?, _ before: Double?) -> Double? {
-            guard let now, let before, before > 0 else { return nil }
-            return now / before - 1
-        }
-        return Comparison(
-            current: current,
-            previous: previous,
-            rideTimeChange: change(current.rideHoursPerWeek, previous.rideHoursPerWeek),
-            rideLoadChange: change(current.rideLoadPerWeek, previous.rideLoadPerWeek),
-            fiveMinuteChange: change(
-                current.bestFiveMinutes.map(Double.init), previous.bestFiveMinutes.map(Double.init)
-            ),
-            twentyMinuteChange: change(
-                current.bestTwentyMinutes.map(Double.init), previous.bestTwentyMinutes.map(Double.init)
-            )
-        )
     }
 
     // MARK: - Calendar

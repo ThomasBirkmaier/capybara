@@ -194,10 +194,12 @@ extension TrainingCycle {
 
 @MainActor
 extension TrainingDay {
-    /// Completed or skipped, or a set with a recorded value logged while still open (issue #919:
-    /// opening a session lays out empty rows, and a look isn't training).
+    /// Whether the day holds anything the athlete did, the one rule every edit and delete asks
+    /// (issue #1114): completed or skipped, begun (a session or ride under way), a ride's result
+    /// (a reopened ride is planned again and keeps it), a skipped exercise, or a set with a
+    /// recorded value (issue #919: opening a session lays out empty rows, and a look isn't training).
     public var hasTrainingRecord: Bool {
-        status != .planned || exercises.contains { exercise in
+        status != .planned || startedAt != nil || rideResultData != nil || exercises.contains { exercise in
             exercise.status != .planned || exercise.loggedSets.contains(where: \.holdsRecordedValue)
         }
     }

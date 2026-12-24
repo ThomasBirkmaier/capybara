@@ -172,7 +172,14 @@ nonisolated public struct GarminEdgeFile: Equatable, Sendable, Identifiable {
     }
 
     /// The name an import gives the file, in the preview and as the activity's source file.
-    public var fileName: String { "Garmin Edge #\(slot).fit" }
+    public var fileName: String { Self.fileName(slot: slot) }
+
+    public static func fileName(slot: UInt16) -> String { "Garmin Edge #\(slot).fit" }
+
+    /// Whether `name`, an imported activity's file name, is one an Edge import gave it.
+    public static func isEdgeFileName(_ name: String) -> Bool {
+        name.hasPrefix("Garmin Edge #") && name.hasSuffix(".fit")
+    }
 }
 
 /// Which file slots a search reads, and in which order (SR-a0349d).
@@ -185,12 +192,13 @@ nonisolated public enum GarminEdgeSearchOrder {
     public static let margin: UInt16 = 100
 
     /// The listed slots first, then the slots found empty at the last search, then the rest.
+    /// Issue #1116 (review F3): a listed slot is read whatever its number, also beyond `highest`.
     public static func slots(
         listed: [UInt16], emptyLastTime: Set<UInt16>, highest: UInt16 = minimumSlots
     ) -> [UInt16] {
         var order: [UInt16] = []
         var seen: Set<UInt16> = []
-        for slot in listed where slot >= 1 && slot <= highest && seen.insert(slot).inserted { order.append(slot) }
+        for slot in listed where slot >= 1 && seen.insert(slot).inserted { order.append(slot) }
         for slot in emptyLastTime.sorted() where slot >= 1 && slot <= highest && seen.insert(slot).inserted {
             order.append(slot)
         }
@@ -199,17 +207,48 @@ nonisolated public enum GarminEdgeSearchOrder {
     }
 }
 
-/// What the app remembers between searches: the slots that held no file last time, and the
-/// highest slot it ever found in use.
+/// What the app remembers between searches: the slots that held no file last time, the
+/// highest slot it ever found in use, and (issue #1116) the starts of files it needn't load again.
 nonisolated public struct GarminEdgeSearchMemory: Codable, Equatable, Sendable {
     public static let storageKey = "garminEdgeSearchMemory"
+    /// How many settled starts are kept, newest first; an Edge holds a few hundred activities.
+    public static let settledLimit = 1_000
 
     public var emptySlots: Set<UInt16>
     public var highestUsedSlot: UInt16?
+    /// Issue #1116 (review F4, F8): the starts of files already loaded and found to be a ride the
+    /// app has (recorded side by side), and of imports deleted in the app. An Edge import loads
+    /// none of them again; nil in a memory stored before.
+    public var settledStartsStore: [Date]?
 
-    public init(emptySlots: Set<UInt16> = [], highestUsedSlot: UInt16? = nil) {
+    public init(emptySlots: Set<UInt16> = [], highestUsedSlot: UInt16? = nil, settledStarts: [Date] = []) {
         self.emptySlots = emptySlots
         self.highestUsedSlot = highestUsedSlot
+        self.settledStartsStore = settledStarts.isEmpty ? nil : settledStarts
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case emptySlots, highestUsedSlot
+        case settledStartsStore = "settledStarts"
+    }
+
+    /// The settled starts, newest first.
+    public var settledStarts: [Date] { settledStartsStore ?? [] }
+
+    /// Remembers `start` as settled; the oldest go beyond `settledLimit`.
+    public mutating func settle(_ starts: [Date]) {
+        guard !starts.isEmpty else { return }
+        let merged = Set(settledStarts + starts).sorted(by: >)
+        settledStartsStore = Array(merged.prefix(Self.settledLimit))
+    }
+
+    /// The memory stored in `defaults`, or a fresh one.
+    public static func stored(in defaults: UserDefaults = .standard) -> GarminEdgeSearchMemory {
+        defaults.data(forKey: storageKey).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? .init()
+    }
+
+    public func store(in defaults: UserDefaults = .standard) {
+        defaults.set(try? JSONEncoder().encode(self), forKey: Self.storageKey)
     }
 }
 
@@ -221,13 +260,31 @@ nonisolated public enum GarminEdgeSelection {
     /// The files whose start lies outside every known activity's window, from `leadTolerance`
     /// before its start to its end (or `leadTolerance` after its start when its length is
     /// unknown), oldest first.
-    public static func filesToLoad(_ files: [GarminEdgeFile], known: [KnownActivity]) -> [GarminEdgeFile] {
+    ///
+    /// Issue #1116 (review F4, F8): nor a file whose start lies within `leadTolerance` of a
+    /// `settled` one (`GarminEdgeSearchMemory.settledStarts`).
+    public static func filesToLoad(
+        _ files: [GarminEdgeFile], known: [KnownActivity], settled: [Date] = []
+    ) -> [GarminEdgeFile] {
         files
             .filter { file in !known.contains { covers($0, file.start) } }
+            .filter { file in !settled.contains { abs($0.timeIntervalSince(file.start)) <= leadTolerance } }
             .sorted { $0.start < $1.start }
     }
 
+    /// Issue #1116: the files of `loaded` whose activity the preview of an import found to be in
+    /// the app already (`imported` holds the file names it offers), to be remembered as settled.
+    public static func settledFiles(
+        _ loaded: [GarminEdgeFile], parsedNames: Set<String>, imported: Set<String>
+    ) -> [GarminEdgeFile] {
+        loaded.filter { parsedNames.contains($0.fileName) && !imported.contains($0.fileName) }
+    }
+
+    /// Issue #1116 (review F6): a strength session left open all day doesn't hide a ride, and a
+    /// ride logged by hand has no real time to cover a file with; both are left to the preview's
+    /// duplicate check after loading.
     static func covers(_ known: KnownActivity, _ start: Date) -> Bool {
+        guard known.sport != .strength, !known.isHandLoggedRide else { return false }
         let from = known.start.addingTimeInterval(-leadTolerance)
         let to = known.start.addingTimeInterval(max(known.durationSeconds ?? 0, leadTolerance))
         return start >= from && start <= to

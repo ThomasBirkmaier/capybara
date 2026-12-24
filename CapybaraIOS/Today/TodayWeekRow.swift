@@ -43,7 +43,7 @@ struct TodayWeekRow: View {
                                 .frame(minWidth: CapyTheme.minTarget, minHeight: 36)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.capyPress)
                         .accessibilityLabel(accessibilityLabel(day, session: session))
                     }
                 }

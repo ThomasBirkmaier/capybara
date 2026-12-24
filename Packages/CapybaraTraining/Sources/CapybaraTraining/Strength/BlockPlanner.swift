@@ -96,7 +96,13 @@ public enum BlockPlanner {
                 calendar.date(byAdding: .day, value: shift, to: $0.date) ?? $0.date
             }
         } else {
-            let start = calendar.date(byAdding: .day, value: 1, to: lastDate) ?? block.startDate
+            // Review 18: the week after where the last week's sessions were planned, not after a
+            // session moved later or earlier.
+            let planned = plannedStrengthDates(
+                of: previous, weekdays: block.defaultTrainingWeekdays, calendar: calendar
+            )
+            let lastPlanned = planned.values.max() ?? lastDate
+            let start = calendar.date(byAdding: .day, value: 1, to: lastPlanned) ?? block.startDate
             // The weekdays are the strength schedule. Ride days (issue #446) don't take a weekday
             // slot: they keep their weekday and move by the cycle's length in whole weeks.
             let strengthTemplates = templates.filter { !$0.isCycling }
@@ -141,22 +147,14 @@ public enum BlockPlanner {
         public let keptCount: Int
         /// Generated cycles (re)created by this run.
         public let createdCount: Int
-    }
+        /// The calendar entries of the replaced weeks' days, for the app to remove (review 57).
+        public let removedEventIdentifiers: [String]
 
-    /// Whether a day already holds anything the athlete did: a status other than planned
-    /// (completed, skipped), a started stopwatch, a recorded set or a stored ride result. Such a day
-    /// must never be deleted by a plan operation that doesn't explicitly warn about logs
-    /// (issue #500). Sets the training screen pre-creates but never completed don't count.
-    public static func holdsTrainingData(_ day: TrainingDay) -> Bool {
-        if day.status != .planned || day.startedAt != nil || day.rideResultData != nil { return true }
-        return day.exercises.contains { exercise in
-            exercise.loggedSets.contains(where: \.holdsRecordedValue)
+        public init(keptCount: Int, createdCount: Int, removedEventIdentifiers: [String] = []) {
+            self.keptCount = keptCount
+            self.createdCount = createdCount
+            self.removedEventIdentifiers = removedEventIdentifiers
         }
-    }
-
-    /// Whether any day of `cycle` holds training data (see `holdsTrainingData`).
-    public static func holdsTrainingData(_ cycle: TrainingCycle) -> Bool {
-        cycle.days.contains { holdsTrainingData($0) }
     }
 
     /// The cycles previously generated from `cycle`, in block order.
@@ -167,10 +165,11 @@ public enum BlockPlanner {
     }
 
     /// How many of the cycles generated from `cycle` a re-run of `materialize` keeps untouched:
-    /// all of them up to and including the last one holding training data. 0 when none does.
+    /// all of them up to and including the last one holding training data (`hasTrainingRecord`),
+    /// which no plan operation deletes without warning (issue #500). 0 when none does.
     /// The confirmation dialog uses it to say which weeks stay as they are.
     public static func keptOnRematerialize(_ cycle: TrainingCycle, in block: TrainingBlock) -> Int {
-        generatedCycles(of: cycle, in: block).lastIndex { holdsTrainingData($0) }.map { $0 + 1 } ?? 0
+        generatedCycles(of: cycle, in: block).lastIndex(where: \.hasTrainingRecord).map { $0 + 1 } ?? 0
     }
 
     /// Expands the cycle's `iterations` into separate sibling cycles placed right after it — like
@@ -195,6 +194,7 @@ public enum BlockPlanner {
         let generated = generatedCycles(of: cycle, in: block)
         let keptCount = keptOnRematerialize(cycle, in: block)
         let kept = Array(generated.prefix(keptCount))
+        let removedEvents = generated.dropFirst(keptCount).flatMap(\.sortedDays).compactMap(\.calendarEventIdentifier)
         for old in generated.dropFirst(keptCount) {
             block.cycles.removeAll { $0.id == old.id }
             context.delete(old)
@@ -211,13 +211,13 @@ public enum BlockPlanner {
         let firstNewIteration = keptCount + 1
         guard firstNewIteration < cycle.iterations else {
             context.saveChanges()
-            return MaterializeResult(keptCount: keptCount, createdCount: 0)
+            return MaterializeResult(keptCount: keptCount, createdCount: 0, removedEventIdentifiers: removedEvents)
         }
 
-        let dates = template.map(\.date)
-        let span = calendar.dateComponents(
-            [.day], from: dates.min() ?? block.startDate, to: dates.max() ?? block.startDate
-        ).day ?? 0
+        // Review 18: from where the template's sessions were planned, so a session trained a day
+        // late doesn't move it in every created week or stretch the weeks apart.
+        let planned = plannedStrengthDates(of: cycle, weekdays: block.defaultTrainingWeekdays, calendar: calendar)
+        let span = spanDays(of: template.map { planned[$0.id] ?? $0.date }, from: block.startDate, calendar: calendar)
 
         // Open a gap right after the source (or its last kept sibling) so the new cycles slot in
         // before any later cycle.
@@ -244,11 +244,14 @@ public enum BlockPlanner {
                     deload: isDeload ? deload?.rule : nil
                 ),
                 into: block, context: context
-            ) { calendar.date(byAdding: .day, value: shift, to: $0.date) ?? $0.date }
+            ) { day in
+                let base = planned[day.id] ?? day.date
+                return calendar.date(byAdding: .day, value: shift, to: base) ?? base
+            }
         }
 
         context.saveChanges()
-        return MaterializeResult(keptCount: keptCount, createdCount: newCount)
+        return MaterializeResult(keptCount: keptCount, createdCount: newCount, removedEventIdentifiers: removedEvents)
     }
 
     /// Whether "Delete cycle" applies. Generated (materialized) cycles are always safe to remove.
@@ -297,13 +300,42 @@ public enum BlockPlanner {
         return eventIdentifiers
     }
 
+    /// What deleting `block` takes with it, for the confirmation; the rides `deleteBlock` keeps
+    /// aren't in it.
+    public static func deletionLoss(of block: TrainingBlock) -> TrainingLoss {
+        let kept = Set(RideTabStart.ridesToKeep(of: block).map(\.id))
+        return TrainingLoss(of: block.allDays.filter { !kept.contains($0.id) })
+    }
+
     /// Deletes a block with its cycles, days and logged sets (cascade); the athlete's 1RM history
-    /// stays (`StrengthSnapshot` has no block relation). Returns the calendar entries its days
+    /// stays (`StrengthSnapshot` has no block relation), and so do rides from the Ride tab, which
+    /// only happened to fall into the block's weeks (issue #1114). Returns the calendar entries its days
     /// were linked to, for the app to remove: `CalendarSync` only walks days that still exist,
     /// so an entry left behind here would never be found again.
     public static func deleteBlock(_ block: TrainingBlock, context: ModelContext) -> [String] {
+        RideTabStart.keepRides(of: block, context: context)
         let eventIdentifiers = block.allDays.compactMap(\.calendarEventIdentifier)
         context.delete(block)
+        context.saveChanges()
+        return eventIdentifiers
+    }
+
+    /// "Close block" (issue #461): closes `block` by hand, every day keeping its status, and
+    /// unlinks the calendar entries of its planned days from `today` on, which it no longer
+    /// reaches (review 57). Returns those entries for the app to remove; a trained, skipped or
+    /// missed day keeps its own. Reopening leaves the days without an entry, to add again.
+    @discardableResult
+    public static func close(
+        _ block: TrainingBlock, today: Date = Date(), context: ModelContext, calendar: Calendar = .current
+    ) -> [String] {
+        let todayStart = calendar.startOfDay(for: today)
+        var eventIdentifiers: [String] = []
+        for day in block.allDays where day.status == .planned && day.date >= todayStart {
+            guard let identifier = day.calendarEventIdentifier else { continue }
+            eventIdentifiers.append(identifier)
+            day.calendarEventIdentifier = nil
+        }
+        block.isClosed = true
         context.saveChanges()
         return eventIdentifiers
     }
@@ -433,7 +465,9 @@ public enum BlockPlanner {
         from templateDay: TrainingDay, to newDay: TrainingDay,
         applying step: ProgressionStep, context: ModelContext
     ) {
-        for templateExercise in templateDay.sortedExercises {
+        // An exercise added at the gym only for logging plans no sets (`addExtra`): it belongs to
+        // the session it was done in, not to the plan of the next week (review 25).
+        for templateExercise in templateDay.sortedExercises where templateExercise.plannedSets > 0 {
             let isMain = OneRepMax.treatAsMainLift(templateExercise.exercise)
             let isLoaded = templateExercise.exercise?.isLoaded ?? true
             let base = ProgressionGenerator.ExercisePlan(
@@ -462,6 +496,7 @@ public enum BlockPlanner {
             newExercise.plannedWeightManual = plan.plannedWeightManual
             newExercise.plannedDurationManual = templateExercise.plannedDurationManual
             newExercise.setPlanOverrides = plan.setPlans
+            newExercise.note = templateExercise.note
             newExercise.sortOrder = templateExercise.sortOrder
             newExercise.day = newDay
             newDay.exercises.append(newExercise)

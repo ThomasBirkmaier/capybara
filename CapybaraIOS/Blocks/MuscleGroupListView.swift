@@ -43,7 +43,7 @@ struct MuscleGroupListView: View {
             } label: {
                 row(slice)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         }
     }
 

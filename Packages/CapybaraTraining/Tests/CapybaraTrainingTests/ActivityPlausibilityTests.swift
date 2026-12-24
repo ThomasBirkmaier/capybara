@@ -140,7 +140,8 @@ struct ActivityPlausibilityTests {
         let start = Date(timeIntervalSince1970: 1_748_764_800)  // 2025-06-01
         let formatter = ISO8601DateFormatter()
         let points = (0..<100).map { second in
-            let place = second.isMultiple(of: 2) ? #"lat="0" lon="0""# : #"lat="48" lon="11""#
+            // Not 0° 0°: that is a missing fix, read without a position (issue #1116).
+            let place = second.isMultiple(of: 2) ? #"lat="-33" lon="151""# : #"lat="48" lon="11""#
             let time = formatter.string(from: start.addingTimeInterval(TimeInterval(second)))
             return "<trkpt \(place)><time>\(time)</time></trkpt>"
         }.joined(separator: "\n")

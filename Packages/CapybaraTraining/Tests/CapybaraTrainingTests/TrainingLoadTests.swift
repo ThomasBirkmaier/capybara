@@ -5,7 +5,7 @@ import Testing
 import CapybaraTrainingTestSupport
 
 /// Issue #594: one training load for strength and the bike — the per-session formulas, the
-/// fitness/fatigue/form curve, the weeks, the block comparison and the reading from the models.
+/// fitness/fatigue/form curve, the weeks, the block figures and the reading from the models.
 @Suite("TrainingLoad")
 @MainActor
 struct TrainingLoadTests {
@@ -131,8 +131,8 @@ struct TrainingLoadTests {
 
     // MARK: - Blocks
 
-    @Test("block figures per week and the newest block against the one before")
-    func sr_39b87bbb_ak_d7x0_blockComparison() throws {
+    @Test("block figures per week, the values the blocks are compared by")
+    func sr_c49cf01dfdf2_ak_gy1s_blockFigures() throws {
         let previous = TrainingLoad.BlockWindow(id: UUID(), name: "Ride", start: date(0, hour: 0), end: date(14, hour: 0))
         let current = TrainingLoad.BlockWindow(
             id: UUID(), name: "Strength", start: date(14, hour: 0), end: date(28, hour: 0)
@@ -153,12 +153,8 @@ struct TrainingLoadTests {
         #expect(figures[0].strengthShare == 0)
         #expect(abs(figures[1].rideHoursPerWeek - 0.5) < 0.0001)
         #expect(abs(figures[1].strengthLoadPerWeek - 90) < 0.0001)
-        let comparison = try #require(TrainingLoad.comparison(figures))
-        #expect(comparison.current.id == current.id)
-        #expect(abs((comparison.rideTimeChange ?? 0) - -0.75) < 0.0001)
-        #expect(abs((comparison.twentyMinuteChange ?? 0) - -0.05) < 0.0001)
-        #expect(abs((comparison.fiveMinuteChange ?? 0) - 10.0 / 320) < 0.0001)
-        #expect(TrainingLoad.comparison([figures[0]]) == nil)
+        #expect(figures[1].bestTwentyMinutes == 266)
+        #expect(figures[1].bestFiveMinutes == 330)
     }
 
     // MARK: - Bars (issue #1003)
@@ -298,6 +294,28 @@ struct TrainingLoadTests {
         var young = figures(42, rideHours: 1, strength: 100, twenty: 250)
         young.window.end = date(45, hour: 0)
         #expect(TrainingLoad.blockChanges([second, young])[young.id] == nil)
+    }
+
+    @Test("a one-week block over the spring clock change still has its change (review CR22)")
+    func sr_c49cf01dfdf2_ak_ss32_weekOverClockChange() throws {
+        var berlin = Calendar(identifier: .gregorian)
+        berlin.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        func midnight(_ day: Int) throws -> Date {
+            try #require(berlin.date(from: DateComponents(year: 2027, month: 3, day: day)))
+        }
+        func figures(from start: Int, to end: Int) throws -> TrainingLoad.BlockFigures {
+            TrainingLoad.BlockFigures(
+                window: TrainingLoad.BlockWindow(
+                    id: UUID(), name: "Block", start: try midnight(start), end: try midnight(end)
+                ),
+                weeks: 1, rideHoursPerWeek: 2, rideLoadPerWeek: 100,
+                strengthLoadPerWeek: 100, bestFiveMinutes: nil, bestTwentyMinutes: nil
+            )
+        }
+        // 28 Mar 2027 has 23 hours in Berlin: the week 22–29 Mar is an hour short of 7 × 24.
+        let before = try figures(from: 15, to: 22)
+        let over = try figures(from: 22, to: 29)
+        #expect(TrainingLoad.blockChanges([before, over], calendar: berlin)[over.id] != nil)
     }
 
     @Test("normalized power and bests from a series with gaps")
@@ -517,7 +535,43 @@ struct TrainingLoadTests {
             exercises: [], snapshots: [], now: date(10), calendar: calendar
         )
         #expect(overview.sessions.filter { $0.kind == .ride }.count == 1)
-        #expect(overview.comparison?.current.id == running.id)
+        #expect(overview.figures.max { $0.window.start < $1.window.start }?.id == running.id)
+    }
+
+    @Test("a block that ended early stops after its last trained day (review 54)", arguments: [true, false])
+    func sr_c49cf01dfdf2_ak_r3jq_endedBlockStopsAtItsLastTrainedDay(closed: Bool) throws {
+        let store = try makeStore()
+        let (early, earlyCycle) = makeBlock(store, name: "Early")
+        early.isClosed = closed ? true : nil
+        _ = addStrengthDay(store, cycle: earlyCycle, day: 0, sets: 3, rpe: 8, duration: 3_600)
+        _ = addStrengthDay(store, cycle: earlyCycle, day: 2, sets: 3, rpe: 8, duration: 3_600)
+        for day in [4, 7, 9, 11, 14, 16, 18, 21, 23, 25] {
+            let open = TrainingDay(); open.date = date(day); open.cycle = earlyCycle
+            store.context.insert(open)
+        }
+        let deload = TrainingCycle(); deload.block = early; deload.sortOrder = 1; deload.isDeload = true
+        store.context.insert(deload)
+        let deloadDay = TrainingDay(); deloadDay.date = date(28); deloadDay.cycle = deload
+        store.context.insert(deloadDay)
+        let (next, nextCycle) = makeBlock(store, name: "Next")
+        for day in [4, 7, 9, 11] {
+            _ = addStrengthDay(store, cycle: nextCycle, day: day, sets: 3, rpe: 8, duration: 3_600)
+        }
+        let upcoming = TrainingDay(); upcoming.date = date(14); upcoming.cycle = nextCycle
+        store.context.insert(upcoming)
+
+        let overview = TrainingLoad.overview(
+            profile: store.profile, blocks: [early, next], activities: [], exercises: [], snapshots: [],
+            now: date(12), calendar: calendar
+        )
+        let window = try #require(overview.blocks.first { $0.id == early.id })
+        #expect(window.end == date(3, hour: 0))
+        #expect(window.deloads.isEmpty)
+        let figures = try #require(overview.figures.first { $0.id == early.id })
+        let inside = overview.sessions.filter { $0.date >= window.start && $0.date < window.end }
+        #expect(inside.count == 2)
+        #expect(figures.strengthLoadPerWeek == inside.reduce(0) { $0 + $1.load })
+        #expect(overview.blocks.first { $0.id == next.id }?.end == date(12))
     }
 
     @Test("a coached athlete's blocks don't count for the own profile")
@@ -606,5 +660,23 @@ struct TrainingLoadTests {
         let recent = series.weeks { $0 >= InterchangeCompactExport.contextSeriesCutoff(exportedAt) }
         #expect(Array(recent.lifts.keys) == ["B"])
         #expect(recent.rides == [row(300)])
+    }
+
+    // MARK: - Low form (issue #1101)
+
+    @Test("form is marked only below −30 % of the fitness, not merely below zero")
+    func sr_0ae545_ak_n26z_lowFormAgainstFitness() {
+        #expect(!TrainingLoad.isFormLow(form: -10, fitness: 50))
+        #expect(!TrainingLoad.isFormLow(form: -15, fitness: 50))
+        #expect(TrainingLoad.isFormLow(form: -16, fitness: 50))
+        #expect(!TrainingLoad.isFormLow(form: 5, fitness: 50))
+        let day = TrainingLoad.Day(date: Date(), strength: 0, ride: 0, fitness: 50, fatigue: 66)
+        #expect(day.isFormLow)
+    }
+
+    @Test("a form shown as 0 is never marked; without fitness any form shown below zero is")
+    func sr_0ae545_ak_qt32_lowFormEdges() {
+        #expect(!TrainingLoad.isFormLow(form: -0.4, fitness: 0))
+        #expect(TrainingLoad.isFormLow(form: -3, fitness: 0))
     }
 }

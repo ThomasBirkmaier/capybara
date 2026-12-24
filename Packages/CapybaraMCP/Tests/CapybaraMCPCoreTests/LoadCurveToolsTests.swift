@@ -73,9 +73,30 @@ struct LoadCurveToolsTests {
     func sr_65393363_ak_rvpv_curveOfExercise() throws {
         let data = try ExchangeFolder(url: try makeFolder(curves: Self.record(slope: -0.1, days: 31, personal: true)))
             .load()
-        #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.squatID)) == LoadCurve(slope: -0.1))
-        #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.pausedSquatID)) == LoadCurve(slope: -0.1))
+        // The fixture's export is of old rules (version 2): its weights knew no fatigue per set.
+        #expect(!data.knowsSetFatigue)
+        let bent = LoadCurve(slope: -0.1, fatigue: 0)
+        let chart = LoadCurve(slope: 0, fatigue: 0)
+        #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.squatID)) == bent)
+        #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.pausedSquatID)) == bent)
+        #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.latPulldownID)) == chart)
+        #expect(data.curve(forExercise: nil) == chart)
+    }
+
+    @Test("An export of current rules reads each lift's fatigue per set, the general one without a record")
+    func sr_f69bf59d_ak_rg03_fatigueOfExercise() throws {
+        let folder = try makeFolder(curves: #"{"exerciseId":"\#(Self.squat)","slope":-0.1,"deviation":0.021,"#
+            + #""measuredDays":31,"personal":true,"fatigue":0.031,"fatigueDeviation":0.004}"#)
+        let url = ExchangeFixture.contextFile(in: folder)
+        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        let current = #""rulesVersion":\#(InterchangeWeeklySeries.currentRulesVersion),"#
+        try Data(text.replacingOccurrences(of: #""rulesVersion":2,"#, with: current).utf8).write(to: url)
+        let data = try ExchangeFolder(url: folder).load()
+        #expect(data.knowsSetFatigue)
+        #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.squatID)) == LoadCurve(slope: -0.1, fatigue: 0.031))
         #expect(data.curve(forExercise: UUID(uuidString: ExchangeFixture.latPulldownID)) == .standard)
-        #expect(data.curve(forExercise: nil) == .standard)
+
+        let profile = try ExchangeFixture.tools(folder: folder).call("profile", arguments: [:])
+        #expect(ExchangeQueriesTests.objects(profile["loadCurves"]).first?["fatiguePerSetPercent"]?.doubleValue == 3.1)
     }
 }

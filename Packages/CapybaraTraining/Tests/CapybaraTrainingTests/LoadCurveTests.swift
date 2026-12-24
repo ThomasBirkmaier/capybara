@@ -29,7 +29,8 @@ struct LoadCurveTests {
     ]
 
     /// `days` sessions three days apart of a lift whose true 1RM is `oneRM` and whose curve has
-    /// `slope`: every weight is what that curve prescribes, to the nearest 0.5 kg.
+    /// `slope` (and the general fatigue): every weight is what that curve prescribes after the sets
+    /// before it, to the nearest 0.5 kg.
     private func sessions(
         oneRM: Double, slope: Double, days: Int, rpeShift: Double = 0
     ) -> [OneRepMaxEstimate.Measurement] {
@@ -37,9 +38,11 @@ struct LoadCurveTests {
         return (0..<days).flatMap { index in
             Self.patterns[index % 4].enumerated().map { group, set in
                 let rpe = set.rpe + rpeShift
-                let weight = (oneRM * curve.fraction(reps: set.reps, rpe: rpe) * 2).rounded() / 2
+                // Issue #1091: the back-off set comes after the heavy one, so it carries the
+                // general fatigue per set before it, as the app reads it.
+                let weight = (oneRM * curve.fraction(reps: set.reps, rpe: rpe, priorSets: group) * 2).rounded() / 2
                 return OneRepMaxEstimate.Measurement(
-                    date: date(index * 3), weight: weight, reps: set.reps, rpe: rpe, group: group
+                    date: date(index * 3), weight: weight, reps: set.reps, rpe: rpe, group: group, priorSets: group
                 )
             }
         }
@@ -377,7 +380,9 @@ struct LoadCurveTests {
         let personal = UUID()
         let young = UUID()
         let curves = LoadCurves(lifts: [
-            personal: .init(slope: -0.09512, deviation: 0.02749, measuredDays: 116),
+            personal: .init(
+                slope: -0.09512, deviation: 0.02749, measuredDays: 116, fatigue: 0.02461, fatigueDeviation: 0.00382
+            ),
             young: .init(slope: -0.031, deviation: 0.05, measuredDays: 4)
         ])
         let records = try #require(InterchangeExport.LoadCurveRecord.records(curves))
@@ -387,12 +392,19 @@ struct LoadCurveTests {
         #expect(first.deviation == 0.027)
         #expect(first.measuredDays == 116)
         #expect(first.personal)
+        #expect(first.fatigue == 0.025)
+        #expect(first.fatigueDeviation == 0.004)
         #expect(records.first { $0.exerciseId == young }?.personal == false)
         #expect(InterchangeExport.LoadCurveRecord.records(.standard) == nil)
 
         let read = InterchangeExport.LoadCurveRecord.curves(records)
-        #expect(read.curve(forLift: personal) == LoadCurve(slope: -0.095))
+        #expect(read.curve(forLift: personal) == LoadCurve(slope: -0.095, fatigue: 0.025))
         #expect(read.curve(forLift: young) == .standard)
+        // A record of an export before #1091 carries no fatigue: the general one is read.
+        var old = first
+        old.fatigue = nil
+        old.fatigueDeviation = nil
+        #expect(InterchangeExport.LoadCurveRecord.curves([old]).curve(forLift: personal) == LoadCurve(slope: -0.095))
         // The app reads the slope the file carries, so the file's readers compute what it does.
         #expect(curves.curve(forLift: personal) == read.curve(forLift: personal))
     }
@@ -419,5 +431,79 @@ struct LoadCurveTests {
         for reps in 1..<13 {
             #expect(limit.fraction(reps: reps + 1, rpe: 8) < limit.fraction(reps: reps, rpe: 8))
         }
+    }
+
+    // MARK: - Fatigue over the sets (#1091)
+
+    /// `days` sessions three days apart: a top triple at RPE 8.5, then four sets of five at RPE 8,
+    /// each at what a fresh `oneRM` gives after the sets before it with the true `fatigue`.
+    private func straightSets(
+        oneRM: Double, fatigue: Double, days: Int, ratedPerSet: Bool = true
+    ) -> [OneRepMaxEstimate.Measurement] {
+        let truth = LoadCurve(slope: 0, fatigue: fatigue)
+        return (0..<days).flatMap { index in
+            let sets = [(reps: 3, rpe: 8.5)] + Array(repeating: (reps: 5, rpe: 8.0), count: 4)
+            return sets.enumerated().map { order, set in
+                let weight = (oneRM * truth.fraction(reps: set.reps, rpe: set.rpe, priorSets: order) * 2).rounded() / 2
+                return OneRepMaxEstimate.Measurement(
+                    date: date(index * 3), weight: weight, reps: set.reps, rpe: set.rpe, group: order,
+                    priorSets: order, ratedPerSet: ratedPerSet, sharedWith: sets.count
+                )
+            }
+        }
+    }
+
+    @Test("the share of a later set falls by the fatigue for every set before it")
+    func sr_f69bf59d_ak_fv2q_fatigueLowersTheShare() {
+        let curve = LoadCurve(slope: -0.1, fatigue: 0.02)
+        let fresh = curve.fraction(reps: 5, rpe: 8)
+        #expect(abs(curve.fraction(reps: 5, rpe: 8, priorSets: 3) - fresh * exp(-0.06)) < 1e-12)
+        #expect(LoadCurve.standard.fatigue == LoadCurve.generalFatigue)
+        #expect(LoadCurve.standard.fraction(reps: 5, rpe: 8, priorSets: 0) == RPETable.fraction(reps: 5, rpe: 8))
+        // The single at RPE 10 stays the 1RM as a fresh set, and a negative count reads as none.
+        #expect(curve.fraction(reps: 1, rpe: 10) == 1)
+        #expect(curve.fraction(reps: 5, rpe: 8, priorSets: -2) == fresh)
+    }
+
+    @Test("days rated set by set teach a known fatigue")
+    func sr_f69bf59d_ak_fv2q_learnsAKnownFatigue() throws {
+        for truth in [0.0, 0.03] {
+            let lifts = [UUID(), UUID()]
+            let learned = learn([
+                lifts[0]: straightSets(oneRM: 140, fatigue: truth, days: 80),
+                lifts[1]: straightSets(oneRM: 100, fatigue: truth, days: 80)
+            ])
+            for lift in lifts {
+                let curve = try #require(learned[lift])
+                #expect(abs(curve.fatigue - truth) < 0.005, "truth \(truth): \(curve.fatigue)")
+                #expect(abs(curve.slope) < 0.05)
+                #expect(curve.fatigueDeviation < LoadCurve.athleteFatigueDeviation)
+                #expect(curve.curve.fatigue == LoadCurve.fatigueInForce(curve.fatigue))
+            }
+        }
+    }
+
+    @Test("rows of an old record or a scanned sheet teach no fatigue")
+    func sr_f69bf59d_ak_gcq2_rowsTeachNoFatigue() throws {
+        let lift = UUID()
+        let learned = try #require(learn([lift: straightSets(oneRM: 140, fatigue: 0.04, days: 40, ratedPerSet: false)])[lift])
+        #expect(abs(learned.fatigue - LoadCurve.generalFatigue) < 1e-12)
+        #expect(learned.isPersonal)
+        #expect(learned.curve.fatigue == LoadCurve.generalFatigue)
+    }
+
+    @Test("a learned fatigue takes force only within 0 to 6 % per set")
+    func sr_f69bf59d_ak_gtby_fatigueLimit() {
+        let lift = UUID()
+        let steep = LoadCurves(lifts: [lift: .init(slope: 0, deviation: 0.02, measuredDays: 40, fatigue: 0.09)])
+        #expect(steep.curve(forLift: lift).fatigue == 0.06)
+        let negative = LoadCurves(lifts: [lift: .init(slope: 0, deviation: 0.02, measuredDays: 40, fatigue: -0.01)])
+        let curve = negative.curve(forLift: lift)
+        #expect(curve.fatigue == 0)
+        // Never a later set heavier than a fresh one.
+        #expect(curve.fraction(reps: 5, rpe: 8, priorSets: 4) == curve.fraction(reps: 5, rpe: 8))
+        // Below 20 days the general fatigue holds, whatever was learned.
+        let young = LoadCurves(lifts: [lift: .init(slope: 0, deviation: 0.02, measuredDays: 5, fatigue: 0.05)])
+        #expect(young.curve(forLift: lift) == .standard)
     }
 }

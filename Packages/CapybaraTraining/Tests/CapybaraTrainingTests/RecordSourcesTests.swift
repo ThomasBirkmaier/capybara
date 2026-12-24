@@ -132,4 +132,33 @@ struct RecordSourcesTests {
         #expect(shared.count == 6)
         #expect(sources.readCount == 1)
     }
+
+    /// Code review 66: the export's weekly series and the trend samples read only the estimated
+    /// 1RMs, so they skip the record test and never read a lift's record history, with the same
+    /// numbers.
+    @Test("Without the record test no history is read and the estimates stay the same")
+    func sr_cb9bc84b_ak_d527_withoutRecordTestNothingIsRead() throws {
+        let store = try makeStore()
+        let tested = RecordSources(snapshots: store.snapshots, calendar: calendar)
+        let untested = RecordSources(snapshots: store.snapshots, calendar: calendar, testsRecords: false)
+
+        var anyRecord = false
+        for block in store.blocks {
+            let full = LiftProgression.points(
+                in: block, exerciseID: store.lift.id, allMetrics: [store.lift], sources: tested
+            )
+            let light = LiftProgression.points(
+                in: block, exerciseID: store.lift.id, allMetrics: [store.lift], sources: untested
+            )
+            anyRecord = anyRecord || full.contains { $0.isRecord }
+            #expect(light.map(\.estimatedOneRM) == full.map(\.estimatedOneRM))
+            #expect(light.map(\.firstWorkingSetRPE) == full.map(\.firstWorkingSetRPE))
+            #expect(!light.contains { $0.isRecord })
+        }
+        let history = ExerciseHistory.points(for: store.lift, allMetrics: [store.lift], sources: untested)
+        let fullHistory = ExerciseHistory.points(for: store.lift, allMetrics: [store.lift], sources: tested)
+        #expect(history.map(\.estimatedOneRM) == fullHistory.map(\.estimatedOneRM))
+        #expect(anyRecord)
+        #expect(untested.readCount == 0)
+    }
 }

@@ -75,6 +75,27 @@ nonisolated public struct InterchangeAthlete: Equatable, Hashable, Sendable {
         }
     }
 
+    /// A folder an earlier export left whose athlete is no longer in the app.
+    nonisolated public struct LeftFolder: Equatable, Sendable {
+        public var folder: String
+        /// Whether the coach notebook goes with the export files: only when the athlete was
+        /// deleted. One missing because a backup from before them was restored may come back
+        /// (issue #1114), and no backup holds the notebook.
+        public var removesNotebook: Bool
+    }
+
+    /// The folders among `previous` (by profile id) that belong to none of the `current` athletes,
+    /// by name. `deleted` are the athletes the user deleted since the last export.
+    public static func leftFolders(
+        previous: [UUID: String], current: [UUID: String], deleted: Set<UUID>
+    ) -> [LeftFolder] {
+        let inUse = Set(current.values.map { $0.lowercased() })
+        return previous
+            .filter { current[$0.key] == nil && !inUse.contains($0.value.lowercased()) }
+            .map { LeftFolder(folder: $0.value, removesNotebook: deleted.contains($0.key)) }
+            .sorted { $0.folder < $1.folder }
+    }
+
     /// `Athletes/<folder>` for a coached athlete's folder name.
     public static func relativePath(ofFolder folder: String) -> String {
         "\(foldersDirectory)/\(folder)"

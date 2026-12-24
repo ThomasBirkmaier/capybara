@@ -21,6 +21,9 @@ extension SessionLogStore {
         model.targetWeights[set.id] = nil
         let remaining = exercise.sortedLoggedSets.filter { $0.id != set.id }
         ctx.context.delete(set)
+        // Each row keeps its place in the plan while the numbers close up, so the back-off set
+        // keeps the back-off plan after the top set before it went (review 17).
+        for row in remaining where row.planSetIndex == nil { row.planSetIndex = row.setIndex }
         Self.reindex(remaining)
         // Reindexing changes the surviving sets' setIndex — the previous-week memo's match key
         // into last week — so their cached values would be off by one row.
@@ -45,6 +48,7 @@ extension SessionLogStore {
         set.rpe = snapshot.rpe
         set.durationSeconds = snapshot.durationSeconds
         set.completedAt = snapshot.completedAt
+        set.planSetIndex = snapshot.planSetIndex
         set.exercise = exercise
         ctx.context.insert(set)
         var ordered = exercise.sortedLoggedSets.filter { $0.id != set.id }
@@ -73,6 +77,10 @@ extension SessionLogStore {
         let existing = exercise.sortedLoggedSets
         let set = LoggedSet()
         set.setIndex = (existing.last?.setIndex ?? -1) + 1
+        // After a deleted set the rows' places in the plan run ahead of their numbers; the new row
+        // takes the place after the last one, so it never borrows a planned set's values.
+        let place = (existing.map(\.planIndex).max() ?? -1) + 1
+        if place != set.setIndex { set.planSetIndex = place }
         // Pre-fill `reps` EXCEPT when the exercise is bodyweight-reps-targeted: there, reps is the
         // field `isSkipped` gates on (mirroring `materializeSets`) — pre-filling it would render
         // the fresh row as already performed before the athlete does anything.
@@ -146,6 +154,7 @@ extension SessionLogStore {
     ) -> Bool {
         guard Self.canReplace(exercise), !model.hasDeletedLoggedSet(exerciseID: exercise.id) else { return false }
         exercise.loggedExercise = (selected.id == exercise.exercise?.id) ? nil : selected
+        exercise.deletedExerciseMeasure = nil
         // None of these rows is logged (gate above), so deleting them loses nothing.
         let stale = exercise.loggedSets
         for set in stale {

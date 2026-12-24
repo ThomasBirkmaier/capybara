@@ -10,6 +10,7 @@ struct ExerciseCardActions {
     /// Re-activates a completed set for re-logging — "Reopen set" context menu on a completed row.
     let reopen: (LoggedSet) -> Void
     /// Second parameter: Mail-style full swipe — the caller deletes without confirmation.
+    /// `TrainingNowCard` asks at its set strip before it calls this (issue #1095).
     let deleteSet: (LoggedSet, Bool) -> Void
     let addSet: () -> Void
     let undoDelete: () -> Void

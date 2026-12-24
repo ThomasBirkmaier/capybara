@@ -3,9 +3,11 @@ import CapybaraTraining
 
 /// "Coach notes" (issue #662): the notebook Claude keeps about an athlete, as a page made for
 /// reading — what matters today on top (complaints, the work week, agreements), then the
-/// decisions with their reasons, preferences and past complaints. Read-only: the notebook changes
-/// in the conversation with Claude, never here. "Changed" marks what was edited since the page
-/// was last opened.
+/// decisions with their reasons, preferences and past complaints, and (issue #1073) the coach's
+/// journal. Read-only: the notebook changes in the conversation with Claude, never here. "Changed"
+/// marks what was edited since the page was last opened. Entries that stopped counting (a complaint
+/// past its recheck, an agreement or decision past its end) are shown as such, by the same rules
+/// the extension reads them with (`CoachNotes+Currency`).
 struct CoachNotesScreen: View {
     /// `nil` for the own profile, else a coached athlete's.
     let profileID: UUID?
@@ -72,6 +74,11 @@ private struct CoachNotesUpdateHint: View {
 struct CoachNotesPage: View {
     let notes: CoachNotes
     let changes: CoachNotes.Changes
+    /// The day the rules are applied to; the page is read today unless a preview says otherwise.
+    var now = Date()
+
+    private var calendar: Calendar { .current }
+    private var today: String { CoachNotes.day(from: now, calendar: calendar) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
@@ -79,12 +86,16 @@ struct CoachNotesPage: View {
                 .font(.capyLabel)
                 .foregroundStyle(CapyTheme.muted)
                 .padding(.horizontal, CapyTheme.space4)
-            let open = notes.openIssues
+            let open = notes.issuesRightNow(today: today, calendar: calendar)
             if !open.isEmpty {
                 CoachNotesCard(title: "Right now", changed: open.contains { changes.issues.contains($0.id) }) {
                     ForEach(Array(open.enumerated()), id: \.element.id) { index, issue in
                         if index > 0 { CapyRowDivider(insidePaddedCard: true) }
-                        CoachIssueView(issue: issue)
+                        CoachIssueView(
+                            issue: issue,
+                            isUnconfirmed: issue.currency(today: today, calendar: calendar) == .unconfirmed,
+                            recheckDay: issue.recheckDay(calendar: calendar)
+                        )
                     }
                 }
             }
@@ -93,23 +104,30 @@ struct CoachNotesPage: View {
                     CoachWeekView(days: notes.weekDays, note: week.note)
                 }
             }
+            if !notes.journal.isEmpty {
+                CoachJournalCard(entries: notes.journalNewestFirst, changed: changes.journal)
+            }
             if !notes.agreements.isEmpty {
                 CoachNotesCard(title: "Agreements", changed: !changes.agreements.isEmpty) {
-                    ForEach(notes.agreements) { CoachAgreementRow(agreement: $0) }
+                    ForEach(notes.agreementsForDisplay(today: today)) {
+                        CoachAgreementRow(agreement: $0, hasEnded: $0.hasEnded(today: today))
+                    }
                 }
             }
             if !notes.decisions.isEmpty {
-                CoachDecisionsCard(decisions: notes.decisionsNewestFirst, changed: changes.decisions)
+                CoachDecisionsCard(
+                    decisions: notes.decisionsForDisplay(today: today), today: today, changed: changes.decisions
+                )
             }
             if let preferences = notes.preferences, !preferences.isEmpty {
                 CoachNotesCard(title: "Preferences", changed: changes.preferences) {
                     CoachPreferencesView(preferences: preferences)
                 }
             }
-            let resolved = notes.resolvedIssues
-            if !resolved.isEmpty {
+            let past = notes.pastIssues(today: today, calendar: calendar)
+            if !past.isEmpty {
                 CoachPastIssuesCard(
-                    issues: resolved, changed: resolved.contains { changes.issues.contains($0.id) }
+                    issues: past, changed: past.contains { changes.issues.contains($0.id) }, calendar: calendar
                 )
             }
         }
@@ -120,7 +138,7 @@ struct CoachNotesPage: View {
 
 /// One section of the notebook: a subhead title, "Changed" when something in it is new, and
 /// the content with even spacing.
-private struct CoachNotesCard<Content: View>: View {
+struct CoachNotesCard<Content: View>: View {
     let title: LocalizedStringKey
     var changed = false
     @ViewBuilder var content: Content
@@ -148,6 +166,9 @@ private struct CoachNotesCard<Content: View>: View {
 
 private struct CoachIssueView: View {
     let issue: CoachNotes.Issue
+    /// Issue #1073: its recheck day has come; Claude asks about it before planning around it.
+    var isUnconfirmed = false
+    var recheckDay: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -156,17 +177,15 @@ private struct CoachIssueView: View {
                 HStack(alignment: .firstTextBaseline) {
                     title
                     Spacer(minLength: CapyTheme.space8)
-                    CoachIssueStatusTag(status: issue.status)
+                    tags
                 }
                 VStack(alignment: .leading, spacing: CapyTheme.space4) {
                     title
-                    CoachIssueStatusTag(status: issue.status)
+                    tags
                 }
             }
             if !issue.summary.isEmpty {
-                Text(verbatim: issue.summary)
-                    .font(.capyRowTitle)
-                    .fixedSize(horizontal: false, vertical: true)
+                CoachLongText(text: issue.summary, font: .capyRowTitle)
             }
             let facts = self.facts
             if !facts.isEmpty {
@@ -208,6 +227,15 @@ private struct CoachIssueView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var tags: some View {
+        HStack(spacing: CapyTheme.space4) {
+            if isUnconfirmed {
+                CapyTag(label: String(localized: "Check due"), tint: CapyTheme.caution)
+            }
+            CoachIssueStatusTag(status: issue.status)
+        }
+    }
+
     private var facts: [(label: String, value: String)] {
         var facts: [(label: String, value: String)] = []
         if let since = issue.since.flatMap({ CoachNotesFormat.dayWithDistance($0) }) {
@@ -218,6 +246,9 @@ private struct CoachIssueView: View {
         }
         if let check = issue.check, !check.isEmpty {
             facts.append((String(localized: "Check"), check))
+        }
+        if let recheck = recheckDay.flatMap({ CoachNotesFormat.day($0) }) {
+            facts.append((String(localized: "Ask again"), recheck))
         }
         return facts
     }
@@ -282,10 +313,7 @@ private struct CoachWeekView: View {
                 }
             }
             if let note, !note.isEmpty {
-                Text(verbatim: note)
-                    .font(.capyRowTitle)
-                    .foregroundStyle(CapyTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                CoachLongText(text: note, font: .capyRowTitle, muted: true)
             }
         }
     }
@@ -314,6 +342,8 @@ private struct CoachWeekView: View {
 
 private struct CoachAgreementRow: View {
     let agreement: CoachNotes.Agreement
+    /// Issue #1073: past its `until` day; shown dimmed after the ones that hold.
+    var hasEnded = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space12) {
@@ -323,10 +353,16 @@ private struct CoachAgreementRow: View {
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: agreement.text)
-                    .font(.capyRowTitle)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let since = agreement.since.flatMap({ CoachNotesFormat.day($0) }) {
+                CoachLongText(text: agreement.text, font: .capyRowTitle, muted: hasEnded)
+                if hasEnded, let until = agreement.until.flatMap({ CoachNotesFormat.day($0) }) {
+                    Text("Ended \(until)")
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
+                } else if let until = agreement.until.flatMap({ CoachNotesFormat.day($0) }) {
+                    Text("Until \(until)")
+                        .font(.capyCaption)
+                        .foregroundStyle(CapyTheme.muted)
+                } else if let since = agreement.since.flatMap({ CoachNotesFormat.day($0) }) {
                     Text("Since \(since)")
                         .font(.capyCaption)
                         .foregroundStyle(CapyTheme.muted)
@@ -341,6 +377,8 @@ private struct CoachAgreementRow: View {
 
 private struct CoachDecisionsCard: View {
     let decisions: [CoachNotes.Decision]
+    /// `yyyy-MM-dd`; a decision past its `until` day is marked "Ended".
+    let today: String
     let changed: Set<String>
     @State private var showsAll = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -364,7 +402,7 @@ private struct CoachDecisionsCard: View {
                         .frame(minHeight: CapyTheme.minTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
         }
     }
@@ -404,12 +442,17 @@ private struct CoachDecisionsCard: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: decision.title)
                 .font(.capyRowTitle.weight(.semibold))
+                .foregroundStyle(decision.hasEnded(today: today) ? CapyTheme.muted : CapyTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            // Issue #1073: past its `until` day; no longer counts.
+            if decision.hasEnded(today: today) {
+                CapyTag(label: String(localized: "Ended"), tint: nil)
+            } else if decision.isOpenInPlan {
+                // Issue #1062: a decision Claude noted but hasn't put into the plan yet.
+                CapyTag(label: String(localized: "Not in plan yet"), tint: CapyTheme.caution)
+            }
             if let reason = decision.reason, !reason.isEmpty {
-                Text(verbatim: reason)
-                    .font(.capyLabel)
-                    .foregroundStyle(CapyTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                CoachLongText(text: reason, font: .capyLabel, muted: true)
             }
         }
     }
@@ -423,15 +466,19 @@ private struct CoachPreferencesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.space12) {
             if !preferences.likes.isEmpty {
-                group("Likes", entries: preferences.likes, tint: CapyTheme.success)
+                group("Likes", entries: preferences.likes, label: CapyTheme.successText, wash: CapyTheme.successTint)
             }
             if !preferences.avoids.isEmpty {
-                group("Leave out", entries: preferences.avoids, tint: CapyTheme.muted)
+                group("Leave out", entries: preferences.avoids, label: CapyTheme.muted, wash: CapyTheme.surfaceRaised)
             }
         }
     }
 
-    private func group(_ title: LocalizedStringKey, entries: [String], tint: Color) -> some View {
+    /// A chip's label and its wash: the label pairs as in `CapyTag` (`successText` on
+    /// `successTint`, `muted` on `surfaceRaised`), so it reaches 4.5:1 in every scheme.
+    private func group(
+        _ title: LocalizedStringKey, entries: [String], label: Color, wash: Color
+    ) -> some View {
         VStack(alignment: .leading, spacing: CapyTheme.space8) {
             Text(title)
                 .font(.capyCaption)
@@ -440,10 +487,10 @@ private struct CoachPreferencesView: View {
                 ForEach(entries, id: \.self) { entry in
                     Text(verbatim: entry)
                         .font(.capyLabel)
-                        .foregroundStyle(tint)
+                        .foregroundStyle(label)
                         .padding(.horizontal, CapyTheme.space12)
                         .padding(.vertical, CapyTheme.space8)
-                        .capyTagBackground(tint.opacity(0.14))
+                        .capyTagBackground(wash)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -454,9 +501,11 @@ private struct CoachPreferencesView: View {
 // MARK: - Past complaints
 
 private struct CoachPastIssuesCard: View {
+    /// Resolved complaints and (issue #1073) open ones that lapsed without a recheck.
     let issues: [CoachNotes.Issue]
     /// One of them was edited (usually: just resolved) since the page was last opened.
     var changed = false
+    let calendar: Calendar
     @State private var isOpen = false
 
     var body: some View {
@@ -466,7 +515,7 @@ private struct CoachPastIssuesCard: View {
                     withAnimation(CapyTheme.Motion.tap) { isOpen.toggle() }
                 } label: {
                     HStack {
-                        Text("Past issues: \(issues.count) resolved")
+                        Text("Past issues: \(issues.count)")
                             .font(.capyLabel)
                             .foregroundStyle(CapyTheme.muted)
                         Spacer(minLength: CapyTheme.space8)
@@ -481,7 +530,7 @@ private struct CoachPastIssuesCard: View {
                     .frame(minHeight: CapyTheme.minTarget)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityHint(isOpen ? Text("Hides them") : Text("Shows them"))
                 if isOpen {
                     ForEach(issues) { issue in
@@ -489,16 +538,22 @@ private struct CoachPastIssuesCard: View {
                         VStack(alignment: .leading, spacing: CapyTheme.space4) {
                             Text(verbatim: issue.title)
                                 .font(.capyRowTitle.weight(.semibold))
-                            if let span = CoachNotesFormat.span(from: issue.since, to: issue.resolvedOn) {
-                                Text(verbatim: span)
+                            if issue.status == .resolved {
+                                if let span = CoachNotesFormat.span(from: issue.since, to: issue.resolvedOn) {
+                                    Text(verbatim: span)
+                                        .font(.capyCaption)
+                                        .foregroundStyle(CapyTheme.muted)
+                                }
+                            } else if let lapsed = issue.lapseDay(calendar: calendar)
+                                .flatMap({ CoachNotesFormat.day($0) }) {
+                                // Issue #1073: never confirmed again, so it stopped counting.
+                                Text("Not confirmed, no longer counted since \(lapsed)")
                                     .font(.capyCaption)
                                     .foregroundStyle(CapyTheme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             if !issue.summary.isEmpty {
-                                Text(verbatim: issue.summary)
-                                    .font(.capyLabel)
-                                    .foregroundStyle(CapyTheme.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                CoachLongText(text: issue.summary, font: .capyLabel, muted: true)
                             }
                         }
                         .accessibilityElement(children: .combine)

@@ -5,6 +5,8 @@ import Foundation
 nonisolated public enum ContrastRatio {
     /// WCAG AA for body text.
     public static let minimumForText = 4.5
+    /// WCAG AA for graphics the athlete must make out (1.4.11): chart marks, bars, week marks.
+    public static let minimumForGraphics = 3.0
 
     /// The ratio of `foreground` on `background`. A translucent foreground is first laid over
     /// the background, as the eye sees it; the background counts as opaque.

@@ -12,14 +12,10 @@ enum RideCardGraphModel {
     /// What the graph adds for VoiceOver to the card's label; nil when it adds nothing.
     var accessibilityText: String? {
         switch self {
-        case .columns(let model):
-            guard let next = model.next else { return nil }
-            let time = IOSFormat.stopwatch(TimeInterval(next.seconds))
-            return String(localized: "next segment in \(time), \(RideCardGraphText.power(next.planned))")
         case .spread(let model):
             guard let share = model.spread.share else { return nil }
             return String(localized: "\(share) % on target, \(model.window)")
-        case .empty:
+        case .columns, .empty:
             return nil
         }
     }
@@ -38,21 +34,18 @@ struct RideColumnGraphModel {
     let scale: ClosedRange<Double>
     /// Every zone of the metric, lowest first; empty without a profile.
     let zones: [TrainingZones.Zone]
-    /// The hint at the top of the power graph; nil elsewhere.
-    let next: RideCardGraph.NextSegment?
 
     /// Builds the model, cutting the recording into columns and choosing the scale.
     init(
         metric: TargetCorridor.Metric, values: [Int?], elapsed: Int, span: Int,
         steps: [RideCardGraph.Step], zones: [TrainingZones.Zone],
-        writtenPlan: [RideSegment] = [], next: RideCardGraph.NextSegment? = nil
+        writtenPlan: [RideSegment] = []
     ) {
         self.metric = metric
         self.span = span
         self.elapsed = elapsed
         self.steps = steps
         self.zones = zones
-        self.next = next
         columnSeconds = RideCardGraph.columnSeconds(span: span)
         columns = RideCardGraph.columns(values, elapsed: elapsed, columnSeconds: columnSeconds)
         let finished = Array(columns.dropLast())
@@ -81,15 +74,12 @@ struct RideGraphInputs {
     let second: Int
     /// Where the running segment started, for the cadence spread.
     let segmentStart: Int
-    /// The hint on the power graph; none before the start.
-    let next: RideCardGraph.NextSegment?
 
     init(
         day: TrainingDay, segments: [RideSegment], position: RideTimeline.Position, second: Int,
         isReady: Bool, rideState: String
     ) {
         self.second = second
-        next = isReady ? nil : RideCardGraph.nextSegment(segments, position: position)
         segmentStart = min(Int(position.segmentStart), second)
         span = RideCardGraph.plannedSpan(plannedSeconds: segments.totalSeconds, elapsed: second)
         // Before the start the preview segments are the plan; nothing has been ridden or changed.
@@ -108,11 +98,11 @@ struct RideGraphInputs {
         writtenPlan = day.resolvedRideSegments(changes: [])
     }
 
-    /// Power or heart rate as columns over the planned ride; the power graph carries the hint.
+    /// Power or heart rate as columns over the planned ride.
     func columns(_ metric: TargetCorridor.Metric, values: [Int?], zones: [TrainingZones.Zone]) -> RideCardGraphModel {
         .columns(RideColumnGraphModel(
             metric: metric, values: values, elapsed: second, span: span, steps: steps, zones: zones,
-            writtenPlan: writtenPlan, next: metric == .power ? next : nil
+            writtenPlan: writtenPlan
         ))
     }
 
@@ -134,15 +124,6 @@ struct RideSpreadGraphModel {
     let value: Double?
     /// What the spread covers, for the share line: "this segment", "last 10 min".
     let window: String
-}
-
-enum RideCardGraphText {
-    /// "250 W" for a target planned as one value, "240–260 W" for a planned range.
-    static func power(_ planned: TargetCorridor.Range) -> String {
-        let lower = Int(planned.lower.rounded())
-        let upper = Int(planned.upper.rounded())
-        return lower == upper ? "\(lower) W" : "\(lower)–\(upper) W"
-    }
 }
 
 // MARK: - Columns
@@ -174,10 +155,8 @@ struct RideColumnGraph: View {
                     )
                 }
                 runningColumn(size: size)
-                if let next = model.next {
-                    nextHint(next)
-                }
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             // The last column of a span that isn't a whole number of columns reaches past the edge.
             .clipped()
         }
@@ -272,15 +251,6 @@ struct RideColumnGraph: View {
                 // A new column (or a new column length) is a new view, so it never slides sideways.
                 .id("\(index)-\(model.columnSeconds)")
         }
-    }
-
-    private func nextHint(_ next: RideCardGraph.NextSegment) -> some View {
-        let time = IOSFormat.stopwatch(TimeInterval(next.seconds))
-        return Text(verbatim: "\(time) → \(RideCardGraphText.power(next.planned))")
-            .font(.capyMicro)
-            .foregroundStyle(CapyTheme.muted)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .topTrailing)
     }
 }
 

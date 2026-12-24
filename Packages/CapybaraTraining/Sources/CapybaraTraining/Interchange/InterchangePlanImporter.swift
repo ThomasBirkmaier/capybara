@@ -249,8 +249,7 @@ public enum InterchangePlanImporter {
         cycle.progressionType = .none
         cycle.sortOrder = weekIndex
         cycle.isRoot = weekIndex == 0
-        cycle.rideScalePercent = week.rideScalePercent == 0 ? nil : week.rideScalePercent
-        cycle.isDeload = week.deload == true ? true : nil
+        cycle.isDeload = week.deload
         cycle.block = block
         block.cycles.append(cycle)
         context.insert(cycle)
@@ -310,9 +309,10 @@ public enum InterchangePlanImporter {
             planned.exercise = exercise
             planned.sortOrder = index
             planned.note = slot.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            // Base = the first row, overrides = every row (Claude spells out each set).
+            // Base = the first row with an RPE (a lighter row without one, issue #1117, isn't the
+            // set a row added in the gym copies), overrides = every row (Claude spells out each set).
             planned.plannedSets = plans.count
-            if let first = plans.first {
+            if let first = plans.first(where: { $0.rpe > 0 }) ?? plans.first {
                 planned.plannedReps = first.reps
                 planned.targetRPE = first.rpe
                 planned.plannedWeightManual = first.weight

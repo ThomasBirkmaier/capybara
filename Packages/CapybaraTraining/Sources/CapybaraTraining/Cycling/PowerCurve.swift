@@ -261,21 +261,15 @@ nonisolated public enum PowerCurve {
         var seconds: Double?
     }
 
-    private static var activities: [UUID: [Int?]] = [:]
     private static var days: [DayKey: [Int?]] = [:]
 
     static func curve(of activity: ExternalActivity) -> [Int?] {
         if let curve = activity.fingerprint?.curve {
             return curve
         }
-        // No fingerprint yet, or one made before version 3: from the series until it's made again.
-        if let cached = activities[activity.id] { return cached }
-        // Decoded here and dropped, not through `activity.series`, which would keep every
-        // activity's series in memory.
-        let result = activity.seriesData.flatMap(ActivitySeries.init(data:))
-            .map { PowerCurve.curve(power: ActivityAnalysis.filled($0.power)) } ?? []
-        activities[activity.id] = result
-        return result
+        // No fingerprint yet, or one made before version 3: the one made once for all three
+        // caches until it's stored (code review E7).
+        return RideFingerprintMemo.fingerprint(of: activity).curve ?? []
     }
 
     static func curve(of day: TrainingDay) -> [Int?] {
@@ -284,7 +278,7 @@ nonisolated public enum PowerCurve {
             id: day.id, startedAt: result?.startedAt, finishedAt: result?.finishedAt, seconds: result?.durationSeconds
         )
         if let cached = days[key] { return cached }
-        let computed = day.rideSamples.map { PowerCurve.curve(power: $0.power) } ?? []
+        let computed = day.rideSamplesReadOnce.map { PowerCurve.curve(power: $0.power) } ?? []
         days[key] = computed
         return computed
     }

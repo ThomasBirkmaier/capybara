@@ -35,8 +35,10 @@ struct ProgressPowerProfileSection: View {
             PowerProfileEditSheet()
         }
         // While imported rides still wait for their steady parts, look again every few seconds,
-        // so the heart-rate charts appear once they're ready instead of on the next visit.
-        .task {
+        // so the heart-rate charts appear once they're ready instead of on the next visit. Review
+        // 58: again when the entered values change in the sheet over this page, whose LTHR the
+        // heart-rate FTP and the aerobic power read.
+        .task(id: EnteredValues(profile: profile?.powerProfile, history: profile?.powerProfileHistory)) {
             while !Task.isCancelled {
                 let standing = ThresholdEstimate.standing(profile: profile, days: days, activities: activities)
                 estimate = standing
@@ -91,10 +93,18 @@ struct ProgressPowerProfileSection: View {
                         estimated: resolved.isEstimated(.maxHeartRate)
                     )
                 }
+                // Issue #1101: with both kinds on the card, the plain values are named entered, so
+                // an entered FTP isn't taken for the eFTP the Progress tab shows.
                 if !resolved.estimated.isEmpty {
-                    Text("≈ estimated from your rides.")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
+                    Group {
+                        if hasEnteredValues {
+                            Text("≈ estimated from your rides, the others entered by you.")
+                        } else {
+                            Text("≈ estimated from your rides.")
+                        }
+                    }
+                    .font(.capyCaption)
+                    .foregroundStyle(CapyTheme.muted)
                 }
                 if !hasEnteredValues {
                     PrimaryTintButton(title: "Enter values", systemImage: "pencil", expands: true) { isEditing = true }
@@ -115,7 +125,7 @@ struct ProgressPowerProfileSection: View {
                 .contentShape(Rectangle())
                 .padding(.vertical, -CapyTheme.space12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Text("Edit power profile"))
     }
 
@@ -137,7 +147,7 @@ struct ProgressPowerProfileSection: View {
 /// The power profile as a sheet from Progress › Bike (#1009), with its own stack so its history
 /// page pushes inside the sheet. Issue #1021: Cancel on the left, as on every form sheet, so it
 /// isn't mistaken for Save beside it; it leaves the typed values unsaved.
-private struct PowerProfileEditSheet: View {
+struct PowerProfileEditSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -150,4 +160,11 @@ private struct PowerProfileEditSheet: View {
                 }
         }
     }
+}
+
+/// What the athlete entered that the heart-rate estimate reads (review 58), as the key of the task
+/// that works it out.
+private struct EnteredValues: Equatable {
+    var profile: PowerProfile?
+    var history: PowerProfileHistory?
 }

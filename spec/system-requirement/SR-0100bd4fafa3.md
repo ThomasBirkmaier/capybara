@@ -10,7 +10,7 @@ acceptance-criteria:
   - key: px90
     text: Given loads, when the weight is written, then it is kg when loaded, the added weight for bodyweight + weight, and none for bodyweight or +0; a hold carries its time and no reps even when reps were logged.
   - key: xxym
-    text: Given skipped and swapped work, when it is written, then skipped or unlogged sets and skipped exercises are left out, and a swapped exercise is written as the one trained.
+    text: Given skipped and swapped work, when it is written, then skipped or unlogged sets are left out, the done sets of an exercise skipped after them are written, and a swapped exercise is written as the one trained.
   - key: jzt3
     text: Given the catalog, when exercises are mapped, then every entry has a FIT family, the main lifts their own, an own or unknown exercise is unknown but keeps reps and weight, and the numbers are the FIT profile's.
 packages:

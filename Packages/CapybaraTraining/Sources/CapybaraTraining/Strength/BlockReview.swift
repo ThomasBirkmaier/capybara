@@ -222,7 +222,7 @@ public enum BlockReview {
                 increment: increment, values: .actual, measure: .hardSets
             ),
             systemicLoad: BlockSystemicLoad.summary(
-                of: block, blocks: blocks, allMetrics: allMetrics, snapshots: snapshots
+                of: block, allMetrics: allMetrics, snapshots: snapshots
             ),
             records: records.sorted { inNameOrder($0.name, $1.name) },
             ride: rideFigures(days: days, profile: profile),

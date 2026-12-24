@@ -219,34 +219,6 @@ nonisolated public enum RideCardGraph {
         return min(1, max(0, (value - scale.lowerBound) / span))
     }
 
-    // MARK: - Next segment
-
-    /// What comes next on a planned ride: the seconds until the next segment with a length, and
-    /// its power band as the card will show it. nil in the last segment, before a segment
-    /// without a power target, and once the plan is done.
-    nonisolated public struct NextSegment: Equatable, Sendable {
-        public let seconds: Int
-        /// The band the card will show (`displayed(for: .power)`).
-        public let power: TargetCorridor.Range
-        /// The target as planned, for the hint's wording ("250 W" rather than its ±5 % band).
-        public let planned: TargetCorridor.Range
-
-        public init(seconds: Int, power: TargetCorridor.Range, planned: TargetCorridor.Range) {
-            self.seconds = seconds
-            self.power = power
-            self.planned = planned
-        }
-    }
-
-    public static func nextSegment(_ segments: [RideSegment], position: RideTimeline.Position) -> NextSegment? {
-        guard !position.isFinished,
-              let next = segments.indices.first(where: { $0 > position.index && segments[$0].seconds > 0 }),
-              let planned = segments[next].power else { return nil }
-        return NextSegment(
-            seconds: Int(position.remaining.rounded(.up)), power: planned.displayed(for: .power), planned: planned
-        )
-    }
-
     // MARK: - Cadence spread
 
     /// A free ride's cadence spread covers its last ten minutes.

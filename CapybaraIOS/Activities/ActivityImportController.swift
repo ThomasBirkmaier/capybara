@@ -30,6 +30,12 @@ import CapybaraTraining
 
     let container: ModelContainer
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Issue #1116 (review F7): files handed over while an Edge import or another preview is
+    /// under way, read once it is confirmed or closed, so none is dropped.
+    @ObservationIgnored private var handedOver: [URL] = []
+    /// What the handed-over files read so far held, while their preview is shown: a file handed
+    /// over next (another of several AirDropped at once) joins that preview.
+    @ObservationIgnored private var heldOver: (parsed: [ParsedActivity], failures: [ActivityImportFailure])?
 
     /// `nil` means the app's shared container, resolved in the body (see `TrainingBackupController`).
     init(container: ModelContainer? = nil) {
@@ -50,18 +56,37 @@ import CapybaraTraining
 
     /// Reads every activity file in `folder` (an unpacked Strava archive or any folder of files).
     func read(folder: URL) {
+        heldOver = nil
         start { try ActivityImportFiles.list(folder: folder) }
     }
 
     /// Reads single files.
     func read(files: [URL]) {
+        heldOver = nil
         start { ActivityImportFiles.list(files: files) }
     }
 
-    /// A file another app handed over: read it and show the sheet.
+    /// A file another app handed over: read it and show the sheet. Issue #1116 (review F7): it
+    /// joins the preview of files handed over just before; while an Edge import, a read or
+    /// another preview is under way it waits for that to end.
     func open(_ url: URL) {
         isSheetPresented = true
-        read(files: [url])
+        handedOver.append(url)
+        readHandedOver()
+    }
+
+    /// Reads the files handed over and not yet read, when nothing else holds the sheet.
+    private func readHandedOver() {
+        guard !handedOver.isEmpty, !isBusy else { return }
+        switch phase {
+        case .preview where heldOver == nil: return
+        case .preview: break
+        default: heldOver = nil
+        }
+        let urls = handedOver
+        handedOver = []
+        isSheetPresented = true
+        start(holding: true) { ActivityImportFiles.list(files: urls) }
     }
 
     /// Saves the previewed activities and what the refreshed ones gain.
@@ -76,7 +101,9 @@ import CapybaraTraining
             phase = .finished(
                 count: saved.count, balanced: preview.balanceRefreshCount, named: preview.nameRefreshCount
             )
+            heldOver = nil
             onImported?(newSeries)
+            readHandedOver()
         } catch {
             phase = .failed(String(localized: "Nothing was imported: \(error.localizedDescription)"))
         }
@@ -91,6 +118,8 @@ import CapybaraTraining
             GarminEdgeBluetooth.shared.disconnect()
         }
         phase = .idle
+        heldOver = nil
+        readHandedOver()
     }
 
     // MARK: Garmin Edge (issue #799)
@@ -106,6 +135,7 @@ import CapybaraTraining
     func loadFromEdge(_ edge: PairedBikeComputer) {
         let bluetooth = GarminEdgeBluetooth.shared
         guard !isBusy, !edgeImporter.isRunning else { return }
+        heldOver = nil
         phase = .edge(.connecting)
         let run = UUID()
         edgeRun = run
@@ -117,13 +147,12 @@ import CapybaraTraining
                 guard edgeRun == run else { return }
                 let known = try ActivityImport.knownActivities(in: container.mainContext)
                 let outcome = try await edgeImporter.run(
-                    GarminEdgeSession(link: link), known: known, memory: Self.edgeMemory
+                    GarminEdgeSession(link: link), known: known, memory: .stored()
                 ) { [weak self] step in
                     guard let self, edgeRun == run else { return }
                     phase = .edge(step)
                 }
                 guard edgeRun == run else { return }
-                Self.edgeMemory = outcome.memory
                 var failures = outcome.failures
                 if let stopped = outcome.stopped {
                     failures.append(ActivityImportFailure(
@@ -131,28 +160,36 @@ import CapybaraTraining
                     ))
                 }
                 var preview = ActivityImport.preview(outcome.parsed, failures: failures, known: known)
+                // Issue #1116 (review F4): a file found in the app already isn't loaded again.
+                var memory = outcome.memory
+                memory.settle(GarminEdgeSelection.settledFiles(
+                    outcome.loaded, parsedNames: Set(outcome.parsed.map(\.sourceFileName)),
+                    imported: Set(preview.toImport.map(\.sourceFileName))
+                ).map(\.start))
+                memory.store()
                 preview.duplicateCount += outcome.knownCount
                 preview.toRefresh = try ActivityImport.neededRefreshes(preview.toRefresh, in: container.mainContext)
                 phase = .preview(preview)
             } catch {
                 guard edgeRun == run else { return }
                 phase = .failed((error as? GarminEdgeError)?.errorDescription ?? error.localizedDescription)
+                readHandedOver()
             }
         }
     }
 
-    /// The slots found empty at the last search (SR-a0349d), kept between imports.
-    private static var edgeMemory: GarminEdgeSearchMemory {
-        get {
-            UserDefaults.standard.data(forKey: GarminEdgeSearchMemory.storageKey)
-                .flatMap { try? JSONDecoder().decode(GarminEdgeSearchMemory.self, from: $0) } ?? .init()
-        }
-        set {
-            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: GarminEdgeSearchMemory.storageKey)
-        }
+    /// Issue #1116 (review F6): an imported activity deleted in the app isn't loaded from the
+    /// Edge again; a file picked by hand still brings it back.
+    static func forgetOnEdge(_ activity: ExternalActivity) {
+        var memory = GarminEdgeSearchMemory.stored()
+        memory.settle([activity.startDate])
+        memory.store()
     }
 
-    private func start(_ listing: @escaping @Sendable () throws -> ActivityImportFiles.Listing) {
+    /// `holding`: the files were handed over; what they hold joins `heldOver`.
+    private func start(
+        holding: Bool = false, _ listing: @escaping @Sendable () throws -> ActivityImportFiles.Listing
+    ) {
         task?.cancel()
         phase = .reading(done: 0, total: 0)
         task = Task { [weak self] in
@@ -162,15 +199,15 @@ import CapybaraTraining
             switch listed {
             case .success(let value): found = value
             case .failure(let error):
-                phase = .failed(String(localized: "The folder couldn't be read: \(error.localizedDescription)"))
+                fail(String(localized: "The folder couldn't be read: \(error.localizedDescription)"))
                 return
             }
-            guard !found.files.isEmpty else {
-                phase = .failed(String(localized: "No FIT, GPX or TCX files found."))
+            guard !found.files.isEmpty || (holding && heldOver != nil) else {
+                fail(String(localized: "No FIT, GPX or TCX files found."))
                 return
             }
-            var parsed: [ParsedActivity] = []
-            var failures: [ActivityImportFailure] = []
+            var parsed: [ParsedActivity] = holding ? heldOver?.parsed ?? [] : []
+            var failures: [ActivityImportFailure] = holding ? heldOver?.failures ?? [] : []
             let archive = found.archive
             phase = .reading(done: 0, total: found.files.count)
             for (index, file) in found.files.enumerated() {
@@ -191,10 +228,19 @@ import CapybaraTraining
                 )
                 preview.toRefresh = try ActivityImport.neededRefreshes(preview.toRefresh, in: container.mainContext)
                 preview.lacksArchiveIndex = found.isFolder && found.archive == nil
+                heldOver = holding ? (parsed, failures) : nil
                 phase = .preview(preview)
+                readHandedOver()
             } catch {
-                phase = .failed(error.localizedDescription)
+                fail(error.localizedDescription)
             }
         }
+    }
+
+    /// A read that failed: it says why, and files handed over meanwhile are read next.
+    private func fail(_ message: String) {
+        phase = .failed(message)
+        heldOver = nil
+        readHandedOver()
     }
 }

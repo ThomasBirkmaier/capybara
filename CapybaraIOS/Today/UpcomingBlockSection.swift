@@ -9,9 +9,12 @@ struct UpcomingBlockSection: View {
     let block: TrainingBlock
     let today: Date
     let lines: (TrainingDay) -> [TodaySessionPreview.ExerciseLine]
-    /// nil while "Start now" doesn't apply (a session holds the slot, or something is trained).
-    let onStartEarly: (() -> Void)?
+    /// False while "Start now" doesn't apply (a session holds the slot, or something is trained).
+    let canStartEarly: Bool
     let onOpen: () -> Void
+
+    /// The block "Start now" asks about, until confirmed (issue #784); asked at the button (#1098).
+    @State private var startEarlyRequest: TrainingBlock?
 
     private var firstDay: Date {
         block.lifecycleCandidate.firstDay
@@ -52,12 +55,15 @@ struct UpcomingBlockSection: View {
                     }
                     .accessibilityElement(children: .combine)
                     HStack(spacing: CapyTheme.space8) {
-                        if let onStartEarly {
-                            TintedPillButton(title: "Start now", systemImage: "play.fill", action: onStartEarly)
+                        if canStartEarly {
+                            TintedPillButton(title: "Start now", systemImage: "play.fill") {
+                                startEarlyRequest = block
+                            }
+                            .startEarlyDialog(request: $startEarlyRequest)
                         }
                         TintedPillButton(
                             title: "Open block", systemImage: "calendar",
-                            tint: onStartEarly == nil ? CapyTheme.accentText : CapyTheme.muted, action: onOpen
+                            tint: canStartEarly ? CapyTheme.muted : CapyTheme.accentText, action: onOpen
                         )
                         // Issue #1020: a button with its own symbol, so only the hint names the tab.
                         .accessibilityHint(Text("Opens the block in Plan"))

@@ -232,7 +232,8 @@ struct RideHistoryExportTests {
         #expect(digest.intervals.allSatisfy { $0.plannedSeconds == 30 })
         // The app counts the ridden intervals only.
         #expect(digest.intervalCount == 29)
-        #expect(digest.intervalsInTarget == 0)
+        // Each ridden interval holds 90 %, in target since #1059.
+        #expect(digest.intervalsInTarget == 29)
         #expect(digest.skippedSegments == 1)
     }
 

@@ -2,8 +2,9 @@ import Foundation
 
 /// The read-only lines the Today tab shows for a planned strength day (issue #512): per exercise
 /// its name, the planned sets folded into runs ("4 × 5 @ 8", a top set and back-off sets as two
-/// runs) and the weight of the first run, the way the session would suggest it. The view only
-/// formats these; nothing is written.
+/// runs) and the weight of the first run, the way the session would suggest it: from its first
+/// to its last set when the later ones are planned lighter (issue #1091). The view only formats
+/// these; nothing is written.
 public enum TodaySessionPreview {
 
     /// The weight shown next to an exercise's sets.
@@ -24,15 +25,24 @@ public enum TodaySessionPreview {
         public var target: SetTarget
         public var groups: [InterchangePlanSummary.SetGroup]
         public var weight: Weight?
+        /// The weight in kg of the first run's last set when it differs from `weight` (issue
+        /// #1091: later sets at the same RPE are planned lighter); nil when the run weighs the same.
+        public var lastWeight: Double?
+        /// A main lift or a variation of one (issue #1055): the day's leading exercises, which
+        /// the compact Today card marks with a filled dot and a stronger name.
+        public var isLeading: Bool
 
         public init(
-            id: UUID, name: String?, target: SetTarget, groups: [InterchangePlanSummary.SetGroup], weight: Weight?
+            id: UUID, name: String?, target: SetTarget, groups: [InterchangePlanSummary.SetGroup], weight: Weight?,
+            lastWeight: Double? = nil, isLeading: Bool = false
         ) {
             self.id = id
             self.name = name
             self.target = target
             self.groups = groups
             self.weight = weight
+            self.lastWeight = lastWeight
+            self.isLeading = isLeading
         }
     }
 
@@ -50,15 +60,30 @@ public enum TodaySessionPreview {
             .map { exercise in
                 let plans = exercise.resolvedSetPlans
                 let groups = InterchangePlanSummary.grouped(plans)
-                let weight = groups.first.flatMap { group in
-                    self.weight(
-                        for: exercise, plan: group.set, allMetrics: allMetrics, snapshot: snapshot,
-                        block: block, increment: increment, curves: curves
+                // The first run's weight as its first and its last row are planned (issue #1091:
+                // after the sets before each, also those in earlier slots of the day).
+                var weight: Weight?
+                var lastWeight: Double?
+                if let run = groups.first {
+                    weight = self.weight(
+                        for: exercise, plan: run.set, allMetrics: allMetrics, snapshot: snapshot,
+                        block: block, increment: increment, curves: curves,
+                        priorSets: SetPosition.priorSets(beforeRow: 0, of: exercise)
                     )
+                    if run.count > 1, case .kilograms(let first) = weight,
+                       case .kilograms(let last) = self.weight(
+                           for: exercise, plan: run.set, allMetrics: allMetrics, snapshot: snapshot,
+                           block: block, increment: increment, curves: curves,
+                           priorSets: SetPosition.priorSets(beforeRow: run.count - 1, of: exercise)
+                       ), last != first {
+                        lastWeight = last
+                    }
                 }
+                let kind = exercise.effectiveExercise?.kind
                 return ExerciseLine(
                     id: exercise.id, name: exercise.displayName,
-                    target: exercise.effectiveExercise?.target ?? .reps, groups: groups, weight: weight
+                    target: exercise.effectiveExercise?.target ?? .reps, groups: groups, weight: weight,
+                    lastWeight: lastWeight, isLeading: kind == .mainLift || kind == .variation
                 )
             }
     }
@@ -80,13 +105,13 @@ public enum TodaySessionPreview {
     // swiftlint:disable:next function_parameter_count
     static func weight(
         for exercise: PlannedExercise, plan: SetPlan, allMetrics: [Exercise], snapshot: StrengthSnapshot?,
-        block: TrainingBlock?, increment: Double, curves: LoadCurves = .standard
+        block: TrainingBlock?, increment: Double, curves: LoadCurves = .standard, priorSets: Int = 0
     ) -> Weight? {
         let load = exercise.effectiveExercise?.load ?? .loaded
         if load == .bodyweight { return .bodyweight }
         if let range = SessionSuggestions.range(
             for: exercise, plan: plan, allMetrics: allMetrics, snapshot: snapshot, block: block,
-            increment: increment, curves: curves
+            increment: increment, curves: curves, priorSets: priorSets
         ), range.mid > 0 {
             return .kilograms(range.mid)
         }

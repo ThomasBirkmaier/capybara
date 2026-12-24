@@ -51,24 +51,34 @@ struct CapySectionHeader: View {
                     .contentShape(Rectangle())
                     .padding(.vertical, -CapyTheme.space12)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityHint(Text(verbatim: tabHint ?? ""))
             } else if let addLabel {
-                Button(action: onAdd) {
-                    // The link's type and weight, so the plus matches "All ›" (issue #968).
-                    Image(systemName: "plus")
-                        .font(.capyCaption.weight(.semibold))
-                        .foregroundStyle(CapyTheme.accentText)
-                        // A 44 pt target, the symbol at the right edge like the link's chevron,
-                        // without making the header taller.
-                        .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget, alignment: .trailing)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -CapyTheme.space12)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: addLabel))
+                CapyAddButton(label: addLabel, action: onAdd)
             }
         }
+    }
+}
+
+/// The plus that adds to a section, at the right of its title (issue #968): in the "All ›"
+/// link's type and weight (caption semibold, `accentText`), a 44 pt target with the symbol at
+/// its right edge like the link's chevron, without making the title's row taller. `label` is
+/// what VoiceOver reads. Also next to "Open" in a strength session ("Add exercise").
+struct CapyAddButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.capyCaption.weight(.semibold))
+                .foregroundStyle(CapyTheme.accentText)
+                .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget, alignment: .trailing)
+                .contentShape(Rectangle())
+                .padding(.vertical, -CapyTheme.space12)
+        }
+        .buttonStyle(.capyPress)
+        .accessibilityLabel(Text(verbatim: label))
     }
 }
 

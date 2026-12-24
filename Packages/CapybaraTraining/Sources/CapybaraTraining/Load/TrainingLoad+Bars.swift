@@ -122,11 +122,13 @@ nonisolated public extension TrainingLoad {
     /// Every block's change against the block that started before it, by block id. The first
     /// block has none, and neither has a block shorter than a week (one that just started): its
     /// few days, counted as a whole week, would read as a large drop.
-    static func blockChanges(_ figures: [BlockFigures]) -> [UUID: BlockChange] {
+    /// A week is counted in calendar days (review CR22), so a one-week block over a clock change
+    /// still has one.
+    static func blockChanges(_ figures: [BlockFigures], calendar: Calendar = .current) -> [UUID: BlockChange] {
         let sorted = figures.sorted { $0.window.start < $1.window.start }
         var changes: [UUID: BlockChange] = [:]
         for (previous, current) in zip(sorted, sorted.dropFirst())
-        where current.window.interval.duration >= 7 * 86_400 {
+        where (calendar.dateComponents([.day], from: current.window.start, to: current.window.end).day ?? 0) >= 7 {
             changes[current.id] = BlockChange(
                 load: relativeChange(current.totalLoadPerWeek, previous.totalLoadPerWeek),
                 rideTime: relativeChange(current.rideHoursPerWeek, previous.rideHoursPerWeek),

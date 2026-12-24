@@ -316,6 +316,90 @@ struct GarminEdgeImportTests {
         #expect(edge.downloads.count { $0.length == 0 && $0.slot != 0 } == loadsBefore)
     }
 
+    @Test("Issue #1116: a file found in the app already, or an import deleted in the app, isn't loaded again")
+    func sr_d6a856_ak_ps76_settledFilesStayOnTheEdge() async throws {
+        let edge = FakeGarminEdge()
+        // An indoor ride recorded in Capybara, the Edge started 3 min before it, and a commute.
+        let parallel = Self.base.addingTimeInterval(-180)
+        let commute = Self.base.addingTimeInterval(86_400)
+        edge.files = [2: Self.ride(parallel, minutes: 60), 3: Self.ride(commute, minutes: 20)]
+        let known = [KnownActivity(start: Self.base, durationSeconds: 3_400, sport: .indoorRide)]
+        let first = try await Self.importer().run(Self.session(edge), known: known, memory: .init()) { _ in }
+        #expect(first.loaded.map(\.slot) == [2, 3])
+        let preview = ActivityImport.preview(first.parsed, known: known)
+        #expect(preview.toImport.map(\.sourceFileName) == ["Garmin Edge #3.fit"])
+        // The ride recorded side by side is remembered once the preview found it in the app.
+        var memory = first.memory
+        memory.settle(GarminEdgeSelection.settledFiles(
+            first.loaded, parsedNames: Set(first.parsed.map(\.sourceFileName)),
+            imported: Set(preview.toImport.map(\.sourceFileName))
+        ).map(\.start))
+        // The commute was imported, then deleted in the app: remembered too.
+        memory.settle([commute])
+
+        let loadsBefore = edge.downloads.count { $0.length == 0 && $0.slot != 0 }
+        let second = try await Self.importer().run(Self.session(edge), known: known, memory: memory) { _ in }
+        #expect(second.parsed.isEmpty)
+        #expect(second.knownCount == 2)
+        #expect(edge.downloads.count { $0.length == 0 && $0.slot != 0 } == loadsBefore)
+        #expect(second.memory.settledStarts == memory.settledStarts)
+        // A memory stored before reads with nothing settled.
+        let old = try JSONDecoder().decode(GarminEdgeSearchMemory.self, from: Data(#"{"emptySlots":[3]}"#.utf8))
+        #expect(old.settledStarts.isEmpty)
+        #expect(old.emptySlots == [3])
+    }
+
+    @Test("Issue #1116: a strength session left open all day and a ride logged by hand hide no Edge file")
+    func sr_d6a856_ak_hs1t_strengthAndLogsCoverNothing() {
+        let strength = KnownActivity(start: Self.base, durationSeconds: 12 * 3_600, sport: .strength)
+        let logged = KnownActivity(
+            start: Self.base.addingTimeInterval(5 * 3_600), durationSeconds: 7_200, sport: .indoorRide,
+            isHandLoggedRide: true
+        )
+        let file = GarminEdgeFile(slot: 1, size: 1, start: Self.base.addingTimeInterval(5 * 3_600))
+        #expect(GarminEdgeSelection.filesToLoad([file], known: [strength, logged]) == [file])
+    }
+
+    @Test("Issue #1116: a slot the Edge lists is read beyond the search's range")
+    func sr_a0349d_ak_rw31_listedBeyondTheRange() async throws {
+        #expect(GarminEdgeSearchOrder.slots(listed: [20], emptyLastTime: [], highest: 3) == [20, 1, 2, 3])
+        let edge = FakeGarminEdge()
+        edge.files = [20: Self.ride(Self.base)]
+        edge.listed = [20]
+        let outcome = try await Self.importer(highest: 3).run(Self.session(edge), known: [], memory: .init()) { _ in }
+        #expect(outcome.found.map(\.slot) == [20])
+        #expect(outcome.parsed.count == 1)
+    }
+
+    @Test("Issue #1116: a listed ride the Edge doesn't hand over is named, not taken for an empty slot")
+    func sr_a0349d_ak_dk7q_listedButUnread() async throws {
+        let edge = FakeGarminEdge()
+        edge.files = [2: Self.ride(Self.base), 4: Self.ride(Self.base.addingTimeInterval(3_600))]
+        edge.listed = [2, 4]
+        edge.refusing = [2]
+        let outcome = try await Self.importer(highest: 5).run(Self.session(edge), known: [], memory: .init()) { _ in }
+        #expect(outcome.found.map(\.slot) == [4])
+        #expect(outcome.failures.map(\.fileName) == ["Garmin Edge #2.fit"])
+        #expect(!outcome.memory.emptySlots.contains(2))
+        #expect(outcome.stopped == nil)
+    }
+
+    @Test("Issue #1116: an Edge that goes silent mid-search stops the import after three slots")
+    func sr_6d78e9_ak_rr0n_silentEdgeStops() async throws {
+        let edge = FakeGarminEdge()
+        edge.files = [9: Self.ride(Self.base)]
+        edge.listed = [9]
+        edge.goesQuietAt = 4
+        let session = GarminEdgeSession(link: edge, timeout: .milliseconds(200))
+        await #expect(throws: GarminEdgeError.interrupted) {
+            _ = try await Self.importer(highest: 60).run(session, known: [], memory: .init()) { _ in }
+        }
+        // Slots 4, 5 and 6 and the list: nothing beyond.
+        let heads = edge.downloads.filter { $0.length == FitFileHead.readLength }.map(\.slot)
+        #expect(heads.last == 6)
+        #expect(edge.downloads.last?.slot == 0)
+    }
+
     // MARK: SR-647bed Import nothing from an interrupted transfer
 
     @Test("A broken-off or corrupted file is not offered, earlier files are, and the next import loads it")

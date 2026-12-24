@@ -20,7 +20,7 @@ struct ProgressTrendTests {
 
     // MARK: - Trend rule
 
-    @Test("a rise of 2 % or more over the window is rising, a fall falling, less stagnating")
+    @Test("a rise of 2 % or more over the window is rising, a fall falling, less steady")
     func sr_106bceb4_ak_r2f8_directions() {
         let now = date(100)
         let rising = ProgressTrend.trend(samples([(70, 100), (80, 101), (90, 102), (100, 103)]), now: now)

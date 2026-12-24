@@ -20,13 +20,16 @@ struct CoachNotesRow: View {
             } label: {
                 PlanBlockRowLabel(
                     title: String(localized: "Coach notes"),
-                    caption: CoachNotesFormat.headline(notes.headline(lastSeen: store.lastSeen(for: profileID))),
+                    caption: CoachNotesFormat.headline(notes.headline(
+                        lastSeen: store.lastSeen(for: profileID),
+                        today: CoachNotes.day(from: Date(), calendar: .current), calendar: .current
+                    )),
                     systemImage: "book.closed",
                     iconTint: CapyTheme.accentText,
                     card: card
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         }
     }
 }
@@ -91,6 +94,30 @@ enum CoachNotesFormat {
         }
     }
 
+    /// Issue #1073: a journal entry's kind as a tag: the suggested ones by name, any other key with
+    /// its hyphens as spaces.
+    static func journalKindName(_ kind: String) -> String {
+        switch kind {
+        case "session": String(localized: "Session")
+        case "week": String(localized: "Week")
+        case "wellbeing": String(localized: "Wellbeing")
+        case "pain": String(localized: "Pain")
+        case "missed": String(localized: "Missed")
+        case "moved": String(localized: "Moved")
+        case "other": String(localized: "Other")
+        default: kind.replacingOccurrences(of: "-", with: " ").capitalized
+        }
+    }
+
+    /// Issue #1073: a journal entry's figures, "Pain 2 · Sleep 4", by name; nil without any.
+    static func figures(_ values: [String: Double]?) -> String? {
+        guard let values, !values.isEmpty else { return nil }
+        return values.sorted { $0.key < $1.key }.map { name, value in
+            let label = name.replacingOccurrences(of: "-", with: " ").capitalized
+            return "\(label) \(value.formatted(.number.precision(.fractionLength(0...1))))"
+        }.joined(separator: " · ")
+    }
+
     /// The Plan tab row's caption: the restriction that matters most, then what's new.
     static func headline(_ headline: CoachNotes.Headline) -> String {
         var parts: [String] = []
@@ -107,8 +134,16 @@ enum CoachNotesFormat {
                     ? String(localized: "Watching 1 issue")
                     : String(localized: "Watching \(headline.watching) issues")
             )
-        } else {
+        } else if headline.toCheck == 0 {
             parts.append(String(localized: "Nothing holding you back"))
+        }
+        // Issue #1073: complaints past their recheck day, which Claude asks about next time.
+        if headline.toCheck > 0 {
+            parts.append(
+                headline.toCheck == 1
+                    ? String(localized: "1 to check")
+                    : String(localized: "\(headline.toCheck) to check")
+            )
         }
         if headline.changes > 0 {
             parts.append(

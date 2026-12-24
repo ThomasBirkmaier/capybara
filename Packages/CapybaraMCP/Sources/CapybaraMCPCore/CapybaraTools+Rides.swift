@@ -10,7 +10,9 @@ extension CapybaraTools {
             description: """
                 How the rides of one unit went, trained in Capybara (the app's comparison key; another \
                 version of a template is a unit of its own): per ride minutes, form, NP, work watts and heart \
-                rate, watts per beat, decoupling, time in target, intervals in target, brake, RPE, note; per \
+                rate, watts per beat, decoupling, time in target, intervals in target, brake, RPE, a strength \
+                session before it (strengthBefore legs/upper), the first segment's watts and heart rate, note; \
+                formDownInRow and a hint how to read turned-down rides; per \
                 series of equal work intervals done/planned, target, power, first and last heart rate, \
                 recoveries; and the trend (the app's verdict on watts per beat, first and last time in target \
                 and work watts). Default: the newest 8 rides. Without ride: the units of the last 12 weeks. \

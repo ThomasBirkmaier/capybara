@@ -72,14 +72,50 @@ struct RideSensorTests {
         #expect(abs(rpm - 89.96) < 0.1)
         // The same event again keeps the cadence …
         #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 1.5) == rpm)
-        // … until no new event came for 3 seconds.
-        #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 3.8) == 0)
+        // … until readings without a new event have come for 3 seconds.
+        #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 2.5) == rpm)
+        #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 3.5) == rpm)
+        #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 4.5) == 0)
 
         var wrapping = CrankCadenceCalculator()
         _ = wrapping.update(.init(cumulative: 65_535, lastEventTime: 65_000), at: 0)
         let afterWrap = wrapping.update(.init(cumulative: 1, lastEventTime: 147), at: 0.7)
         let wrapped = try #require(afterWrap)
         #expect(abs(wrapped - 179.9) < 0.2)
+    }
+
+    @Test("A pause in delivery is no stop, and a pair across a wrapped event time gives no cadence")
+    func sr_c564f00b_ak_x54g_cadenceAcrossDeliveryPauses() throws {
+        // Issue #1056: about 90 rpm, a reading every 0.5 s, the same event again in between.
+        var calculator = CrankCadenceCalculator()
+        _ = calculator.update(.init(cumulative: 10, lastEventTime: 0), at: 0)
+        let first = calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 0.5)
+        let rpm = try #require(first)
+        #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 1.0) == rpm)
+        // The app was busy for 5 s; the queued readings come at once, a repeat first.
+        #expect(calculator.update(.init(cumulative: 11, lastEventTime: 683), at: 6.0) == rpm)
+        let bunchedReading = calculator.update(.init(cumulative: 12, lastEventTime: 1_366), at: 6.0)
+        let bunched = try #require(bunchedReading)
+        #expect(abs(bunched - 89.96) < 0.1)
+        // A single reading after the pause with no new event keeps the cadence too.
+        #expect(calculator.update(.init(cumulative: 12, lastEventTime: 1_366), at: 11.0) == bunched)
+        // Repeats that keep coming still end in a stop.
+        let stopped = [12.0, 13.0].map { time in
+            calculator.update(.init(cumulative: 12, lastEventTime: 1_366), at: time)
+        }
+        #expect(stopped == [bunched, 0])
+
+        // 100 s away: 149 revolutions, but the event time wrapped and shows only 36 s, which would
+        // read as 244 rpm. The pair gives nothing; the next one does.
+        var away = CrankCadenceCalculator()
+        _ = away.update(.init(cumulative: 0, lastEventTime: 0), at: 0)
+        let before = away.update(.init(cumulative: 1, lastEventTime: 683), at: 0.7)
+        let held = try #require(before)
+        let afterPause = away.update(.init(cumulative: 150, lastEventTime: 37_543), at: 100.7)
+        #expect(afterPause == held)
+        let nextReading = away.update(.init(cumulative: 151, lastEventTime: 38_226), at: 101.4)
+        let next = try #require(nextReading)
+        #expect(abs(next - 89.96) < 0.1)
     }
 
     // MARK: - Live values
@@ -200,7 +236,7 @@ struct RideSensorTests {
     }
 
     @Test("Segments: averages and time in target over each ridden span")
-    func sr_3074cc48_ak_q7jf_segmentFigures() {
+    func sr_3074cc48_ak_q7jf_segmentFigures() throws {
         let planned = [
             RideSegment(name: "Tempo", seconds: 60, mode: .free, power: .init(190, 210)),
             RideSegment(name: "Easy", seconds: 60, mode: .free)
@@ -210,16 +246,18 @@ struct RideSensorTests {
         #expect(spans == [.init(index: 0, start: 0, end: 60), .init(index: 1, start: 60, end: 90)])
         let figures = RideMetrics.segments(samples, spans: spans, planned: planned)
         #expect(figures[0].avgPower == 212.5)
-        // Issue #847: seconds 5…59 count with their 5-second mean; it leaves 190–210 W after
-        // second 45 (whose mean is exactly 210 W): 41 of 55.
-        #expect(figures[0].timeInTarget == .init(power: Self.tempoShare))
+        // Issue #1059: seconds 5…59 count with their 3-second mean. Seconds 5…44 are in; second
+        // 45's mean (216.7 W) lies 6.7 W above the band, which costs a third of its credit with
+        // the 20 W fade; from second 46 the mean is 23.3 W or more above: no credit. 40⅔ of 55.
+        let share = try #require(figures[0].timeInTarget?.power)
+        #expect(abs(share - Self.tempoShare) < 1e-9)
         #expect(figures[1].avgPower == 250)
         #expect(figures[1].timeInTarget == nil)
     }
 
     /// The tempo segment's time in target in the recordings below: 45 s at 200 W, then 250 W,
-    /// against 190–210 W (issue #847).
-    private static let tempoShare = 41.0 / 55.0
+    /// against 190–210 W (issues #847, #1059).
+    private static let tempoShare = (40.0 + 2.0 / 3.0) / 55.0
 
     @Test("Time in target: a one-value power target counts with the screen's ±5 % band")
     func sr_3074cc48_ak_jywq_pointTargetBand() throws {
@@ -232,17 +270,73 @@ struct RideSensorTests {
         let figures = RideMetrics.segments(Self.samples(power: power), spans: spans, planned: planned)
         #expect(figures[0].timeInTarget?.power == 1)
 
-        // A planned range stays as planned: 245 W is inside 250 W ±5 %, but not inside 250–260 W.
+        // A planned range stays as planned: 245 W is inside 250 W ±5 %, but 5 W below 250–260 W,
+        // which costs 5 of the 25.5 W fade (10 % of the range's 255 W midpoint).
         let ranged = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 260))]
         let steady = Array(repeating: 245, count: 30)
         let below = RideMetrics.segments(Self.samples(power: steady), spans: spans, planned: ranged)
-        #expect(below[0].timeInTarget?.power == 0)
+        let belowShare = try #require(below[0].timeInTarget?.power)
+        #expect(abs(belowShare - (1 - 5 / 25.5)) < 1e-9)
         let atPoint = RideMetrics.segments(Self.samples(power: steady), spans: spans, planned: planned)
         #expect(atPoint[0].timeInTarget?.power == 1)
     }
 
-    @Test("Time in target: the 5-second mean counts, the first 5 seconds are left out")
-    func sr_3074cc48_ak_jywq_meanAndSettling() throws {
+    @Test("Time in target: a power second outside the band counts less the farther it lies")
+    func sr_3074cc48_ak_jywq_partialCredit() throws {
+        // 250 W planned as one value: the band is 237.5–262.5 W, the credit is gone 25 W beyond it.
+        let planned = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 250))]
+        let spans = [RideMetrics.Span(index: 0, start: 0, end: 30)]
+        func share(_ watts: Int) throws -> Double {
+            let figures = RideMetrics.segments(
+                Self.samples(power: Array(repeating: watts, count: 30)), spans: spans, planned: planned
+            )
+            return try #require(figures[0].timeInTarget?.power)
+        }
+        // 8 % low all the way (230 W): 7.5 W beyond the band, 70 % credit; not green.
+        let low = try share(230)
+        #expect(abs(low - 0.7) < 1e-9)
+        #expect(low < RideAnalysis.inTargetShare)
+        // Just outside (236 W, 1.5 W beyond): 94 %, still green.
+        let close = try share(236)
+        #expect(abs(close - 0.94) < 1e-9)
+        #expect(close >= RideAnalysis.inTargetShare)
+        // 25 W beyond the band or more counts nothing, above as below.
+        let high = try share(290)
+        let far = try share(200)
+        #expect(high == 0)
+        #expect(far == 0)
+
+        // A small target: at least ±5 W band and 10 W fade. 60 W planned, 50 W ridden: 5 W beyond.
+        let easy = [RideSegment(name: "Spin", seconds: 30, mode: .free, power: .init(60, 60))]
+        let figures = RideMetrics.segments(
+            Self.samples(power: Array(repeating: 50, count: 30)), spans: spans, planned: easy
+        )
+        #expect(figures[0].timeInTarget?.power == 0.5)
+    }
+
+    @Test("Time in target: swinging around the target shows although the mean is on it")
+    func sr_3074cc48_ak_g06p_swingAroundTarget() throws {
+        // 3 seconds of ramp, then 2 seconds at 325 W and 2 at 175 W in turn against 250 W.
+        let planned = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 250))]
+        let swing = [150, 180, 210] + (0..<27).map { ($0 / 2).isMultiple(of: 2) ? 325 : 175 }
+        let spans = [RideMetrics.Span(index: 0, start: 0, end: 30)]
+        let figures = RideMetrics.segments(Self.samples(power: swing), spans: spans, planned: planned)
+        let share = try #require(figures[0].timeInTarget?.power)
+        let judged = swing.dropFirst(5).map { Double($0) }
+        let mean = judged.reduce(0, +) / Double(judged.count)
+        #expect(TargetCorridor.Range(250, 250).displayed(for: .power).contains(mean))
+        #expect(share < RideAnalysis.inTargetShare)
+        #expect(abs(share - 0.46) < 1e-9)
+
+        // The same swing by 15 % (288 / 212 W) is close enough to count as ridden cleanly.
+        let mild = [150, 180, 210] + (0..<27).map { ($0 / 2).isMultiple(of: 2) ? 288 : 212 }
+        let mildFigures = RideMetrics.segments(Self.samples(power: mild), spans: spans, planned: planned)
+        let mildShare = try #require(mildFigures[0].timeInTarget?.power)
+        #expect(mildShare >= RideAnalysis.inTargetShare)
+    }
+
+    @Test("Time in target: the first seconds are left out, the rest count with a short mean")
+    func sr_3074cc48_ak_xqz1_meanAndSettling() throws {
         // The legs need 4 seconds to get from 150 W to the 250 W target; after that the power
         // jitters ±20 W around it. Every second after the settling counts as in target.
         let planned = [RideSegment(name: "On 1", seconds: 30, mode: .free, power: .init(250, 250))]
@@ -251,9 +345,10 @@ struct RideSensorTests {
         let spans = [RideMetrics.Span(index: 0, start: 0, end: 30)]
         let figures = RideMetrics.segments(Self.samples(power: power), spans: spans, planned: planned)
         let share = try #require(figures[0].timeInTarget?.power)
-        // Second 5's mean still holds the ramp's 180–240 W: (180 + 210 + 240 + 230 + 270) / 5 = 226 W.
-        // Second 6: (210 + 240 + 230 + 270 + 245) / 5 = 239 W, inside. 24 of 25 seconds count.
-        #expect(share == 24.0 / 25.0)
+        // Issue #1059: the mean never reaches back into the ramp. Second 5 counts alone with
+        // 270 W, 7.5 W above the band (70 % credit); from second 6 every 3-second mean of the
+        // jitter is inside. 24.7 of 25.
+        #expect(abs(share - 24.7 / 25.0) < 1e-9)
 
         // Cadence settles over 3 seconds and counts with a 3-second mean.
         let cadencePlan = [RideSegment(name: "Spin", seconds: 10, mode: .free, cadence: .init(95, 105))]

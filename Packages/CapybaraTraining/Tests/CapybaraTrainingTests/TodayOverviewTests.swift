@@ -261,6 +261,35 @@ struct TodaySessionPreviewTests {
         #expect(line.weight == expected.map(TodaySessionPreview.Weight.kilograms))
     }
 
+    @Test("A run whose later sets are planned lighter shows its first and its last set's weight")
+    func sr_f61f4c1f_ak_y8g1_firstToLastWeight() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let fixture = makeDay(in: context)
+        let (_, squat) = add(
+            "Squat", kind: .mainLift, sets: 5, reps: 5, rpe: 8, order: 0, to: fixture.day, in: context
+        )
+        fixture.block.plannedOneRepMaxes = [squat.id: 100]
+
+        let lines = TodaySessionPreview.lines(for: fixture.day, allMetrics: [squat], snapshots: [], increment: 2.5)
+        let line = try #require(lines.first)
+        #expect(line.groups.map(\.count) == [5])
+        let first = WeightSuggestion.range(oneRM: 100, reps: 5, targetRPE: 8, increment: 2.5)?.mid
+        let last = WeightSuggestion.range(oneRM: 100, reps: 5, targetRPE: 8, increment: 2.5, priorSets: 4)?.mid
+        #expect(line.weight == first.map(TodaySessionPreview.Weight.kilograms))
+        #expect(line.lastWeight == last)
+        #expect(try #require(last) < (try #require(first)))
+
+        // A single set has no last weight of its own.
+        let single = makeDay(in: context)
+        let (_, bench) = add("Bench", kind: .mainLift, sets: 1, reps: 5, rpe: 8, order: 0, to: single.day, in: context)
+        single.block.plannedOneRepMaxes = [bench.id: 100]
+        let alone = try #require(
+            TodaySessionPreview.lines(for: single.day, allMetrics: [bench], snapshots: [], increment: 2.5).first
+        )
+        #expect(alone.lastWeight == nil)
+    }
+
     @Test("Bodyweight plus shows the added weight, plain bodyweight shows bodyweight")
     func sr_f61f4c1f_ak_mhk7_bodyweightLoads() throws {
         let container = try TestSchema.makeContainer()
@@ -315,6 +344,20 @@ struct TodaySessionPreviewTests {
         #expect(!TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: bodyweightOnly, snapshots: []))
         fixture.day.sessionType = .cycling
         #expect(!TodaySessionPreview.asksForOneRepMax(day: fixture.day, lines: lines, snapshots: []))
+    }
+
+    @Test("Main lifts and their variations are marked as leading, accessories are not")
+    func sr_f61f4c1f_ak_prsb_leadingExercises() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let fixture = makeDay(in: context)
+        add("Bench Press", kind: .mainLift, sets: 4, reps: 5, order: 0, to: fixture.day, in: context)
+        add("Close-Grip Bench", kind: .variation, order: 1, to: fixture.day, in: context)
+        add("Face Pull", weight: 35, order: 2, to: fixture.day, in: context)
+
+        let lines = TodaySessionPreview.lines(for: fixture.day, allMetrics: [], snapshots: [], increment: 2.5)
+        #expect(lines.map(\.name) == ["Bench Press", "Close-Grip Bench", "Face Pull"])
+        #expect(lines.map(\.isLeading) == [true, true, false])
     }
 
     @Test("Skipped exercises are left out; nothing is written to the day")

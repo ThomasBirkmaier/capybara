@@ -68,15 +68,6 @@ public enum BlockSystemicLoad {
         public var perWeek: Double
         /// Every exercise with done load, the most load first.
         public var exercises: [ExerciseLoad]
-        /// The previous block's load per training week, when it can be compared (see
-        /// `previousBlock`).
-        public var previousPerWeek: Double?
-
-        /// The change against the previous block (0.14 = 14 % more); nil without one.
-        public var change: Double? {
-            guard let previousPerWeek, previousPerWeek > 0 else { return nil }
-            return perWeek / previousPerWeek - 1
-        }
 
         /// The `count` exercises with the most load and the rest.
         public func breakdown(leading count: Int = 3) -> Breakdown {
@@ -106,34 +97,13 @@ public enum BlockSystemicLoad {
         public var fewestHardSets: Double
     }
 
-    /// A previous block counts for the comparison only when at least this share of its done
-    /// sets carries an RPE (logged or planned): imported history often has none, and its load
-    /// would read as almost nothing.
-    public static let minimumRPECoverage = 0.5
-
     // MARK: - Summary
 
-    /// The systemic load of `block`; nil until a hard set of a lifting exercise is done. `blocks` are
-    /// the athlete's blocks, for the previous one; `allMetrics` resolve a variation's load.
+    /// The systemic load of `block`; nil until a hard set of a lifting exercise is done.
+    /// `allMetrics` resolve a variation's load. Review 58: no comparison with the previous block
+    /// since the block page (#980) stopped showing one; the Progress tab's Load page compares the
+    /// blocks.
     public static func summary(
-        of block: TrainingBlock,
-        blocks: [TrainingBlock],
-        allMetrics: [Exercise],
-        snapshots: [StrengthSnapshot]
-    ) -> Summary? {
-        guard var summary = ownSummary(of: block, allMetrics: allMetrics, snapshots: snapshots) else {
-            return nil
-        }
-        if let previous = previousBlock(before: block, in: blocks, allMetrics: allMetrics),
-           let previousSummary = ownSummary(of: previous, allMetrics: allMetrics, snapshots: snapshots),
-           previousSummary.perWeek > 0 {
-            summary.previousPerWeek = previousSummary.perWeek
-        }
-        return summary
-    }
-
-    /// The summary without the comparison.
-    static func ownSummary(
         of block: TrainingBlock, allMetrics: [Exercise], snapshots: [StrengthSnapshot]
     ) -> Summary? {
         let inputs = InterchangeWeeklySeries.Inputs(exercises: allMetrics, snapshots: snapshots)
@@ -171,8 +141,7 @@ public enum BlockSystemicLoad {
         return Summary(
             weeks: weeks,
             perWeek: counted.reduce(0) { $0 + $1.done } / weekCount,
-            exercises: exercises,
-            previousPerWeek: nil
+            exercises: exercises
         )
     }
 
@@ -221,15 +190,6 @@ public enum BlockSystemicLoad {
 
     // MARK: - Sets
 
-    /// The RPE a done set counts with: its logged one, else its planned row's, an extra set the
-    /// slot's last row's (issue #919); nil for a gym-added slot without a plan.
-    static func countedRPE(of set: LoggedSet, plans: [SetPlan]) -> Double? {
-        if let rpe = set.rpe, rpe > 0 { return rpe }
-        guard let last = plans.last else { return nil }
-        let plan = plans.indices.contains(set.setIndex) ? plans[set.setIndex] : last
-        return plan.rpe > 0 ? plan.rpe : nil
-    }
-
     /// The planned load of a slot: every plan row at its target RPE.
     static func plannedLoad(_ slot: PlannedExercise, factor: Double) -> Double {
         slot.resolvedSetPlans.reduce(0) { $0 + SystemicLoad.setLoad(systemicLoad: factor, rpe: $1.rpe) }
@@ -241,60 +201,12 @@ public enum BlockSystemicLoad {
         var load = 0.0
         var hardSets = 0.0
         for set in slot.performedSets {
-            guard let rpe = countedRPE(of: set, plans: plans),
+            guard let rpe = TonnageDistribution.countedRPE(of: set, plans: plans),
                   rpe >= TonnageDistribution.hardSetMinimumRPE else { continue }
             hardSets += 1
             load += SystemicLoad.setLoad(systemicLoad: factor, rpe: rpe)
         }
         return (load, hardSets)
-    }
-
-    // MARK: - Previous block
-
-    /// The block the athlete began last before `block` (by the first completed strength day,
-    /// then id) among `blocks` of the same profile, when at least `minimumRPECoverage` of its done
-    /// lifting sets carry an RPE; nil otherwise.
-    static func previousBlock(
-        before block: TrainingBlock, in blocks: [TrainingBlock], allMetrics: [Exercise]
-    ) -> TrainingBlock? {
-        guard let start = firstTrainedDate(of: block) else { return nil }
-        let profileID = block.profile?.id
-        let candidate = blocks
-            .filter { $0.id != block.id && $0.profile?.id == profileID }
-            .compactMap { other in firstTrainedDate(of: other).map { (other, $0) } }
-            .filter { $0.1 < start }
-            .max { ($0.1, $0.0.id.uuidString) < ($1.1, $1.0.id.uuidString) }?
-            .0
-        guard let candidate, rpeCoverage(of: candidate, allMetrics: allMetrics) >= minimumRPECoverage else {
-            return nil
-        }
-        return candidate
-    }
-
-    /// The date of the block's first completed strength day.
-    static func firstTrainedDate(of block: TrainingBlock) -> Date? {
-        block.allDays
-            .filter { !$0.isCycling && $0.status == .completed }
-            .map(\.date)
-            .min()
-    }
-
-    /// The share of the block's done lifting sets (on completed strength days) that carry an RPE,
-    /// logged or planned; 0 without any.
-    static func rpeCoverage(of block: TrainingBlock, allMetrics: [Exercise]) -> Double {
-        var sets = 0
-        var withRPE = 0
-        for day in block.allDays where !day.isCycling && day.status == .completed {
-            for slot in day.sortedExercises {
-                guard let metric = slot.effectiveExercise, Strain.bearsStrain(metric.kind) else { continue }
-                let plans = slot.resolvedSetPlans
-                for set in slot.performedSets {
-                    sets += 1
-                    if countedRPE(of: set, plans: plans) != nil { withRPE += 1 }
-                }
-            }
-        }
-        return sets > 0 ? Double(withRPE) / Double(sets) : 0
     }
 
     // MARK: - Muscles

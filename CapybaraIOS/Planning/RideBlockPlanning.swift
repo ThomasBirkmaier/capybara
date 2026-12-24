@@ -3,79 +3,18 @@ import SwiftData
 import CapybaraTraining
 
 // The ride half of a block in planning (issue #465, mockup "5 · Bike block in planning"):
-// the week percentages, the ride rows with "Swap" and the picker sheet ("Add ride" sits in the
-// week's menu, issue #1005). `PlanBlockScreen` places them; the mutations live in `RideBlockPlanner`.
-
-// MARK: - Week percentages
-
-/// One chip per week ("W1 ±0 %", "W2 +2 %", "W4 −10 %"); a tap picks the week, ± changes its
-/// value in 1 % steps.
-struct RideWeekScaleCard: View {
-    let cycles: [TrainingCycle]
-    @Binding var selectedID: UUID?
-    let onChange: (TrainingCycle, Int) -> Void
-
-    private var selected: TrainingCycle? {
-        cycles.first { $0.id == selectedID } ?? cycles.first
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CapyTheme.space12) {
-            Text("Ride build-up per week")
-                .capySubhead()
-                .foregroundStyle(CapyTheme.muted)
-            // One week needs no chip: it would only repeat the row below.
-            if cycles.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: CapyTheme.space8) {
-                        ForEach(cycles) { cycle in
-                            chip(cycle)
-                        }
-                    }
-                }
-            }
-            if let selected {
-                CapyAdaptiveStack(stackedSpacing: CapyTheme.space8) {
-                    Text(selected.name.isEmpty ? String(localized: "Week") : selected.name)
-                        .font(.capyCardTitle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    RideStepper(
-                        value: PercentFormat.signed(selected.rideScalePercent ?? 0),
-                        canDecrease: (selected.rideScalePercent ?? 0) > RideBlockPlanner.scaleRange.lowerBound,
-                        canIncrease: (selected.rideScalePercent ?? 0) < RideBlockPlanner.scaleRange.upperBound,
-                        accessibilityName: String(localized: "Ride build-up of \(selected.name)")
-                    ) { step in
-                        onChange(selected, (selected.rideScalePercent ?? 0) + step)
-                    }
-                }
-            }
-        }
-    }
-
-    private func chip(_ cycle: TrainingCycle) -> some View {
-        let isSelected = cycle.id == (selected?.id)
-        let percent = PercentFormat.signed(cycle.rideScalePercent ?? 0)
-        return Button {
-            selectedID = cycle.id
-        } label: {
-            Text(verbatim: "\(cycle.name) \(percent)")
-                .font(.capyLabel)
-                .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
-                .padding(.horizontal, CapyTheme.space12)
-                .frame(minHeight: 36)
-                .capyChipBackground(isSelected: isSelected)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
+// the ride rows with "Swap" (issue #1062: no week scales all its rides; a ride is adjusted on its
+// own page, issue #1083), and the picker sheet ("Add ride" sits in the week's menu, issue #1005).
+// `PlanBlockScreen` places them; the mutations live in `RideBlockPlanner`.
 
 // MARK: - Ride rows
 
 /// A ride in the block's list: the week strip's mark (issue #1034), weekday and name, the
-/// structure strip of a library ride, and "Swap" while it is still planned. VoiceOver reads
-/// "planned, Library · 52 min · 250–265 W" (resolved with the profile and the week, without the
-/// day's form) after the name. A row of the week's `CapyRowGroup`; the caller adds the row chrome.
+/// structure strip of a library ride, and "Swap" while it is still planned. One line only: the
+/// ride's watts are adjusted one tap further, on its own page (issue #1083), so the block reads
+/// calmly. VoiceOver reads
+/// "planned, Library · 52 min · 250–265 W" (resolved with the profile and the ride's percentage,
+/// without the day's form) after the name. A row of the week's `CapyRowGroup`; the caller adds the row chrome.
 struct RidePlanRow: View {
     let day: TrainingDay
     let profile: PowerProfile?
@@ -93,9 +32,10 @@ struct RidePlanRow: View {
                     CapySessionRowMark(isCycling: true, mark: mark)
                     // Issue #1005: one line like the Ride tab's lists (#1000): weekday and name, and
                     // the structure strip for a library ride; VoiceOver still reads the caption.
+                    // Issue #1068: a done ride's title steps back, so the open ones stand out.
                     Text(verbatim: titleLine)
                         .font(.capyRowTitle)
-                        .foregroundStyle(CapyTheme.ink)
+                        .foregroundStyle(mark == .done ? CapyTheme.muted : CapyTheme.ink)
                         .capySingleLine()
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let template = day.rideTemplate {
@@ -109,7 +49,7 @@ struct RidePlanRow: View {
                 .accessibilityLabel(Text(verbatim: titleLine))
                 .accessibilityValue(Text(verbatim: "\(CapySessionRowMark.spoken(mark)), \(caption)"))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
             .accessibilityActions {
                 if RideBlockPlanner.isEditable(day) {
                     if day.rideTemplate != nil {
@@ -122,20 +62,14 @@ struct RidePlanRow: View {
                 Button("Swap", action: onSwap)
                     .font(.capyCaption.weight(.semibold))
                     .foregroundStyle(CapyTheme.accentText)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
             } else {
                 CapyRowChevron()
             }
         }
     }
 
-    private var title: String {
-        day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
-    }
-
-    private var titleLine: String {
-        "\(day.date.formatted(.dateTime.weekday(.abbreviated))) · \(title)"
-    }
+    private var titleLine: String { day.rideRowTitle }
 
     private var caption: String {
         var parts: [String] = []
@@ -257,6 +191,8 @@ struct RidePickerSheet: View {
                 // Opaque like DayPreviewSheet's, so the plan scrolls away behind the button instead of
                 // showing through its translucent tint wash (design language §6).
                 .background(CapyTheme.background)
+                // Issue #1098: and fades into the ground above it instead of breaking off.
+                .capySoftEdge()
             }
             .onAppear {
                 if date == nil { date = freeDates.first }
@@ -290,7 +226,7 @@ struct RidePickerSheet: View {
                                     .frame(minHeight: CapyTheme.minTarget)
                                     .capyChipBackground(isSelected: isSelected)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.capyPress)
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
                     }

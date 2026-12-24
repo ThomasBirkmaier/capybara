@@ -26,9 +26,9 @@ three appearances (Xcode's single-size format):
 | --- | --- | --- | --- | --- |
 | `AppIcon` (primary) | Lavender | white line on `#5B47E0` | `#AA9DFF` on black | grey on `#1C1C1E` |
 | `AppIcon-Graphite` | Graphite | white line on `#141414` | `#F4F4F4` on black | grey on `#1C1C1E` |
-| `AppIcon-Fjord` | Fjord | white line on `#0A6A7B` | `#5CCBDD` on black | grey on `#1C1C1E` |
-| `AppIcon-Moss` | Moss | white line on `#2C6A43` | `#7BD09A` on black | grey on `#1C1C1E` |
-| `AppIcon-Ember` | Ember | white line on `#C2410C` | `#FF8C57` on black | grey on `#1C1C1E` |
+| `AppIcon-Fjord` | Fjord | white line on `#0A7C90` | `#6FDDEE` on black | grey on `#1C1C1E` |
+| `AppIcon-Moss` | Moss | white line on `#3E6B1F` | `#B9EA77` on black | grey on `#1C1C1E` |
+| `AppIcon-Ember` | Ember | white line on `#C2410C` | `#FF9A66` on black | grey on `#1C1C1E` |
 
 Light is the scheme's light accent, dark its dark accent text, as in the design language; the
 tinted icon is grey (`#BDBDC2`) for every scheme, because iOS tints it by luminance itself. The

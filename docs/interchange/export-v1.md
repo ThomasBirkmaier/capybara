@@ -90,7 +90,8 @@ Each snapshot applies from `effectiveDate` until a later one replaces it. `value
 `accessoryProgression` (everything else), each with `type` (`none`, `moreWeight`, `moreSets`,
 `moreReps`) and `config` (`weightDeltaAbsolute` kg, `rirDelta`, `setsDelta`, `repsDelta` per iteration),
 `rideScalePercent`? (since #465: increase of this week's library rides in percent, added to the day's
-`scalePercent`), `deload`? (since #516: `true` for a week marked as deload, missing otherwise), `days[]`.
+`scalePercent`; since #1062 no longer written by the app, which moved it into each ride's
+`scalePercent` once, so only an older store or export still carries it), `deload`? (since #516: `true` for a week marked as deload, missing otherwise), `days[]`.
 
 **`days[]`:**
 
@@ -124,6 +125,7 @@ The time fields are missing for days never started, and for days from before the
 | `note` | note for the exercise |
 | `plannedSets[]` | resolved plan per set: `setIndex`, `reps`, `rpe`, `weight` (kg, only weights planned by hand; main lifts derive their weight from 1RM + RPE), `durationSeconds` (target hold), `isAMRAP` (`reps` is then the minimum) |
 | `loggedSets[]` | `setIndex`, `reps`, `weight` (kg; for `bodyweightPlus` the added weight, 0 = bodyweight only), `rpe`, `durationSeconds`, `completedAt`, `isSkipped` |
+| `dailyForm` | the athlete's answer to the day-form suggestion: `accepted` or `dismissed`; missing while unanswered or never offered (since #1117) |
 
 As in the app, a set counts as **performed** (`isSkipped = false`) when its measure is above 0: the
 weight for `loaded`, the duration for `target = time`, else the reps. Planned weights refer to the
@@ -179,13 +181,13 @@ All values are absolute (watts, rpm, beats per minute), times in seconds, ranges
 | `kilojoules` | Number? | work done |
 | `avgCadence` | Number? | rpm |
 | `avgHeartRate`, `maxHeartRate` | Number? | beats per minute |
-| `segments[]` | Array | per planned segment: `index` (position in `cycling.segments`), `actualSeconds`, `skipped` (Bool), `modeUsed` (`"erg"` \| `"free"` \| `"mixed"`)? (what was actually ridden, e.g. `mixed` or `free` when ERG was overridden), `avgPower`?, `avgCadence`?, `avgHeartRate`?, `timeInTarget` { `power`?, `cadence`?, `heartRate`? } as the share 0–1 of time in the target range (since #936 a segment with `heartRateHold` has no `power` share: its watts followed the heart rate; since #847 judged as the ride screen judges it: a power target planned as one value counts with ±5 %, at least ±5 W; each second counts with the mean of the segment's last 5 s of power or 3 s of cadence; the first 5 s of power or 3 s of cadence of the segment are left out), `balanceLeft`? (since #495, as for the result) |
+| `segments[]` | Array | per planned segment: `index` (position in `cycling.segments`), `actualSeconds`, `skipped` (Bool), `modeUsed` (`"erg"` \| `"free"` \| `"mixed"`)? (what was actually ridden, e.g. `mixed` or `free` when ERG was overridden), `avgPower`?, `avgCadence`?, `avgHeartRate`?, `timeInTarget` { `power`?, `cadence`?, `heartRate`? } as the share 0–1 of time in the target range (since #936 a segment with `heartRateHold` has no `power` share: its watts followed the heart rate; since #847 a power target planned as one value counts with ±5 %, at least ±5 W; the first 5 s of power or 3 s of cadence of the segment are left out, and each later second counts with the mean of its last 3 s after that start; since #1059 a power second outside the band counts in part, less the farther it lies, and not at all 10 % of the target, at least 10 W, beyond the band, so `power` is the mean credit; an interval counts as in target from 0.9), `balanceLeft`? (since #495, as for the result) |
 | `samples` | Object? | raw data: `intervalSeconds` (10), `power`, `cadence`, `heartRate`, each an array of Int or `null` (gap) |
-| `formChanges` | Array? | since #468: changes of the day's form adopted during the ride, each with `segmentIndex` (it applies from this segment), `atSecond` (ridden second) and `percent` (e.g. `-5`); missing without a change. `segments` shows the watts without this change. Since #852 also the steps of the heart-rate brake: `percent` 0 and `watts` (e.g. `-5`, or `5` back up), which move the targets of segment `segmentIndex` alone; their sum per segment is the cut in force. Since #936 the same for the steps of the heart-rate hold in a segment with `heartRateHold` (also upward, above the start target) |
+| `formChanges` | Array? | since #468: changes of the day's form adopted during the ride, each with `segmentIndex` (it applies from this segment), `atSecond` (ridden second) and `percent` (e.g. `-5`); missing without a change. `segments` shows the watts without this change. Since #852 also the steps of the heart-rate brake: `percent` 0 and `watts` (e.g. `-5`, or `5` back up), which move the targets of segment `segmentIndex` alone; their sum per segment is the cut in force. Since #936 the same for the steps of the heart-rate hold in a segment with `heartRateHold` (also upward, above the start target). Since #1144 also the efforts the athlete moved by hand during the ride: `percent` 0, `effortPercent` (e.g. `-10`, `5`, or `0` back to the plan) and `effortSegments` (the running and every later effort at that moment); from `atSecond` on the power targets of those segments stand at that percentage of the plan. The last change that names a segment counts, they don't add up, and recoveries stay |
 | `decouplingPercent` | Number? | since #468: decoupling of heart rate and power (Pa:HR) over the work seconds (intervals, else the whole ride), first against second half in percent; positive = heart rate rose at the same power. Missing with less than 2 min of power and heart rate |
 | `bests` | Object? | since #469: best mean power of the ride in W: `fiveSecondsWatts`, `oneMinuteWatts`, `fiveMinutesWatts`, `twentyMinutesWatts` (each Int?, missing for a shorter ride); missing without recorded power |
 | `balanceLeft` | Number? | since #495: the left leg's share of the power in percent (e.g. 49.2 = 49 / 51), only seconds with pedaling; only with dual-sided power-meter pedals, missing otherwise |
-| `work` | Object? | since #856, export only (an import ignores it): the figures over the work seconds (as for `decouplingPercent`: the intervals, segments whose ridden power target reaches 90 % of the hardest one's, else the whole ride), from the 1 Hz recording: `power` (mean W), `heartRate` (mean bpm), `cadence` (mean rpm while pedaling), `wattsPerBeat` (power ÷ heart rate over the work seconds with both, 3 decimals, missing below 2 min), `heartRateRecovery` (mean drop in bpm in the minute after each interval), `cadenceFades` (only `true`: the cadence fell by at least 5 rpm from the first to the last third). Each is missing when the recording lacks it; `work` is missing for a manual entry. Rules: `calculation-rules.md` › "Figures" |
+| `work` | Object? | since #856, export only (an import ignores it): the figures over the work seconds (as for `decouplingPercent`: the intervals, segments whose power target, as ridden but before efforts moved by hand, reaches 90 % of the hardest one's, else the whole ride), from the 1 Hz recording: `power` (mean W), `heartRate` (mean bpm), `cadence` (mean rpm while pedaling), `wattsPerBeat` (power ÷ heart rate over the work seconds with both, 3 decimals, missing below 2 min), `heartRateRecovery` (mean drop in bpm in the minute after each interval), `cadenceFades` (only `true`: the cadence fell by at least 5 rpm from the first to the last third). Each is missing when the recording lacks it; `work` is missing for a manual entry. Rules: `calculation-rules.md` › "Figures" |
 
 Optional fields are missing when no sensor delivered them. A manual entry
 (`source = "manual"`, since #448) holds `startedAt`/`finishedAt`, `durationSeconds`, per segment `index`, `actualSeconds` and
@@ -225,7 +227,7 @@ variant of another one. The format is the same as `rideTemplates` in the plan
 (`basedOn` followed to its first template) and their segments have the same count, order and
 seconds; the rest (names, cadence, heart rate, power percentages, ERG or free) doesn't count
 (`plan-v1.md` › "Comparing rides"). The app's history and comparisons follow this rule. A ride day with `templateId` only gets its watts at the start: profile × (1 +
-(`scalePercent` + the cycle's `rideScalePercent`)/100) × day's form, rounded to 5 W; after that they
+`scalePercent`/100) × day's form (an older export's cycle `rideScalePercent` added), rounded to 5 W; after that they
 are in `segments` like for any ride. A built-in template's name never changes; at most a built-in
 template disappears.
 

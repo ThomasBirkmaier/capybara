@@ -68,6 +68,17 @@ struct IOSFormatTests {
         #expect(IOSFormat.hold(-3) == "0:00")
     }
 
+    // MARK: - signedChange (issue #1133)
+
+    @Test("a change in any unit carries a plus or the typographic minus, ±0 when it rounds to zero")
+    func sr_957d573d_ak_nm0c_signedChangeCarriesTheTypographicSign() {
+        #expect(IOSFormat.signedChange(3.2, locale: en) == "+3")
+        #expect(IOSFormat.signedChange(-1, locale: en) == "\u{2212}1")
+        #expect(IOSFormat.signedChange(-0.02, fractionDigits: 2, locale: en) == "\u{2212}0.02")
+        #expect(IOSFormat.signedChange(1, fractionDigits: 1, locale: en) == "+1.0")
+        #expect(IOSFormat.signedChange(-0.04, fractionDigits: 1, locale: en) == "±0")
+    }
+
     // MARK: - signedPercent (issue #274)
 
     @Test("a positive fraction renders with an explicit + sign")

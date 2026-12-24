@@ -34,7 +34,7 @@ struct OptionPickerSheet<Value: Hashable>: View {
                         }
                         // Plain, else the borderless list style tints the whole label — the
                         // .primary label plus accent checkmark must resolve inside.
-                        .buttonStyle(.plain)
+                        .buttonStyle(.capyPress)
                         .capyListRow()
                         .accessibilityAddTraits(option.value == selection ? .isSelected : [])
                     }

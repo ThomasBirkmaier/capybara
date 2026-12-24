@@ -80,20 +80,30 @@ struct SetTableContent {
     // MARK: - Trained
 
     /// A trained day: each set as it was done, strong behind a check; a set that was not done
-    /// keeps its number and "—". Under a done set that departed from its plan stands the plan.
-    func doneRows(suggestion: (LoggedSet) -> WeightSuggestion.Range?) -> [SetTableRow] {
-        exercise.sortedLoggedSets.enumerated().map { index, set in
-            guard TrainingSessionModel.isCompleted(set) else {
+    /// keeps its number and "—". Under a done set that departed from its plan stands the plan,
+    /// unless every set departed from the same plan: then `sharedPlanNote` says it once above the
+    /// sets (issue #1095), and the rows keep their note only for VoiceOver.
+    func doneTable(
+        suggestion: (LoggedSet) -> WeightSuggestion.Range?
+    ) -> (rows: [SetTableRow], sharedPlanNote: String?) {
+        var shown: [SetTable.ShownPlan?] = []
+        let pairs = zip(exercise.sortedLoggedSets, SetTable.trainedRows(of: exercise)).enumerated()
+        let rows = pairs.map { index, pair -> SetTableRow in
+            let (set, row) = pair
+            if case .notDone(let number) = row {
+                shown.append(nil)
                 return SetTableRow(
-                    id: index, marker: .number(index + 1),
+                    id: index, marker: .number(number),
                     cells: columns.map { _ in SetTableCell(text: "—") }, emphasis: .planned
                 )
             }
-            let plan = exercise.plannedSets > 0 ? exercise.plan(forSet: set.setIndex) : nil
+            // Reviews 26 and 28: no plan weight of a swapped-out load, no plan for a set added.
+            let plan = exercise.displayedPlan(for: set)
             let range = plan == nil ? nil : suggestion(set)
             let showsPlan = SetTable.showsPlan(
                 done: SetTable.Done(set), plan: plan, range: range, load: load, target: target
             )
+            shown.append(showsPlan ? plan.map { SetTable.ShownPlan(plan: $0, range: range) } : nil)
             return SetTableRow(
                 id: index, marker: .done,
                 cells: columns.map { doneCell($0, set: set) },
@@ -101,6 +111,10 @@ struct SetTableContent {
                 planNote: showsPlan ? plan.map { planNote($0, range: range) } : nil
             )
         }
+        let shared = SetTable.sharedPlan(shown).map {
+            planNote($0.plan, range: $0.firstRange, lastRange: $0.lastRange)
+        }
+        return (rows, shared)
     }
 
     var doneShortForm: String? {
@@ -127,11 +141,20 @@ struct SetTableContent {
     }
 
     /// "Plan 72.5–75 kg · 6 · RPE 6": the plan's values in the card's column order.
-    private func planNote(_ plan: SetPlan, range: WeightSuggestion.Range?) -> String {
+    /// "Plan 72.5–75 kg · 6 · RPE 8"; with a `lastRange` that differs (later sets planned
+    /// lighter, issue #1091) the weight runs from the first set's range to the last one's:
+    /// "Plan 72.5–75 → 67.5–70 kg · 6 · RPE 8".
+    private func planNote(
+        _ plan: SetPlan, range: WeightSuggestion.Range?, lastRange: WeightSuggestion.Range? = nil
+    ) -> String {
         let parts: [String] = columns.compactMap { column in
             let cell = plannedCell(column, plan: plan, range: range)
             guard cell.text != "—" else { return nil }
-            let value = [cell.text, cell.unit].compactMap { $0 }.joined(separator: "\u{202F}")
+            var text = cell.text
+            if column == .weight, let lastRange, lastRange != range {
+                text += " → " + plannedCell(column, plan: plan, range: lastRange).text
+            }
+            let value = [text, cell.unit].compactMap { $0 }.joined(separator: "\u{202F}")
             return column == .rpe ? String(localized: "RPE \(value)") : value
         }
         return String(localized: "Plan \(parts.joined(separator: " · "))")
@@ -148,7 +171,7 @@ struct SetTableContent {
         case let .setsTime(sets, seconds):
             return "\(sets) × \(IOSFormat.hold(seconds))"
         case let .sets(count):
-            return count == 1 ? String(localized: "1 set") : String(localized: "\(count) sets")
+            return CountText.sets(count)
         }
     }
 }

@@ -29,6 +29,11 @@ struct WeekSnapshotTests {
         WeekSnapshot(themeRawValue: theme, weekStart: date(0), sessions: sessions)
     }
 
+    /// How `session`'s day reads at `now`, nil without a session.
+    private func relativeDay(of session: WeekSnapshot.Session?, at now: Date) -> WeekSnapshot.RelativeDay? {
+        session.map { WeekSnapshot.relativeDay(of: $0.day, at: now, calendar: calendar) }
+    }
+
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("WeekSnapshotTests-\(UUID().uuidString)", isDirectory: true)
@@ -99,6 +104,58 @@ struct WeekSnapshotTests {
         #expect(next?.title == "Strength")
         #expect(next?.startMinute == 7 * 60)
         #expect(written.nextSession(at: date(5), calendar: calendar) == nil)
+    }
+
+    // MARK: - The Lock Screen widget (issue #1093)
+
+    @Test("A ride planned for today at 18:00 reads as Threshold, today, 18:00")
+    func sr_d87d73_ak_df92_rideToday() {
+        let written = snapshot([
+            session(2, ride: true, title: "Threshold", minute: 18 * 60), session(3)
+        ])
+        let now = date(2, hour: 9)
+        let next = written.nextSession(at: now, calendar: calendar)
+        #expect(next?.title == "Threshold")
+        #expect(next?.startMinute == 18 * 60)
+        #expect(relativeDay(of: next, at: now) == .today)
+    }
+
+    @Test("With today's sessions done, tomorrow's strength is next")
+    func sr_d87d73_ak_xrxd_tomorrowAfterTodayDone() {
+        let written = snapshot([session(2, .done), session(2, ride: true, .done, title: "Ride"), session(3)])
+        let now = date(2, hour: 19)
+        let next = written.nextSession(at: now, calendar: calendar)
+        #expect(next?.title == "Strength")
+        #expect(next?.isRide == false)
+        #expect(relativeDay(of: next, at: now) == .tomorrow)
+    }
+
+    @Test("A ride three days ahead reads by its weekday and as a ride")
+    func sr_d87d73_ak_j9qc_laterRideByWeekday() {
+        let written = snapshot([session(5, ride: true, title: "Endurance")])
+        let now = date(2, hour: 9)
+        let next = written.nextSession(at: now, calendar: calendar)
+        #expect(next?.isRide == true)
+        #expect(relativeDay(of: next, at: now) == .other(date(5)))
+    }
+
+    @Test("Nothing still to do from today on names no session")
+    func sr_d87d73_ak_sxbq_nothingPlanned() {
+        let written = snapshot([session(0, .done), session(1), session(2, ride: true, .skipped, title: "Ride")])
+        #expect(written.nextSession(at: date(2, hour: 9), calendar: calendar) == nil)
+    }
+
+    @Test("Only the Lock Screen widget's link runs \"Start today's session\"")
+    func sr_913e54_ak_nj16_todaysSessionLink() throws {
+        let link = try #require(WeekSnapshot.todaysSessionURL)
+        let homeScreen = try #require(WeekSnapshot.todayURL)
+        let web = try #require(URL(string: "https://example.com/todays-session"))
+        #expect(WeekSnapshot.isTodaysSessionLink(link))
+        #expect(!WeekSnapshot.isTodaysSessionLink(homeScreen))
+        #expect(!WeekSnapshot.isTodaysSessionLink(web))
+        #expect(!WeekSnapshot.isTodaysSessionLink(URL(fileURLWithPath: "/tmp/todays-session.capyplan")))
+        // And the home-screen widget's check doesn't take it for its own.
+        #expect(!WeekSnapshot.isTodayLink(link))
     }
 
     // MARK: - The file

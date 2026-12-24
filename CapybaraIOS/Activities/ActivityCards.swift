@@ -5,46 +5,42 @@ import CapybaraTraining
 // figures, the bests and the same route. Built from the ride overview's pieces (`CapyCard`,
 // `CapyFigure`, `CapyTag`), so they read like the rest of the Ride tab.
 
-/// Distance, moving time, climbing, speed, weighted power, heart rate, cadence and work, three
-/// in a row like the ride overview's (four clipped "25.5 km/h"); what the file didn't have is
-/// left out. The line below holds the rest. Issue #628: the heart rate's decoupling, and for a
-/// ride trained in Capybara its own figures after the others (`extraTiles`: time in target)
-/// and a hint under them (the cadence dropped).
+/// The figures of a ride's page. Issue #1094: three figures that fit the ride stand large
+/// (`RideFigureLayout`: a ride against a plan leads with time in target, weighted power and heart
+/// rate; a ride outside with a route with distance, time and climbing; any other ride with power,
+/// time and heart rate), and every other figure follows as a quiet two-column list, so nothing
+/// drops out. What the file or the recording didn't have is left out. A ride trained in Capybara
+/// adds its time in target and cadence in target, and a hint under them (the cadence dropped).
 struct ActivityFiguresCard: View {
     let summary: ActivityAnalysis.Summary
     var calories: Int?
-    var extraTiles: [Tile] = []
+    /// The share of the time in the planned power target; nil without a plan.
+    var inTarget: Double?
+    /// The share of the time in the planned cadence target; nil without one.
+    var cadenceInTarget: Double?
+    /// Whether the ride has a route on the map.
+    var hasRoute = false
     var hint: String?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    struct Tile {
-        let title: String
-        let value: String
-    }
-
     var body: some View {
-        let tiles = self.tiles
+        let values = self.values
+        let available = Set(values.keys)
+        let lead = RideFigureLayout.lead(
+            RideFigureLayout.kind(hasTimeInTarget: inTarget != nil, hasRoute: hasRoute), available: available
+        )
+        let rest = RideFigureLayout.rest(available: available, lead: lead)
         CapyCard {
             VStack(alignment: .leading, spacing: CapyTheme.space12) {
-                if !tiles.isEmpty {
-                    LazyVGrid(
-                        columns: Array(
-                            repeating: GridItem(.flexible(), alignment: .topLeading),
-                            count: dynamicTypeSize.isAccessibilitySize ? 2 : 3
-                        ),
-                        alignment: .leading, spacing: CapyTheme.space12
-                    ) {
-                        ForEach(Array(tiles.enumerated()), id: \.offset) { _, tile in
-                            CapyFigure(title: tile.title, value: tile.value)
-                        }
-                    }
+                if !lead.isEmpty {
+                    leadRow(lead, values: values)
                 }
-                let details = self.details
-                if !details.isEmpty {
-                    Text(verbatim: details)
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
+                if !rest.isEmpty {
+                    if !lead.isEmpty {
+                        CapyRowDivider(insidePaddedCard: true)
+                    }
+                    restList(rest, values: values)
                 }
                 if let hint {
                     Label(hint, systemImage: "info.circle")
@@ -55,74 +51,153 @@ struct ActivityFiguresCard: View {
         }
     }
 
-    private var tiles: [Tile] {
-        var tiles: [Tile] = []
-        if let meters = summary.distanceMeters {
-            tiles.append(Tile(title: String(localized: "Distance"), value: RideSummaryText.kilometers(meters)))
+    /// The three figures side by side, two and one at the accessibility sizes.
+    private func leadRow(_ lead: [RideFigureLayout.Figure], values: [RideFigureLayout.Figure: Value]) -> some View {
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), alignment: .topLeading),
+                count: dynamicTypeSize.isAccessibilitySize ? 2 : RideFigureLayout.leadCount
+            ),
+            alignment: .leading, spacing: CapyTheme.space12
+        ) {
+            ForEach(lead, id: \.self) { figure in
+                if let value = values[figure] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ValueUnitText(formatted: value.text, size: .kpi, tint: value.tint)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(value.title)
+                            .font(.capyCaption)
+                            .foregroundStyle(CapyTheme.muted)
+                            .capySingleLine(wrapsTo: 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
+    }
+
+    /// Every other figure as a row of title and value, two columns, one at the accessibility sizes.
+    private func restList(_ rest: [RideFigureLayout.Figure], values: [RideFigureLayout.Figure: Value]) -> some View {
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: CapyTheme.space24, alignment: .leading),
+                count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
+            ),
+            alignment: .leading, spacing: CapyTheme.space8
+        ) {
+            ForEach(rest, id: \.self) { figure in
+                if let value = values[figure] {
+                    HStack(alignment: .firstTextBaseline, spacing: CapyTheme.space8) {
+                        Text(value.title)
+                            .font(.capyCaption)
+                            .foregroundStyle(CapyTheme.muted)
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        Text(verbatim: value.text)
+                            .font(.capyCaption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(value.tint ?? CapyTheme.ink)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    /// One figure's title, value and, for the time in target, its color.
+    struct Value {
+        let title: String
+        let text: String
+        var tint: Color?
+    }
+
+    /// Every figure the ride has, by kind.
+    private var values: [RideFigureLayout.Figure: Value] {
+        var values: [RideFigureLayout.Figure: Value] = [:]
         if let moving = summary.movingSeconds {
-            tiles.append(Tile(
-                title: String(localized: "Moving"), value: RideFormat.clock(Int(clampingRounded: moving))
-            ))
+            values[.time] = Value(
+                title: String(localized: "Moving"), text: RideFormat.clock(Int(clampingRounded: moving))
+            )
+            // A ride in Capybara has no pauses: its elapsed time is its moving time (issue #628).
+            if summary.elapsedSeconds > 0,
+               Int(clampingRounded: summary.elapsedSeconds) != Int(clampingRounded: moving) {
+                values[.elapsed] = Value(
+                    title: String(localized: "Elapsed"),
+                    text: RideFormat.clock(Int(clampingRounded: summary.elapsedSeconds))
+                )
+            }
         } else if summary.elapsedSeconds > 0 {
-            tiles.append(Tile(
+            values[.time] = Value(
                 title: String(localized: "Elapsed"),
-                value: RideFormat.clock(Int(clampingRounded: summary.elapsedSeconds))
-            ))
+                text: RideFormat.clock(Int(clampingRounded: summary.elapsedSeconds))
+            )
+        }
+        if let meters = summary.distanceMeters {
+            values[.distance] = Value(title: String(localized: "Distance"), text: RideSummaryText.kilometers(meters))
         }
         if let ascent = summary.ascentMeters {
-            tiles.append(Tile(title: String(localized: "Climbing"), value: "\(Int(clampingRounded: ascent)) m"))
+            values[.climbing] = Value(title: String(localized: "Climbing"), text: "\(Int(clampingRounded: ascent)) m")
         }
         if let speed = summary.averageSpeed {
-            tiles.append(Tile(
+            values[.speed] = Value(
                 title: String(localized: "Avg speed"),
-                value: (speed * 3.6).formatted(.number.precision(.fractionLength(1))) + " km/h"
-            ))
+                text: (speed * 3.6).formatted(.number.precision(.fractionLength(1))) + " km/h"
+            )
         }
         if let weighted = summary.normalizedPower {
-            tiles.append(Tile(title: String(localized: "Weighted"), value: RideSummaryText.watts(weighted)))
-        } else if let power = summary.averagePower {
-            tiles.append(Tile(title: String(localized: "Avg power"), value: RideSummaryText.watts(power)))
+            values[.weightedPower] = Value(title: String(localized: "Weighted"), text: RideSummaryText.watts(weighted))
+        }
+        if let power = summary.averagePower {
+            values[.averagePower] = Value(title: String(localized: "Avg power"), text: RideSummaryText.watts(power))
+        }
+        if let power = summary.maxPower {
+            values[.maxPower] = Value(title: String(localized: "Max power"), text: RideSummaryText.watts(power))
         }
         if let heartRate = summary.averageHeartRate {
-            tiles.append(Tile(title: String(localized: "Avg heart rate"), value: RideSummaryText.bpm(heartRate)))
+            values[.heartRate] = Value(title: String(localized: "Avg heart rate"), text: RideSummaryText.bpm(heartRate))
+        }
+        if let heartRate = summary.maxHeartRate {
+            values[.maxHeartRate] = Value(
+                title: String(localized: "Max heart rate"), text: RideSummaryText.bpm(heartRate)
+            )
+        }
+        if let cadence = summary.averageCadence {
+            values[.cadence] = Value(title: String(localized: "Avg cadence"), text: RideSummaryText.rpm(cadence))
         }
         // Issue #628: how far the heart rate drifted against the power.
         if let decoupling = summary.decouplingPercent {
-            tiles.append(Tile(title: String(localized: "Decoupling"), value: RideSummaryText.decoupling(decoupling)))
+            values[.decoupling] = Value(
+                title: String(localized: "Decoupling"), text: RideSummaryText.decoupling(decoupling)
+            )
         }
-        if let cadence = summary.averageCadence {
-            tiles.append(Tile(title: String(localized: "Avg cadence"), value: RideSummaryText.rpm(cadence)))
+        if let inTarget {
+            // Issue #1059: green from the share an interval counts as in target.
+            values[.inTarget] = Value(
+                title: String(localized: "In target"), text: RideSummaryText.percent(inTarget),
+                tint: inTarget >= RideAnalysis.inTargetShare ? CapyTheme.success : nil
+            )
+        }
+        if let cadenceInTarget {
+            values[.cadenceInTarget] = Value(
+                title: String(localized: "Cadence in target"), text: RideSummaryText.percent(cadenceInTarget)
+            )
         }
         if let work = summary.kilojoules {
-            tiles.append(Tile(title: String(localized: "Work"), value: RideSummaryText.kilojoules(work)))
+            values[.work] = Value(title: String(localized: "Work"), text: RideSummaryText.kilojoules(work))
         } else if let calories, calories > 0 {
-            tiles.append(Tile(title: String(localized: "Energy"), value: "\(calories) kcal"))
-        }
-        return tiles + extraTiles
-    }
-
-    /// "Elapsed 3:02:11 · Avg 196 W · Max 812 W · Max 178 bpm · IF 0.81"
-    private var details: String {
-        var parts: [String] = []
-        // A ride in Capybara has no pauses: its elapsed time is its moving time (issue #628).
-        if let moving = summary.movingSeconds, summary.elapsedSeconds > 0,
-           Int(clampingRounded: summary.elapsedSeconds) != Int(clampingRounded: moving) {
-            parts.append(String(localized: "Elapsed \(RideFormat.clock(Int(clampingRounded: summary.elapsedSeconds)))"))
-        }
-        if summary.normalizedPower != nil, let power = summary.averagePower {
-            parts.append(String(localized: "Avg \(RideSummaryText.watts(power))"))
-        }
-        if let power = summary.maxPower {
-            parts.append(String(localized: "Max \(RideSummaryText.watts(power))"))
-        }
-        if let heartRate = summary.maxHeartRate {
-            parts.append(String(localized: "Max \(RideSummaryText.bpm(heartRate))"))
+            values[.work] = Value(title: String(localized: "Energy"), text: "\(calories) kcal")
         }
         if let intensity = summary.intensityFactor {
-            parts.append("IF " + intensity.formatted(.number.precision(.fractionLength(2))))
+            values[.intensity] = Value(
+                title: String(localized: "Intensity (IF)"),
+                text: intensity.formatted(.number.precision(.fractionLength(2)))
+            )
         }
-        return parts.joined(separator: " · ")
+        return values
     }
 }
 
@@ -225,6 +300,8 @@ struct ActivitySameRouteCard: View {
     var opens = false
     let onOpen: (UUID) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     /// At most this many rows, this ride included.
     private static let maxRows = 6
 
@@ -253,7 +330,7 @@ struct ActivitySameRouteCard: View {
                     if index > 0 { RideTableSeparator() }
                     if opens, ride.id != current.id {
                         Button { onOpen(ride.id) } label: { row(ride) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.capyPress)
                     } else {
                         row(ride)
                     }
@@ -262,32 +339,68 @@ struct ActivitySameRouteCard: View {
         }
     }
 
+    /// Date, moving time, power and tag in columns; in two lines at the accessibility sizes.
     private func row(_ ride: ActivityComparisons.Ride) -> some View {
-        HStack(spacing: CapyTheme.space12) {
-            Text(verbatim: ride.date.formatted(.dateTime.day().month(.abbreviated).year()))
-                .font(.capyCaption)
-                .foregroundStyle(CapyTheme.muted)
-                .frame(minWidth: 96, alignment: .leading)
-            Text(verbatim: ride.movingSeconds.map { RideFormat.clock(Int(clampingRounded: $0)) } ?? "—")
-                .font(.capyNum)
-                .foregroundStyle(CapyTheme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(verbatim: ride.averagePower.map { RideSummaryText.watts($0) } ?? String(localized: "no power"))
-                .font(ride.averagePower == nil ? Font.capyCaption : Font.capyNum)
-                .foregroundStyle(ride.averagePower == nil ? CapyTheme.muted : CapyTheme.ink)
-            Group {
-                if ride.id == current.id {
-                    CapyTag(label: String(localized: "this"))
-                } else if ride.id == fastestID {
-                    CapyTag(label: String(localized: "fastest"), tint: CapyTheme.success)
-                } else {
-                    Color.clear
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: CapyTheme.space8) {
+                        date(of: ride)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        tag(of: ride)
+                    }
+                    HStack(spacing: CapyTheme.space8) {
+                        movingTime(of: ride)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        power(of: ride)
+                    }
+                }
+                .padding(.vertical, CapyTheme.space4)
+            } else {
+                HStack(spacing: CapyTheme.space12) {
+                    date(of: ride)
+                        .frame(minWidth: 96, alignment: .leading)
+                    movingTime(of: ride)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    power(of: ride)
+                    // Holds the column where a ride has no tag.
+                    ZStack(alignment: .trailing) {
+                        Color.clear.frame(height: 1)
+                        tag(of: ride)
+                    }
+                    .frame(width: 64)
                 }
             }
-            .frame(width: 64, alignment: .trailing)
         }
         .frame(minHeight: opens ? CapyTheme.minTarget : 30)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private func date(of ride: ActivityComparisons.Ride) -> some View {
+        Text(verbatim: ride.date.formatted(.dateTime.day().month(.abbreviated).year()))
+            .font(.capyCaption)
+            .foregroundStyle(CapyTheme.muted)
+    }
+
+    private func movingTime(of ride: ActivityComparisons.Ride) -> some View {
+        Text(verbatim: ride.movingSeconds.map { RideFormat.clock(Int(clampingRounded: $0)) } ?? "—")
+            .font(.capyNum)
+            .foregroundStyle(CapyTheme.ink)
+    }
+
+    private func power(of ride: ActivityComparisons.Ride) -> some View {
+        Text(verbatim: ride.averagePower.map { RideSummaryText.watts($0) } ?? String(localized: "no power"))
+            .font(ride.averagePower == nil ? Font.capyCaption : Font.capyNum)
+            .foregroundStyle(ride.averagePower == nil ? CapyTheme.muted : CapyTheme.ink)
+    }
+
+    @ViewBuilder
+    private func tag(of ride: ActivityComparisons.Ride) -> some View {
+        if ride.id == current.id {
+            CapyTag(label: String(localized: "this"))
+        } else if ride.id == fastestID {
+            CapyTag(label: String(localized: "fastest"), tint: CapyTheme.success)
+        }
     }
 }

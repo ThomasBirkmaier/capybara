@@ -122,11 +122,14 @@ struct TonnageDistributionTests {
         let day = makeDay(store)
         plan(squat, sets: 3, reps: 8, rpe: 8, day: day, store: store)
 
-        let mid = try #require(WeightSuggestion.range(oneRM: 140, reps: 8, targetRPE: 8)).mid
+        // Each row after the ones before it (issue #1091): later rows are lighter.
+        let mids = try (0..<3).map {
+            try #require(WeightSuggestion.range(oneRM: 140, reps: 8, targetRPE: 8, priorSets: $0)).mid
+        }
         let result = TonnageDistribution.distribution(
             days: [day], allMetrics: [squat], snapshots: [snapshot]
         )
-        #expect(result.total == 3 * 8 * mid)
+        #expect(result.total == mids.reduce(0.0) { $0 + 8 * $1 })
     }
 
     // MARK: - Weighted split

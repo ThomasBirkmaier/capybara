@@ -50,7 +50,8 @@ struct StatsChartCard<Content: View>: View {
                     Text(verbatim: trailing.joined(separator: " · "))
                         .font(.capyCaption)
                         .foregroundStyle(CapyTheme.muted)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
+                        .capySingleLine()
                 }
             }
             content
@@ -118,12 +119,35 @@ enum StatsChartStyle {
         AxisGridLine(stroke: StrokeStyle(lineWidth: CapyTheme.hairlineWidth))
     }
 
+    /// Labels that would touch give way, the first ones stay (issue #1133: at the accessibility
+    /// sizes the dates ran into each other).
+    static let noOverlap = AxisValueLabelCollisionResolution.greedy(priority: 0, minimumSpacing: 4)
+
     /// The default value axis in the quiet style.
     @AxisContentBuilder
     static var quietAxis: some AxisContent {
         AxisMarks { _ in
             gridLine.foregroundStyle(CapyTheme.separator)
-            AxisValueLabel().font(axisFont).foregroundStyle(CapyTheme.muted)
+            AxisValueLabel(collisionResolution: noOverlap).font(axisFont).foregroundStyle(CapyTheme.muted)
+        }
+    }
+
+    /// The time axis of a history chart over `domain` in the quiet style. A span of a few days
+    /// names whole days only (issue #1101, `ChartAxisScale.dayTicks`), where the automatic marks
+    /// would name hours whose labels overlap.
+    @AxisContentBuilder
+    static func dateAxis(_ domain: ClosedRange<Date>) -> some AxisContent {
+        if let days = ChartAxisScale.dayTicks(from: domain.lowerBound, to: domain.upperBound) {
+            AxisMarks(values: days) { _ in
+                gridLine.foregroundStyle(CapyTheme.separator)
+                AxisValueLabel(
+                    format: .dateTime.day().month(.abbreviated), anchor: .top, collisionResolution: noOverlap
+                )
+                .font(axisFont)
+                .foregroundStyle(CapyTheme.muted)
+            }
+        } else {
+            quietAxis
         }
     }
 }
@@ -256,21 +280,9 @@ enum StatsTrendMarks {
 }
 
 enum StatsChartScale {
-    /// A y-domain that never collapses to zero width — `.chartYScale(domain: .automatic(includesZero:
-    /// false))` degenerates when every plotted value is equal (e.g. an accessory logged at a
-    /// constant weight, or a constant working 1RM with nothing logged yet): Swift Charts then draws
-    /// no axis labels/gridlines at all, or an inverted axis. Empty `values` falls back to `0...1`;
-    /// otherwise pads 10% of the span on each side, or — when the span is zero — 5% of the value's
-    /// own magnitude (at least 1), so a single repeated value still gets a sensible band. A span
-    /// that is only rounding noise counts as zero: the trend of a constant value strays from it
-    /// by a few 1e-13, and padding that drew an axis of four times "1,0E2".
+    /// The value axis of a history chart (issue #1101): at least a tenth of the value, so a small
+    /// change looks small, and never collapsed for equal values (`ChartAxisScale.valueDomain`).
     static func valueDomain(_ values: [Double]) -> ClosedRange<Double> {
-        guard let low = values.min(), let high = values.max() else {
-            return 0...1
-        }
-        let span = high - low
-        let isFlat = span <= max(abs(high), 1) * 1e-6
-        let pad = isFlat ? max(abs(high) * 0.05, 1) : span * 0.1
-        return max(0, low - pad)...(high + pad)
+        ChartAxisScale.valueDomain(values)
     }
 }

@@ -70,6 +70,8 @@ struct SessionSuggestionsPreviousWeekTests {
         set.weight = weight
         set.rpe = rpe
         set.durationSeconds = durationSeconds
+        // Checked off, as the session logs a set (review 20: unchecked reps are the plan's).
+        set.completedAt = Date(timeIntervalSince1970: 1_800_000_000)
         set.exercise = planned
         planned.loggedSets.append(set)
         context.insert(set)
@@ -296,6 +298,44 @@ struct SessionSuggestionsPreviousWeekTests {
         let result = try #require(SessionSuggestions.previousWeekSet(for: w2Set, exercise: planned))
         #expect(result.weight == nil)
         #expect(result.reps == 8)
+    }
+
+    @Test("Last week's set comes from the session on the same weekday; a ride before it doesn't shift it")
+    func sr_16115378_ak_qww1_sameSessionPastARide() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        let (block, _) = makeBlock(weeks: 2, daysPerWeek: 2, in: context)
+        let calendar = Calendar.current
+        let monday = calendar.date(from: DateComponents(year: 2026, month: 6, day: 1)) ?? Date()
+        for (week, cycle) in block.sortedCycles.enumerated() {
+            for (index, day) in cycle.sortedDays.enumerated() {
+                day.date = calendar.date(byAdding: .day, value: 7 * week + 2 * index, to: monday) ?? monday
+            }
+        }
+        let w1 = block.sortedCycles[0]
+        let w2 = block.sortedCycles[1]
+        logSet(weight: 60, reps: 5, setIndex: 0, cycle: w1, dayIndex: 0, in: context)
+        logSet(weight: 80, reps: 5, setIndex: 0, cycle: w1, dayIndex: 1, in: context)
+        let wednesday = w2.sortedDays[1]
+        let ride = TrainingDay()
+        ride.sessionType = .cycling
+        ride.date = calendar.date(byAdding: .day, value: 7, to: monday) ?? monday
+        ride.sortOrder = -1
+        ride.cycle = w2
+        w2.days.append(ride)
+        context.insert(ride)
+        #expect(w2.sortedDays[2].id == wednesday.id)
+
+        let planned = wednesday.sortedExercises[0]
+        let set = LoggedSet()
+        set.setIndex = 0
+        set.exercise = planned
+        planned.loggedSets.append(set)
+        #expect(SessionSuggestions.previousWeekSet(for: set, exercise: planned)?.weight == 80)
+
+        // Moved to Thursday: no session on its weekday, the same place among the strength days.
+        wednesday.date = calendar.date(byAdding: .day, value: 10, to: monday) ?? monday
+        #expect(SessionSuggestions.previousWeekSet(for: set, exercise: planned)?.weight == 80)
     }
 }
 
@@ -551,8 +591,9 @@ struct SessionSuggestionsPlannedTonnageTests {
         addPlanned(exercise: accessory, sets: 2, reps: 10, manualWeight: 20, sortOrder: 0, day: day, in: context)
         addPlanned(exercise: squat, sets: 3, reps: 8, rpe: 8, sortOrder: 1, day: day, in: context)
 
-        let mid = try #require(WeightSuggestion.range(oneRM: 140, reps: 8, targetRPE: 8, increment: 2.5)).mid
-        let expected = 2 * 10 * 20.0 + 3 * 8 * mid
+        // Each squat set after the ones before it (issue #1091): later sets are lighter.
+        let squatSets = (0..<3).map { WeightSuggestion.range(oneRM: 140, reps: 8, targetRPE: 8, increment: 2.5, priorSets: $0) }
+        let expected = 2 * 10 * 20.0 + squatSets.reduce(0.0) { $0 + 8 * ($1?.mid ?? 0) }
         let actual = SessionSuggestions.plannedTonnage(
             day: day, allMetrics: [accessory, squat], snapshots: [snapshot], block: nil, increment: 2.5
         )
@@ -639,11 +680,13 @@ struct SessionSuggestionsPlannedTonnageTests {
             exercise: squat, sets: 3, reps: 8, rpe: 8, manualWeight: 999, sortOrder: 0, day: day, in: context
         )
 
-        let mid = try #require(WeightSuggestion.range(oneRM: 140, reps: 8, targetRPE: 8, increment: 2.5)).mid
+        let mids = try (0..<3).map {
+            try #require(WeightSuggestion.range(oneRM: 140, reps: 8, targetRPE: 8, increment: 2.5, priorSets: $0)).mid
+        }
         let actual = SessionSuggestions.plannedTonnage(
             day: day, allMetrics: [squat], snapshots: [snapshot], block: nil, increment: 2.5
         )
-        #expect(actual == 3 * 8 * mid)
+        #expect(actual == mids.reduce(0.0) { $0 + 8 * $1 })
     }
 
     @Test("a day with no planned exercises has 0 tonnage")
@@ -712,10 +755,12 @@ struct SessionSuggestionsProfileIsolationTests {
         )
         #expect(actualRange == expectedRange)
 
-        let mid = try #require(expectedRange).mid
+        let mids = try (0..<3).map {
+            try #require(WeightSuggestion.range(oneRM: 100, reps: 8, targetRPE: 8, increment: 2.5, priorSets: $0)).mid
+        }
         let actualTonnage = SessionSuggestions.plannedTonnage(
             day: day, allMetrics: [squatA, squatB], snapshots: [snapshotA], block: nil, increment: 2.5
         )
-        #expect(actualTonnage == 3 * 8 * mid)
+        #expect(actualTonnage == mids.reduce(0.0) { $0 + 8 * $1 })
     }
 }

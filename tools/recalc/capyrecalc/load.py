@@ -132,11 +132,55 @@ def imported_ride_session(activity: dict, figures: dict | None, timeline, rules:
                    session_rpe_load(rules["defaultRideRPE"], seconds, rules), "sessionRPE", {})
 
 
+def similar_duration(first: float | None, second: float | None) -> bool:
+    """Within 10 minutes or 20 % of the longer one; an unknown or empty length matches."""
+    if not first or not second or first <= 0 or second <= 0:
+        return True
+    return abs(first - second) <= max(600, 0.2 * max(first, second))
+
+
+def is_hand_logged_ride(day: dict) -> bool:
+    """A ride ticked off by hand: ridden, its result entered without a recording (no segments)."""
+    result = (day.get("cycling") or {}).get("result")
+    return (day.get("type") == "cycling" and day.get("status") == "completed" and bool(result)
+            and result.get("source") == "manual" and not result.get("segments"))
+
+
+def covered_logs(export: Export) -> set[str]:
+    """The rides logged by hand that an imported ride of the same day with a similar length
+    already counts (issue #1116), each import for at most one log, oldest log first."""
+    logs = []
+    for block in export.blocks:
+        for _, day in days_of(block):
+            if is_hand_logged_ride(day):
+                result = day["cycling"]["result"]
+                logs.append((parse_date(result.get("startedAt") or day["date"]), str(day["id"]),
+                             result.get("durationSeconds") or 0))
+    if not logs:
+        return set()
+    free = [(parse_date(activity["start"]), activity.get("elapsedSeconds") or 0)
+            for activity in export.activities if activity.get("sport") in RIDE_SPORTS]
+    covered = set()
+    for start, day_id, seconds in sorted(logs):
+        candidates = [index for index, (other, other_seconds) in enumerate(free)
+                      if other.date() == start.date() and similar_duration(other_seconds, seconds)]
+        if not candidates:
+            continue
+        best = min(candidates, key=lambda index: abs(free[index][1] - seconds))
+        covered.add(day_id)
+        free.pop(best)
+    return covered
+
+
 def all_sessions(export: Export, timeline, figures_by_activity: dict[str, dict] | None = None) -> list[Session]:
     rules = {**DEFAULT_RULES, **export.load_rules}
     sessions = []
+    # Issue #1116: a ride logged by hand whose recording was imported counts once, as the import.
+    counted = covered_logs(export)
     for block in export.blocks:
         for _, day in days_of(block):
+            if str(day.get("id")) in counted:
+                continue
             session = strength_session(day, export, rules) or trained_ride_session(day, timeline, rules)
             if session:
                 sessions.append(session)
@@ -218,15 +262,24 @@ def block_rows(export: Export, session_rows: list[dict], bests: dict[str, dict])
 
     `bests` maps a session id to `{"best5": W, "best20": W}`."""
     exported = export.exported_at
-    result = {}
+    started = []
     for block in export.blocks:
         if block.get("holdsFreeRides") or block.get("status") == "planning":
             continue
         dates = sorted(parse_date(day["date"]) for _, day in days_of(block))
-        if not dates:
-            continue
+        if dates:
+            started.append((block, dates))
+    result = {}
+    for block, dates in started:
         start = dates[0]
-        end = min(dates[-1] + timedelta(days=1), exported)
+        last = dates[-1]
+        # A block that has ended (closed, or left open when a later block began) ends after its
+        # last trained or skipped day, so the days it never reached don't take in the next block.
+        superseded = any(other_dates[0] > start for other, other_dates in started if other is not block)
+        if superseded or block.get("status") == "closed":
+            reached = [parse_date(day["date"]) for _, day in days_of(block) if day.get("status") != "planned"]
+            last = max(reached) if reached else start
+        end = min(last + timedelta(days=1), exported)
         length = max((end - start).total_seconds() / (7 * 86400.0), 1.0)
         inside = [row for row in session_rows if start <= parse_date(row["date"]) < end]
         ride = [row for row in inside if row["kind"] == "ride"]

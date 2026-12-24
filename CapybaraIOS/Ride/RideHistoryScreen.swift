@@ -4,15 +4,18 @@ import CapybaraTraining
 
 /// Every ride of one unit (issue #474, mockup "8 · History of one session"): page 1 shows five
 /// charts on one screen — efficiency, power, heart rate, cadence and decoupling — on a shared
-/// date axis with the last power test marked; page 2 (swipe) the figures and all rides, two of
-/// which can be compared. Opened from a library ride ("All rides of this unit") and from a
-/// ride's overview ("History ›"). Issue #627: imported rides of the same workout join it, and
+/// date axis with the last power test marked; page 2 (swipe) the figures and all rides: a row
+/// opens its ride, and the box in front of it picks it for comparing two (issue #1094). Opened
+/// from a library ride ("All rides of this session") and from a ride's overview ("History ›"). Issue #627: imported rides of the same workout join it, and
 /// an imported ride on the trainer opens the history of its own workout. Issue #856: only the
 /// opened version of a template is charted and compared; the lineage's other versions are listed
 /// under the rides, each opening its own history.
 struct RideHistoryScreen: View {
     /// `RideHistory.key` of the unit, or `RideHistory.key(of:)` of an imported ride.
     let key: String
+    /// Issue #1094: opens one ride of the list (`.workout` read-only, or `.activity` for an
+    /// import) on the stack this screen sits on: the Ride tab's path, or the sheet's own.
+    var open: (RideRoute) -> Void = { _ in }
 
     @Query private var days: [TrainingDay]
     @Query private var activities: [ExternalActivity]
@@ -63,7 +66,9 @@ struct RideHistoryScreen: View {
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .interactive))
         .background(CapyTheme.background)
-        .navigationTitle(title)
+        // Issue #1094: the first page opens with the large title, so the bar shows it only once
+        // that has scrolled away; the second page has none and keeps the small title.
+        .capyCollapsingTitle(title, collapses: page == 0)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: loadIfNeeded)
         .onChange(of: rideIDs) { loadIfNeeded() }
@@ -107,13 +112,15 @@ struct RideHistoryScreen: View {
         VStack(alignment: .leading, spacing: CapyTheme.space12) {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 if let first = points.first {
-                    Text("\(points.count) rides · since \(first.date.formatted(.dateTime.day().month(.abbreviated)))")
+                    let since = first.date.formatted(.dateTime.day().month(.abbreviated))
+                    Text("\(CountText.rides(points.count)) · since \(since)")
                         .capySubhead()
                         .foregroundStyle(CapyTheme.muted)
                 }
                 Text(title)
                     .font(.capyScreenTitle)
                     .foregroundStyle(CapyTheme.ink)
+                    .capyLargeTitle()
                 Text(RideHistoryText.headline(RideTrend.headline(points)))
                     .font(.capyCaption)
                     .foregroundStyle(CapyTheme.muted)
@@ -204,25 +211,63 @@ struct RideHistoryScreen: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Issue #1094: a row opens its ride; only the box in front of it picks the ride for the
+    /// comparison, so opening and comparing never get in each other's way.
     private var ridesTable: some View {
-        Grid(alignment: .leading, horizontalSpacing: CapyTheme.space8, verticalSpacing: CapyTheme.space8) {
-            GridRow {
-                Color.clear.frame(width: 22, height: 1)
+        let importedIDs = Set(rides.activities.map(\.id))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: CapyTheme.space8) {
+                Color.clear.frame(width: Self.boxWidth, height: 1)
                 Text("Date")
-                Text(verbatim: "W")
-                Text(verbatim: "bpm")
-                Text(verbatim: "rpm")
-                Text("W/beat")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                headerCell("W")
+                headerCell("bpm")
+                headerCell("rpm")
+                headerCell("W/beat", wide: true)
+                CapyRowChevron().hidden()
             }
             .capySubhead()
             .foregroundStyle(CapyTheme.muted)
+            .padding(.bottom, CapyTheme.space4)
             ForEach(points.reversed(), id: \.dayID) { point in
-                let isSelected = selection.contains(point.dayID)
-                GridRow(alignment: .center) {
-                    Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.muted)
+                rideRow(point, isImported: importedIDs.contains(point.dayID))
+            }
+        }
+    }
+
+    /// The width of the box column, and of the numbers' columns at the current text size.
+    private static let boxWidth: CGFloat = 28
+    @ScaledMetric(relativeTo: .body) private var numberWidth: CGFloat = 34
+
+    private func headerCell(_ title: String, wide: Bool = false) -> some View {
+        Text(verbatim: title)
+            .lineLimit(1)
+            .frame(minWidth: wide ? numberWidth + 8 : numberWidth, alignment: .trailing)
+    }
+
+    private func rideRow(_ point: RideTrend.Point, isImported: Bool) -> some View {
+        let isSelected = selection.contains(point.dayID)
+        let date = point.date.formatted(.dateTime.day().month(.abbreviated))
+        return HStack(spacing: CapyTheme.space8) {
+            Button {
+                selection = RideTrend.toggle(point.dayID, in: selection)
+            } label: {
+                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.muted)
+                    .frame(width: Self.boxWidth, height: CapyTheme.minTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.capyPress)
+            .accessibilityLabel(Text("Compare \(date)"))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            Button {
+                open(isImported
+                    ? .activity(point.dayID)
+                    : .workout(WorkoutRoute(dayID: point.dayID, readOnly: true)))
+            } label: {
+                HStack(spacing: CapyTheme.space8) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(point.date.formatted(.dateTime.day().month(.abbreviated)))
+                        Text(verbatim: date)
                             .font(.capyLabel)
                             .foregroundStyle(CapyTheme.ink)
                         if point.formPercent != 0 {
@@ -240,21 +285,25 @@ struct RideHistoryScreen: View {
                     cell(point.summary.workPower, "%.0f")
                     cell(point.summary.workHeartRate, "%.0f")
                     cell(point.summary.workCadence, "%.0f")
-                    cell(point.summary.efficiency, "%.2f")
+                    cell(point.summary.efficiency, "%.2f", wide: true)
+                    CapyRowChevron()
                 }
+                .frame(minHeight: CapyTheme.minTarget)
                 .contentShape(Rectangle())
-                .onTapGesture { selection = RideTrend.toggle(point.dayID, in: selection) }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
+            .buttonStyle(.capyPress)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
         }
     }
 
-    private func cell(_ value: Double?, _ format: String) -> some View {
+    private func cell(_ value: Double?, _ format: String, wide: Bool = false) -> some View {
         Text(verbatim: value.map { String(format: format, locale: .current, $0) } ?? "—")
             .font(.capyNum)
             .foregroundStyle(value == nil ? CapyTheme.muted : CapyTheme.ink)
+            .lineLimit(1)
             .fixedSize()
+            .frame(minWidth: wide ? numberWidth + 8 : numberWidth, alignment: .trailing)
     }
 
     /// "Compare 17 Nov with 6 Oct", active with two rides ticked.
@@ -276,19 +325,29 @@ struct RideHistoryScreen: View {
 struct RideHistorySheet: View {
     let key: String
     @Environment(\.dismiss) private var dismiss
+    /// The sheet's own stack: another version of the unit (issue #856) and, since issue #1094,
+    /// one of its rides open within the sheet.
+    @State private var path: [RideRoute] = []
 
     var body: some View {
-        NavigationStack {
-            RideHistoryScreen(key: key)
+        NavigationStack(path: $path) {
+            RideHistoryScreen(key: key) { path.append($0) }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
                     }
                 }
-                // Issue #856: another version of the unit opens within the sheet.
                 .navigationDestination(for: RideRoute.self) { route in
-                    if case .history(let other) = route {
-                        RideHistoryScreen(key: other)
+                    switch route {
+                    case .history(let other):
+                        RideHistoryScreen(key: other) { path.append($0) }
+                    case .workout(let workout):
+                        // Read-only: a ride of the history is looked at here, never ridden.
+                        RideDayScreen(dayID: workout.dayID, hostsSession: false, allowsStart: false)
+                    case .activity(let id):
+                        ImportedActivityScreen(activityID: id)
+                    default:
+                        EmptyView()
                     }
                 }
         }
@@ -300,14 +359,11 @@ struct RideHistorySheet: View {
 /// One figure over the rides: a coloured dot, title and a short explanation, the change since
 /// the first ride (efficiency: since the first two, issue #748; green better, caution worse, none
 /// for cadence), and the line with a point per
-/// ride; values only at the first and last point. The line draws in once.
+/// ride; values only at the first and last point.
 struct RideTrendRow: View {
     let metric: RideTrend.Metric
     let points: [RideTrend.Point]
     let testedAt: Date?
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress: CGFloat = 0
 
     /// Whether any ride was measured in its intervals; imported rides are over the whole ride.
     private var inIntervals: Bool {
@@ -345,20 +401,11 @@ struct RideTrendRow: View {
             }
             Canvas { context, size in draw(context, size) }
                 .frame(minHeight: 36)
-                .mask(alignment: .leading) {
-                    GeometryReader { proxy in
-                        Rectangle().frame(width: proxy.size.width * (reduceMotion ? 1 : progress))
-                    }
-                }
                 .canvasReadout(sized: { fraction, size in readout(at: fraction, size: size) })
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(RideHistoryText.title(metric)))
         .accessibilityValue(Text(accessibilityValue))
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.2)) { progress = 1 }
-        }
     }
 
     private var accessibilityValue: String {
@@ -468,7 +515,7 @@ enum RideHistoryText {
         case .same:
             return String(localized: "About the same as at the first ride.")
         case .tooFew:
-            return String(localized: "Ride this unit again to see a trend.")
+            return String(localized: "Ride this session again to see a trend.")
         }
     }
 
@@ -550,13 +597,13 @@ enum RideHistoryText {
     static func delta(_ delta: Double, _ metric: RideTrend.Metric) -> String {
         if isZero(delta, metric) { return "±0" }
         switch metric {
-        case .efficiency: return String(format: "%+.2f", locale: .current, delta)
-        case .power: return String(format: "%+.0f W", delta)
-        case .heartRate, .recovery, .heartRateDrift: return String(format: "%+.0f bpm", delta)
-        case .cadence: return String(format: "%+.0f rpm", delta)
-        case .decoupling: return String(format: "%+.1f %%", locale: .current, delta)
-        case .inTarget: return String(format: "%+.0f %%", delta)
-        case .rpe: return String(format: "%+.0f", delta)
+        case .efficiency: return IOSFormat.signedChange(delta, fractionDigits: 2)
+        case .power: return "\(IOSFormat.signedChange(delta)) W"
+        case .heartRate, .recovery, .heartRateDrift: return "\(IOSFormat.signedChange(delta)) bpm"
+        case .cadence: return "\(IOSFormat.signedChange(delta)) rpm"
+        case .decoupling: return "\(IOSFormat.signedChange(delta, fractionDigits: 1)) %"
+        case .inTarget: return "\(IOSFormat.signedChange(delta)) %"
+        case .rpe: return IOSFormat.signedChange(delta)
         }
     }
 

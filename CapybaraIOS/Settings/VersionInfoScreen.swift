@@ -81,7 +81,7 @@ struct VersionInfoScreen: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .capyListRow()
     }
 

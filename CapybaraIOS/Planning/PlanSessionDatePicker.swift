@@ -10,7 +10,7 @@ import CapybaraTraining
 struct PlanSessionDatePicker: View {
     let day: TrainingDay
     var isEnabled = true
-    var style: CapyDatePicker.Style = .chip
+    var style: CapyDatePicker.Style = .day
 
     @Environment(\.modelContext) private var modelContext
     @Query private var blocks: [TrainingBlock]
@@ -74,19 +74,22 @@ struct PlanSessionDatePicker: View {
     }
 
     private func message(for date: Date) -> String {
+        guard sessionRunning else { return Self.startsBlockMessage(movingTo: date, running: running) }
         let when = date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-        if sessionRunning {
-            return String(
-                localized: "Moving it to \(when) starts the block. Finish or discard the running session first."
-            )
-        }
-        let moved = String(
-            localized: "It moves to \(when), which starts the block. The other sessions stay as planned."
+        return String(
+            localized: "Moving it to \(when) starts the block; finish or discard the running session first."
         )
-        guard let running else { return moved }
+    }
+
+    /// What a move that starts the block does, in one sentence (issue #1098): where the session
+    /// goes, and the running block that stays open. The week bar asks with the same words.
+    static func startsBlockMessage(movingTo date: Date, running: TrainingBlock?) -> String {
+        let when = date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        guard let running else { return String(localized: "It moves to \(when), which starts the block.") }
         let name = running.name.isEmpty ? String(localized: "Unnamed block") : running.name
-        let closed = String(localized: "“\(name)” moves to Earlier blocks and stays open. You can close it there.")
-        return moved + " " + closed
+        return String(
+            localized: "It moves to \(when), which starts the block; “\(name)” stays open under Earlier blocks."
+        )
     }
 
     private func move(to date: Date) {

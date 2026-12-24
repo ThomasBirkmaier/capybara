@@ -38,14 +38,16 @@ failure:
 
 ### Personal load curve (`profile.loadCurves`, #734)
 
-The table fits the average. Every main lift of an athlete has a curve of its own that bends the
-table with one number, the **slope** `s`:
+The table fits the average lifter on a fresh set. Every main lift of an athlete has a curve of its
+own that bends the table with one number, the **slope** `s`, and lowers it by the **fatigue** `f`
+for every set of the same exercise done before that day (since `rulesVersion` 11, #1091):
 
-`share = table share × exp(s × (e − 1) ÷ 10)`
+`share = table share × exp(s × (e − 1) ÷ 10 − f × n)`
 
-with `e` as in the table (RPE limited to 6 to 10, `e` to 1 to 15). A single at RPE 10 stays 100 %:
-the 1RM is a true single. A negative `s` means long sets are harder for the athlete than the table
-says.
+with `e` as in the table (RPE limited to 6 to 10, `e` to 1 to 15) and `n` the sets before (see
+"Fatigue over the sets"). A first set, a single at RPE 10, stays 100 %: the 1RM is a true single. A
+negative `s` means long sets are harder for the athlete than the table says. Wherever no sets before
+are named below, `n = 0`.
 
 - **Where it applies.** Everywhere the app turns a 1RM into a weight or a set into a 1RM: suggested
   and planned weights (also for `plannedRpe` and the tonnage), e1RM, running 1RM estimate, record
@@ -53,25 +55,31 @@ says.
   the table. Not for the strain of the training load and not for the estimated 1RM of an imported
   old block (`InterchangeHistoryOneRepMaxes`, which stays on the table).
 - **In force** only once the main lift was measured on at least **20 calendar days**
-  (`personal: true`); before that the app calculates with `s = 0`, that is, exactly with the table.
-  In force, `s` is rounded to three decimals (as it stands in `profile.loadCurves`) and limited to
-  −0.25 to +0.25; beyond that a longer set would no longer get lighter.
+  (`personal: true`); before that the app calculates with `s = 0` and the general `f = 0.02`. In
+  force, `s` is rounded to three decimals (as it stands in `profile.loadCurves`) and limited to
+  −0.25 to +0.25, beyond which a longer set would no longer get lighter; `f` is rounded to three
+  decimals and limited to 0 to 0.06.
 - **Learning.** From the measurements of the running 1RM estimate (see there) of all the athlete's
   main lifts, but only those with RPE ≥ 7. One shared Kalman filter in the logarithm. State: `m` per
-  main lift (log 1RM), one shared slope `a` of the athlete and per main lift a deviation `d`. Start:
-  `a = d = 0`, variance of `a` 0.08², each `d` 0.04², no covariances.
+  main lift (log 1RM), one shared slope `a` of the athlete and per main lift a deviation `d`, one
+  shared fatigue `c` and per main lift a deviation `k`. Start: `a = d = k = 0`, `c = 0.02`, variance
+  of `a` 0.08², each `d` 0.04², `c` 0.01², each `k` 0.005², no covariances. The state is ordered
+  `m` of every lift, `a`, every `d`, `c`, every `k`.
   - Order: by calendar day, then exercise ID (upper case, ascending), then the order of the
     exercise's measurements.
   - Before the measurements of a later day, the variance of every `m` grows by
     `calendar days × 0.004²`.
-  - Measurement: `y = ln(weight) − ln(table share)`, `f = (e − 1) ÷ 10`, row `h` with 1 at the
-    exercise's `m`, `f` at `a` and `f` at the exercise's `d`; noise `R` = error² as in the running
-    estimate.
-  - An exercise's first measurement sets `m = y − f × (a + d)` and strikes the row and column of `m`
-    from the covariance, with variance `R`.
+  - Measurement: `y = ln(weight) − ln(table share)`, `q = (e − 1) ÷ 10`, `n` its sets before, row
+    `h` with 1 at the exercise's `m`, `q` at `a`, `q` at the exercise's `d`, and on a day rated per
+    set `−n` at `c` and `−n` at the exercise's `k`; noise `R` = error² as in the running estimate
+    (with its day factor). A measurement of a day rated per row teaches no fatigue: its `y` grows by
+    `(c + k) × n` with the values of the moment, and its row has 0 at `c` and `k`.
+  - An exercise's first measurement sets `m = y − h·x` over every other entry of the row and strikes
+    the row and column of `m` from the covariance, with variance `R`.
   - Every further one: `S = h·P·hᵀ + R`, `K = P·hᵀ ÷ S`, `x = x + K × (y − h·x)`, `P = P − K·(h·P)`.
-  - Result per exercise: `slope = a + d`, `deviation = √(P[a,a] + P[d,d] + 2 P[a,d])` (to three
-    decimals), `measuredDays` = calendar days with at least one such measurement.
+  - Result per exercise: `slope = a + d`, `deviation = √(P[a,a] + P[d,d] + 2 P[a,d])`,
+    `fatigue = c + k`, `fatigueDeviation = √(P[c,c] + P[k,k] + 2 P[c,k])` (all to three decimals),
+    `measuredDays` = calendar days with at least one such measurement.
 - It is always computed from the whole history, nothing is stored: sets imported later take effect
   the next time the app opens.
 - The session itself (suggestions, record check, summary after the session) and the record check of
@@ -84,6 +92,48 @@ says.
   learned with it; whoever trains only one range gives the slope hardly anything to learn, and it
   stays near 0.
 
+### Fatigue over the sets (#1091, `rulesVersion` 11)
+
+An RPE 8 in the fifth set is a lighter weight than an RPE 8 in the first: the sets before have tired
+the athlete. The share of a set falls by `f` (the curve's fatigue, see above) in the logarithm for
+every set before it, about 2 % per set at the general value.
+
+- **Sets before** `n` of a planned row: the rows before it in its slot, plus the rows of the same
+  exercise (the one done) in earlier slots of the day (only their done rows once the slot is
+  skipped). Only a row planned with a target RPE counts, and not one checked off as skipped: a
+  ramp-up row without an RPE tires nothing. Of a logged set in the running estimate: the done sets
+  of the lift before it that day in the order slot, set, that carry an RPE of 6 or more (an unrated
+  ramp-up tires nothing). In a plan `validate_plan` reads: the sets of the lift before it that day
+  with an RPE above 0. How heavy they were and how long the rest was doesn't count.
+- **Where it applies.** The planned and suggested weight of every row (session, plan, Today, PDF,
+  tonnage, `validate_plan`'s main-lift sets), the measurements of the running 1RM estimate and of a
+  variation's learned factor, the load curve's learning and the day-form hint. Not the e1RM of a set
+  (a tired set is read as a fresh one, so it never becomes a record through the fatigue), not the
+  record check and its history, and not the ranking of the planned top set: that ranks by the weight
+  as a fresh set, so a row planned at a rising RPE to keep the weight stays the top set at its RPE.
+- **Rated per set.** A strength day counts as rated per set (`ratedPerSet` in the export) unless it
+  was never started (`startedAt` missing) and every logged set's time lies a whole number of minutes
+  from the day's 12:00: that is what a history import and a scanned weekly sheet write, which often
+  carry one RPE for a whole row of equal sets.
+- An export of `rulesVersion` 10 or older is read with `f = 0` and every day as rated per row, as the
+  app that wrote it computed.
+- **Day-form hint.** After every done, rated set of a main lift or variation whose weights come from
+  a 1RM, the session reads the day's level `d` (the log distance of today's form from the plan):
+  start `d = 0`, variance `0.03²`; per done set in set order whose row has a target RPE and a
+  planned weight, with a usable rating, value = `ln(weight ÷ share(reps, RPE, n)) − ln(planned weight
+  ÷ share(planned reps, target RPE, n))` (a set lifted as planned reads 0), noise = the set's error²
+  as in the running estimate without the day factor, `g = v ÷ (v + noise)`, `d` moves by
+  `g × (value − d)` but by at most 0.02 and at most one weight step (`step ÷ weight`),
+  `v = v × (1 − g)`. Every open row with a target RPE and a planned weight gets `planned weight ×
+  exp(d)`, rounded to the step; the hint appears when the next such row's weight differs from what
+  it shows (a weight taken from an earlier hint, else the planned one). One weak set thus moves the
+  weight by at most one step, mostly by none.
+- Assumes: the fatigue per set is about the same over the sets of a day and does not depend on the
+  weight or the rest.
+  If not: after a heavy top set a back-off set tires more than a light one, which the shared value
+  only averages; very short rests tire more (in the logged data rests of 3 to 7 minutes showed no
+  difference).
+
 ### Estimated 1RM (e1RM)
 
 `e1RM = weight ÷ share` (share by the exercise's curve). Only a **reliable** set counts as an
@@ -94,17 +144,20 @@ estimate: RPE ≥ 7 and at most 8 reps. Lighter or longer sets give no e1RM and 
 A week is a cycle. Per main lift (`main_lift`, weight × reps) and week:
 
 - `weekStart`: date of the cycle's first day.
-- `e1rmKg`: best e1RM of the week's reliable sets.
-- `hardSets`, `plannedHardSets`: sets of this exercise with RPE ≥ 7; a done set without a logged RPE
-  counts with its planned one, an extra set beyond the plan with the last planned set (since #919).
+- `e1rmKg`: best e1RM of the week's reliable sets on completed days.
+- `hardSets`, `plannedHardSets`: sets of this exercise with RPE ≥ 7, done sets on completed days only
+  and planned sets on every day; a done set without a logged RPE counts with its planned one, an extra
+  set beyond the plan with the last planned set (since #919).
 - `firstSetRpe`: per completed day the RPE of the **first done set with the day's highest weight**
   (the top set, not the set that came first in time), averaged over the days of the week.
 - `plannedRpe`: per day the planned RPE of the planned top set, averaged over the days of the week.
   The top set is the first planned set with the highest planned weight. If it has no RPE, the value
   is missing for that day.
-  - The planned weight of a set is the weight the app suggests for it: `the day's 1RM × share` (by
-    the curve, since `rulesVersion` 4) from reps and RPE, rounded to the exercise's weight step
-    (`weightStepKg`, 0.5 kg here without a step of its own; a half rounds up).
+  - The planned weight of a set is the weight the app suggests for it as a fresh set: `the day's 1RM
+    × share` (by the curve, since `rulesVersion` 4) from reps and RPE, rounded to the exercise's
+    weight step (`weightStepKg`, 0.5 kg here without a step of its own; a half rounds up). Since
+    `rulesVersion` 11 the app plans later rows lighter by their sets before, but ranks the top set by
+    this fresh weight, so `plannedRpe` is unchanged.
   - The weight entered in the plan (`weightKg`) counts only for a set without a suggestion, that is,
     without a 1RM for the day, without reps or without RPE. In a plan with entered weights the top
     set can therefore be a different one than the heaviest entered set.
@@ -112,14 +165,17 @@ A week is a cycle. Per main lift (`main_lift`, weight × reps) and week:
     state from `oneRepMaxHistory` whose day is not after the training day. If there is none, a
     running or planned block takes the oldest state, a closed block none. An exercise without a value
     of its own calculates with its base exercise's 1RM × factor.
-- `deload`: if the week carries a flag, it applies. Otherwise it is a deload if the cycle's name
-  contains "Deload" or its planned hard sets **of all exercises** are below 60 % of the median of the
-  block's weeks. Only weeks with at least one planned hard set go into the median; a week without
-  one is never a deload because of its volume. With an even number of weeks, the median is the mean
-  of the two middle values (since `rulesVersion` 3, issue #667; before that the upper of the two).
+- `deload`: if the week carries a flag (`true` or `false`), it applies. Otherwise it is a deload if the
+  cycle's name contains "Deload" or, in a block where no week carries a flag, its planned hard sets
+  **of all exercises** are below 60 % of the median of the block's weeks. Only weeks with at least one
+  planned hard set go into the median; a week without one is never a deload because of its volume.
+  With an even number of weeks, the median is the mean of the two middle values (since `rulesVersion`
+  3, issue #667; before that the upper of the two). Up to `rulesVersion` 12 every unflagged week was
+  also guessed by volume, and the app dropped a plan's `false` (review 56).
   Assumes: a deload is flagged or named as one, or it plans clearly fewer sets from RPE 7.
-  If not: an unflagged deload with as many sets from RPE 7 at less weight counts as a normal week; a
-  normal week planned shorter (holiday) counts as a deload.
+  If not: an unflagged deload with as many sets from RPE 7 at less weight counts as a normal week; in
+  a block without any flag, a normal week planned shorter (holiday) counts as a deload. Plans from
+  Claude flag their weeks, so their short weeks don't count as deloads.
 
 ### Current 1RMs
 
@@ -134,15 +190,23 @@ since #745 as `best`.
 
 **Measurements.**
 - What counts are the done sets of the main lift itself (also when logged as a substitute, not its
-  variations) on completed days, per calendar day in the order day, slot, set.
-- Sets directly after one another with the same weight and the same reps are a **group**. A group
-  gives at most one measurement: its first set with a usable rating.
+  variations) on completed days, per calendar day in the order day, slot, set. Two sessions on one
+  calendar day keep their sets together: by `date`, then `startedAt` (a day without it at its
+  `date`), then the day's `id`, then slot and set.
+- On a day rated per set (see "Fatigue over the sets"), every set with a usable rating gives a
+  measurement. On a day rated per row, sets directly after one another with the same weight and the
+  same reps are a **group**, and a group gives at most one measurement: its first set with a usable
+  rating.
 - Usable is a set with a weight above 0, 1 to 12 reps, RPE 6 to 10 and
   `e = reps + (10 − RPE)` at most 15.
-- Measured value: `weight ÷ share` by the exercise's curve, as for the e1RM, but here also for sets
-  below RPE 7 and above 8 reps.
+- Measured value: `weight ÷ share` by the exercise's curve with the set's sets before (the done sets
+  of the lift before it that day rated RPE 6 or more), but here also for sets below RPE 7 and above
+  8 reps.
 - Error of a measurement (as a share): 2 % + 1 % per rep in reserve (`10 − RPE`) + 0.4 % per rep
-  beyond the first + 1.5 % per group already measured on the same day (at most two count).
+  beyond the first + 1.5 % per measurement already taken on the same day (at most two count). On a
+  day rated per set it is multiplied by `√(measurements of the day)`, so the day together weighs
+  about as much as one set: the sets of a day share its form.
+- Before `rulesVersion` 11 every day was read in groups and every set as a fresh one (`n = 0`).
 
 **Filter.** Computed in the natural logarithm of the measured value, with mean `m` and variance
 `v`:
@@ -163,6 +227,13 @@ since (`√(v + days × 0.004²)`).
 states up to the day of the export (without the grown spread), the earliest on a tie; `bestDate` is
 its day. A single strong day pulls the estimate along only by its share `g`, not all the way.
 
+**Per week and per block** (#1074, worked out by the MCP server from the exported sets with the
+same code, not stored in the export): a week's estimate is the state after the lift's last measured
+day of that week; a block's start and end are the states after the lift's first and last measured day
+of the block, deload days included, as on the app's block page (#745). A state belongs to a week or a
+block when its calendar day holds a completed day of it with a done set of the lift. The change is end
+minus start, only when both stem from different days.
+
 Assumes: the RPE is honest and scatters only randomly around the table (or the curve), and strength
 changes slowly (by about 0.4 % per square root of the days).
 If not: a break leaves the centre where it is and only lets the band grow; a real loss shows only
@@ -181,8 +252,9 @@ its target, a factor above 0 and a main lift as its base. The app only suggests 
 the entered one stays in force until the athlete adopts it.
 
 **Measured days.**
-- What counts are the variation's measurements as in the running 1RM estimate (groups, errors), read
-  with the base exercise's curve, but only reliable sets: RPE ≥ 7 and 1 to 8 reps.
+- What counts are the variation's measurements as in the running 1RM estimate (per set or in groups,
+  sets before, errors without the day factor), read with the base exercise's curve, but only
+  reliable sets: RPE ≥ 7 and 1 to 8 reps.
 - One value per calendar day: the mean of the logarithms weighted by 1 ÷ error², with the variance of
   the most precise set (error² of the smallest error), because the sets of one day are not
   independent.
@@ -234,6 +306,16 @@ off (say, after a break from the base exercise), the error moves into the factor
 - **Otherwise** (`sessionRPE`): RPE × minutes ÷ 6, a ride without RPE counts with 5.
 - The intensity (NP ÷ FTP, HR ÷ threshold HR) is capped at 1.5.
 - Time of an imported ride: the moving time, without it the total time.
+- **A ride logged by hand counts once with its import** (since #1116): a ride day entered by hand
+  (`result.source` `manual` without `segments`) and an imported ride (`ride`, `indoorRide`) that
+  began on the same calendar day, with a total time within 10 minutes or 20 % of the longer one
+  (the log's `durationSeconds`, the import's `elapsedSeconds`), are one ride; only the import
+  counts. Each import covers at most one log: the logs oldest first, each taking the nearest
+  length among the imports of its day still free. A log of another day, or of a ride recorded in
+  the app, counts as before.
+  Assumes: a planned ride ticked off by hand and a ride imported for that day are the same ride.
+  If not: an outdoor ride logged for the plan and a second, separate ride of similar length on the
+  same day count as one.
 
 ### Fitness, fatigue, form
 
@@ -253,7 +335,10 @@ in the running week today.
 
 ### Blocks
 
-A block reaches from its first day to the end of its last day, at most to the export.
+A block reaches from its first day to the end of its last day, at most to the export. A block that has
+ended (closed, or left open when a later block began) reaches only to the end of its last trained or
+skipped day, so the days it never reached don't count the next block's sessions; its deload weeks end
+there too.
 `weeks` = duration ÷ 7 days, at least 1. The "per week" values are sums over the sessions in this
 period ÷ `weeks`. The container for free rides and blocks in planning are missing.
 
@@ -309,9 +394,7 @@ exercise. Its **load per training week** is the mean of the done load over the w
 strength day that are not deload weeks (the deload rule of the weekly series: a week marked as deload,
 else named like one or planning under 60 % of the block's median hard sets); a block trained only in
 deload weeks takes those. Each exercise's load, share and hard sets per week run over the same weeks.
-The tile compares this mean with the athlete's previous block (the one whose first completed
-strength day came last before this block's), but only when at least half of that block's done lifting
-sets carry an RPE, logged or planned, since imported history often has none.
+The tile compares no blocks; the Progress tab's Load page does.
 
 ## Rides
 
@@ -342,7 +425,8 @@ Longer gaps (pauses) stay gaps.
   segment is the one ridden: the middle of its power range after the day's form (for a ride
   written in watts only `overallPercent`, rounded to 5 W; a template ride carries it in `segments`
   already), the `formChanges` from their segment on (rounded to 5 W) and the brake steps (and,
-  since #936, the heart-rate hold's steps) in their segment (`export-v1.md` › "Rides"). The work seconds are the recorded seconds of those segments,
+  since #936, the heart-rate hold's steps) in their segment (`export-v1.md` › "Rides"). Efforts moved by hand (`effortPercent`
+  in `formChanges`, since #1144) are left out here, so an interval turned far down stays one. The work seconds are the recorded seconds of those segments,
   laid back to back by `actualSeconds`. `power` is the mean power of the work seconds that have a
   value (0 W counts), `heartRate` their mean heart rate, `cadence` their mean cadence above 0.
   `wattsPerBeat` (efficiency) is the sum of the power ÷ the sum of the heart rate over the work
@@ -668,7 +752,55 @@ The context file's `focus` section shows, per main lift and for the bike, where 
 - A weekly target is met in a week if its value reaches at least the minimum; the running week is
   open until then, every earlier one not met.
 
+## Planned figures (`validate_plan` › `summary.context`, #1075)
+
+The MCP server works these out for a plan before it is saved; they aren't in the export. Only
+numbers: none of them is a warning or an error.
+
+- **Window.** The days the plan writes, with every day of the export (trained or planned, any
+  block, the free rides and the imported rides of `trainingLoad.sessions`) in the calendar weeks
+  they touch and on the day before and after them. Skipped days, the days the plan rewrites and a
+  block the plan replaces (`replacesBlockId`) leave it. A trained day keeps the `load` of its
+  session; every other day gets the estimate below.
+- **Minutes of a strength day.** Time to the first set + sets × gap between sets, the medians of
+  the last 12 completed strength days with a stopwatch time (`profile` › `sessionTiming`); without
+  them 180 s per set (`fallbackSecondsPerSet`). At most 4 hours. A trained day keeps its stopwatch
+  minutes.
+- **Planned load of a strength day.** Mean planned RPE of its lifting sets (main lift, variation,
+  accessory; without one 7) × minutes ÷ 6, as the load of a session counts it.
+- **Planned load of a ride.** hours × (NP ÷ FTP)² × 100 with the FTP of the profile. NP comes
+  from the target watts: the fourth root of the mean of watts⁴ over the segments' seconds; a
+  segment's watts are its ERG target (the middle of its power range), a segment without one counts
+  at 50 % of FTP. A library ride is resolved with the profile and its own `scalePercent`, without
+  the day's form. Without an FTP a ride has minutes but no load.
+- **Hard ride.** At least 5 minutes at 90 % of FTP or more (power zone 4 and up). An imported ride
+  has no segments: it counts as hard when its intensity, read back from its load
+  (√(load ÷ hours ÷ 100)), is 0.8 or more.
+- **Heavy legs.** A set at RPE 8 or more of a squat or deadlift: the built-in ones, a main lift
+  with at least half of its muscle shares in quads, glutes and hamstrings, or a variation of one
+  of them.
+- **Long ride.** 150 minutes or more: a planned ride from its segments' seconds, a trained or
+  imported one from its duration.
+- **Hard day** (`hardDays`, since #1140 as the coach guide counts it). Heavy legs, a hard ride or a
+  long ride. A long ride doesn't pair with heavy legs in `legsAndHardRide`, which is about intensity.
+- **Heavy-lift day** (`heavyLiftDays`, #1140). A set at RPE 8 or more of any main lift or
+  variation, bench too. Up to MCP 1.62.0 this counted as a hard day, and a long ride didn't.
+  **Free days** of a week: 7 minus the days with a session.
+- **Weeks** run Monday to Sunday.
+- **Against the last weeks.** The mean `total` of the 4 weeks of `trainingLoad.weeks` before the
+  first week the plan touches, leaving out a week that wasn't over when the export was written; `vsRecentPercent` = week's planned load ÷ that mean − 1.
+- **Weight of a main-lift set.** The plan's weight, else 1RM × the lift's load curve for its reps
+  at its RPE after the sets of the same exercise before it that day with an RPE (`WeightSuggestion`,
+  since #1091; see "Fatigue over the sets"), rounded to the lift's own weight step (0.5 kg without one;
+  the app rounds to the step in Settings). A line holds equal sets of equal weight in a row. The 1RM is the plan's start 1RM, else the one in Settings
+  valid on the first day; for a revision the block's frozen 1RM.
+- **Start 1RM against the estimate.** `differencePercent` = start ÷ running estimate − 1;
+  `withinBand` when the difference is at most the estimate's spread (`nowBand`).
+
 ## What the second calculator can't check yet
+
+The planned figures of `validate_plan` (#1075) aren't in the export, so it doesn't recompute them.
+
 
 For the `focus` section (#658), the bike needs the recordings of the imported rides
 (`--recordings`); without them it stays unchecked, except for a `now` from the FTP estimate (#748),

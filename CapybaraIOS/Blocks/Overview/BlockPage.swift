@@ -29,11 +29,27 @@ struct BlockPageDestination: View {
     }
 }
 
+/// A block's last computed review in `AppRouter.blockReviews`, with what it was computed for.
+struct CachedBlockReview {
+    /// The store, the weight steps and the day a review was computed for: while they stay, so
+    /// does the review.
+    struct Key: Equatable {
+        var generation: Int
+        var step: Double
+        var oneRMStep: Double
+        var day: Date
+    }
+
+    let review: BlockReview.Review
+    let key: Key
+}
+
 /// Computes a block's review (issue #980) and hands it to its content. On every appearance it
 /// first shows the last review of the block in `AppRouter.blockReviews` (so a page pushed from the
-/// block page draws at once), then computes it afresh after that first frame and leaves the result
-/// there, so a session finished meanwhile shows. Only the block's own athlete's blocks and
-/// snapshots go in (a coached athlete's block never mixes with the own history).
+/// block page draws at once), then, after that first frame, computes it afresh only when the store,
+/// the weight steps or the day moved on since, so a session finished meanwhile shows. Only the
+/// block's own athlete's blocks and snapshots go in (a coached athlete's block never mixes with the
+/// own history).
 struct BlockReviewReader<Content: View>: View {
     let blockID: UUID
     let content: (TrainingBlock, BlockReview.Review) -> Content
@@ -43,6 +59,7 @@ struct BlockReviewReader<Content: View>: View {
     @Query(sort: \Exercise.sortOrder) private var allMetrics: [Exercise]
     @Query private var allPhysiology: [StrengthSnapshot]
     private var prefs = WeightUnitPreference()
+    private var storeChanges = StoreChanges.shared
 
     @State private var review: BlockReview.Review?
 
@@ -68,7 +85,7 @@ struct BlockReviewReader<Content: View>: View {
             }
         }
         .onAppear {
-            if let cached = router.blockReviews[blockID] { review = cached }
+            if let cached = router.blockReviews[blockID] { review = cached.review }
         }
         .task {
             // After the first frame, so the cached review (or the spinner) shows meanwhile.
@@ -82,6 +99,14 @@ struct BlockReviewReader<Content: View>: View {
             review = nil
             return
         }
+        let key = CachedBlockReview.Key(
+            generation: storeChanges.generation, step: prefs.effectiveStepKg,
+            oneRMStep: prefs.oneRMIncrementKg, day: Calendar.current.startOfDay(for: Date())
+        )
+        if let cached = router.blockReviews[blockID], cached.key == key {
+            if review != cached.review { review = cached.review }
+            return
+        }
         let profileID = block.profile?.id
         let computed = BlockReview.review(
             of: block,
@@ -93,7 +118,7 @@ struct BlockReviewReader<Content: View>: View {
             oneRMIncrement: prefs.oneRMIncrementKg,
             curves: LoadCurves.learned(for: block.profile)
         )
-        router.blockReviews[blockID] = computed
+        router.blockReviews[blockID] = CachedBlockReview(review: computed, key: key)
         if review != computed { review = computed }
     }
 }

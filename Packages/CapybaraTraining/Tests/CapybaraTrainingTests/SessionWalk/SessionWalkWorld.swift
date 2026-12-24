@@ -299,7 +299,7 @@ final class SessionWalkWorld {
         if let ended { recording.store(ended, replacing: state) }
     }
 
-    /// The header's tick, every second (`SessionHeaderView.onTick`).
+    /// The header's tick, every second (the session screen's idle task, issue #1095).
     private func tickStrengthScreen() {
         guard case .strength(let key) = screen, let day = day(key) else { return }
         strengthFlow(day).tick(now: now)
@@ -462,14 +462,10 @@ final class SessionWalkWorld {
 
     // MARK: - Today and the day's delete
 
-    /// `TodayScreen.skip` on a missed day.
+    /// `TodayScreen.skip` on a missed day (issue #1099: `SessionCoordinator.skipFromToday`, which
+    /// leaves a ride under way to its own screen).
     func skipFromToday(_ day: TrainingDay) {
-        guard day.status == .planned else { return }
-        if day.isCycling {
-            flow.skipRide(day)
-            return
-        }
-        flow.strength(day, store: SessionLogStore(), in: ctx, isReadOnly: false).skip()
+        _ = flow.skipFromToday([day], in: ctx)
     }
 
     /// `SessionRemoval.delete`: closes the day's screens, deletes it, releases what it held.

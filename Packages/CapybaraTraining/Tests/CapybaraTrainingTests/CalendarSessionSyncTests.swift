@@ -181,4 +181,33 @@ struct CalendarSessionSyncIntegrationTests {
         let fetched = try context.fetch(FetchDescriptor<TrainingDay>()).first { $0.id == ride.id }
         #expect(fetched?.calendarEventIdentifier == "EVENT-1")
     }
+    @Test("Add week offers the days without an entry the calendar still holds (review 57)")
+    func sr_41049d55_ak_k3w1_weekToAddSkipsOnlyLiveEntries() throws {
+        let container = try TestSchema.makeContainer()
+        let context = container.mainContext
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let monday = Date(timeIntervalSince1970: 1_795_392_000)    // 2026-11-23 00:00 UTC
+        func day(_ offset: Int, event: String? = nil, ride: Bool = false) -> TrainingDay {
+            let day = TrainingDay()
+            day.date = monday.addingTimeInterval(TimeInterval(offset * 86_400))
+            day.calendarEventIdentifier = event
+            if ride { day.sessionType = .cycling }
+            context.insert(day)
+            return day
+        }
+        let past = day(0)
+        let linked = day(2, event: "live")
+        let orphaned = day(3, event: "gone")
+        let ride = day(4, ride: true)
+        let strength = day(4)
+        let now = monday.addingTimeInterval(86_400 + 3_600)
+
+        let week = CalendarSessionSync.weekToAdd(
+            [ride, past, linked, orphaned, strength], now: now, calendar: calendar, eventExists: { $0 == "live" }
+        )
+        #expect(week.pending.map(\.id) == [orphaned.id, strength.id, ride.id])
+        #expect(week.linkedCount == 1)
+    }
 }
+

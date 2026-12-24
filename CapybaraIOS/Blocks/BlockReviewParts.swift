@@ -23,12 +23,12 @@ struct BlockReviewShareCard: View {
                     .minimumScaleFactor(0.7)
             }
             HStack(alignment: .top, spacing: 12) {
-                figure("\(review.completedDays)", String(localized: "Sessions"))
+                figure("\(review.completedDays)", CountCaption.sessions(review.completedDays))
                 figure(
                     review.adherence.planCompletion.map { IOSFormat.wholePercent($0) } ?? "—",
                     String(localized: "Plan")
                 )
-                figure("\(review.records.count)", String(localized: "Records"))
+                figure("\(review.records.count)", CountCaption.records(review.records.count))
             }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(review.lifts.prefix(5)) { lift in
@@ -94,8 +94,7 @@ struct BlockReviewText {
 
     /// "12 Oct – 23 Nov · 6 weeks"
     func period(_ review: BlockReview.Review) -> String {
-        let weeks = review.weeks == 1
-            ? String(localized: "1 week") : String(localized: "\(review.weeks) weeks")
+        let weeks = CountText.weeks(review.weeks)
         guard let first = review.firstDate, let last = review.lastDate else { return weeks }
         let style = Date.FormatStyle.dateTime.day().month(.abbreviated)
         return "\(first.formatted(style)) – \(last.formatted(style)) · \(weeks)"
@@ -145,7 +144,7 @@ struct BlockReviewText {
 
     /// "8 rides · 6:12:40 · 3,450 kJ"
     func rideLine(_ ride: BlockReview.RideFigures) -> String {
-        var parts = [String(localized: "\(ride.rides) rides"), IOSFormat.stopwatch(ride.durationSeconds)]
+        var parts = [CountText.rides(ride.rides), IOSFormat.stopwatch(ride.durationSeconds)]
         if ride.kilojoules != nil { parts.append(RideSummaryText.kilojoules(ride.kilojoules)) }
         return parts.joined(separator: " · ")
     }
@@ -237,7 +236,7 @@ struct BlockReviewRepeatCard: View {
                         .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
             }
         }
         .sheet(isPresented: $showForm, onDismiss: openRepeated) {
@@ -250,6 +249,8 @@ struct BlockReviewRepeatCard: View {
     private func openRepeated() {
         guard let id = repeatedID else { return }
         repeatedID = nil
-        router.openPlanningBlock(id)
+        // Review CR19: a coached athlete's repeated block opens under that athlete, as every other way.
+        let athlete = block.profile?.isCoachedAthlete == true ? block.profile?.id : nil
+        router.openPlanningBlock(id, coachedAthleteID: athlete)
     }
 }

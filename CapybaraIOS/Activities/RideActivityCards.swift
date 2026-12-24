@@ -42,14 +42,18 @@ struct RideActivityPage {
 /// for a ride trained in Capybara alike: the map of the route, the figures, the curves over the
 /// ride with the place on the map, the bests against the other rides, the time in zones, the
 /// left/right balance and the earlier rides on the same route. A ride trained in Capybara adds
-/// its planned targets behind the power line (`ride`), its own figures (`extraTiles`, `hint`),
+/// its planned targets behind the power line (`ride`), its own figures (`inTarget`,
+/// `cadenceInTarget`, `hint`),
 /// bests above the profile to apply, and what `afterZones` holds (its intervals).
 struct RideActivityCards<AfterZones: View>: View {
     let rideID: UUID
     let riddenAt: Date
     let page: RideActivityPage
     var calories: Int?
-    var extraTiles: [ActivityFiguresCard.Tile] = []
+    /// A ride against a plan: its share of the time in the power target (issue #1094: it leads
+    /// the figures then) and in the cadence target.
+    var inTarget: Double?
+    var cadenceInTarget: Double?
     var hint: String?
     /// A ride trained in Capybara: its segments, targets and intervals; nil for an import.
     var ride: RideAnalysis.Summary?
@@ -87,10 +91,13 @@ struct RideActivityCards<AfterZones: View>: View {
             if !page.route.isEmpty {
                 ActivityMapCard(route: page.route, selection: selection)
             }
-            ActivityFiguresCard(summary: page.summary, calories: calories, extraTiles: extraTiles, hint: hint)
+            ActivityFiguresCard(
+                summary: page.summary, calories: calories, inTarget: inTarget, cadenceInTarget: cadenceInTarget,
+                hasRoute: !page.route.isEmpty, hint: hint
+            )
             if page.trace.count > 1 {
                 ActivityTraceCard(
-                    points: page.trace, selection: selection, targets: ride?.blocks ?? [], profile: profile,
+                    points: page.trace, selection: selection, targets: ride?.targetBlocks ?? [], profile: profile,
                     hasMap: !page.route.isEmpty
                 )
             }

@@ -144,7 +144,7 @@ public enum InterchangeHistoryImporter {
         cycle.progressionType = .none
         cycle.sortOrder = weekIndex
         cycle.isRoot = weekIndex == 0
-        cycle.isDeload = week.deload == true ? true : nil
+        cycle.isDeload = week.deload
         cycle.block = block
         block.cycles.append(cycle)
         context.insert(cycle)

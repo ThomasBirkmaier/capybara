@@ -11,9 +11,7 @@ import CapybaraTraining
 /// starts by itself, a scheduled block waits for its first day (issue #574),
 /// exactly one started block runs, and everything closed or superseded is an earlier block.
 struct PlanningScreen: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
-    @Environment(CalendarSync.self) private var calendarSync
     @Environment(ClaudeExchangeController.self) private var exchange
     @Environment(CoachNotesStore.self) private var coachNotes
     @Query private var blocks: [TrainingBlock]
@@ -60,7 +58,7 @@ struct PlanningScreen: View {
                 VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
                     CapyTabHeader(title: "Plan", date: now)
                     if !weekDays.isEmpty {
-                        PlanWeekBar(days: weekDays, now: now)
+                        PlanWeekBar(days: weekDays, running: overview.running.flatMap(block), now: now)
                     }
                     claudeGroup(hasWeek: !weekDays.isEmpty)
                 }
@@ -146,29 +144,8 @@ struct PlanningScreen: View {
                 router.planningPath.append(.block(created.id))
             }
         }
-        .scheduleBlockDialog(request: $scheduleRequest)
-        .startEarlyDialog(request: $startEarlyRequest)
         .sheet(item: $blockToEdit) { block in
             BlockFormSheet(block: block) { _ in }
-        }
-        .confirmationDialog(
-            "Delete “\(blockToDelete?.name ?? "")”?",
-            isPresented: Binding(
-                get: { blockToDelete != nil },
-                set: { if !$0 { blockToDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: blockToDelete
-        ) { block in
-            Button("Delete block", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                delete(block)
-            }
-        } message: { _ in
-            Text("""
-                All weeks, days and logged sets of this block are deleted. \
-                This can't be undone. Your 1RM history is kept.
-                """)
         }
     }
 
@@ -197,7 +174,7 @@ struct PlanningScreen: View {
                             card: false
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.capyPress)
                 }
                 if showsWeek && showsNotes {
                     CapyRowDivider(afterBadge: true)
@@ -268,7 +245,7 @@ struct PlanningScreen: View {
             .contentShape(Rectangle())
             .contentShape(.contextMenuPreview, preview)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .contextMenu {
             Button {
                 blockToEdit = block
@@ -279,6 +256,7 @@ struct PlanningScreen: View {
                 block: block, onSchedule: { scheduleRequest = block }, onStartEarly: { startEarlyRequest = block }
             )
         }
+        .blockScheduleQuestions(for: block, schedule: $scheduleRequest, startEarly: $startEarlyRequest)
     }
 
     /// The running block's name with its "Running" tag and its progress in words.
@@ -315,7 +293,7 @@ struct PlanningScreen: View {
                         if index > 0 {
                             CapyRowDivider()
                         }
-                        EarlierBlockRow(block: block, card: false) { blockToDelete = block }
+                        EarlierBlockRow(block: block, card: false)
                     }
                 }
             }
@@ -334,7 +312,7 @@ struct PlanningScreen: View {
                 card: false
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .contextMenu {
             Button {
                 blockToEdit = block
@@ -350,6 +328,8 @@ struct PlanningScreen: View {
                 Label("Delete block", systemImage: "trash")
             }
         }
+        .blockDeleteQuestion(block, pending: $blockToDelete)
+        .blockScheduleQuestions(for: block, schedule: $scheduleRequest, startEarly: $startEarlyRequest)
     }
 
     private func upcomingCaption(_ block: TrainingBlock) -> String {
@@ -357,13 +337,5 @@ struct PlanningScreen: View {
         // Issue #574: a draft doesn't start by itself, so its date is only the planned one.
         guard block.isPlanningFinished else { return String(localized: "Draft · not scheduled yet · from \(first)") }
         return String(localized: "Scheduled · starts \(first)")
-    }
-
-    // MARK: - Actions
-
-    /// Deletes a block with its cycles, days and logged sets (`AppRouter.delete`).
-    private func delete(_ block: TrainingBlock) {
-        router.delete(block, context: modelContext, calendarSync: calendarSync)
-        blockToDelete = nil
     }
 }

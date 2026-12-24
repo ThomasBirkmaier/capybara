@@ -18,18 +18,34 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         for week in block.weeks.count..<weekNames.count where dates(week).isEmpty {
             error(.emptyWeek, weekNames[week], "The new week has no days.")
         }
+        // Review import 2: the order and length of the weeks before the revision, so only what the
+        // revision itself breaks is refused. The app may leave a week out of order on purpose (a
+        // missed ride caught up with "Move to today" on the next week's first day, a sheet logged
+        // days away), and a trained day can't move back, so judging the whole week afterwards locked
+        // every later revision of it.
+        let beforeDates = { (week: Int) -> [Date] in
+            week < block.weeks.count ? block.weeks[week].days.map { dayCalendar.startOfDay(for: $0.date) } : []
+        }
+        let spanDays = { (days: [Date]) -> Int in
+            guard let first = days.min(), let last = days.max() else { return 0 }
+            return dayCalendar.dateComponents([.day], from: first, to: last).day ?? 0
+        }
         // An existing week the revision empties goes, or stays with a warning (`resolveRemovedWeeks`).
         for week in touched.sorted() {
-            guard let first = dates(week).min(), let last = dates(week).max(),
-                  let span = calendar.dateComponents([.day], from: first, to: last).day,
-                  span > InterchangeHistoryValidator.maxWeekSpanDays else { continue }
+            let span = spanDays(dates(week))
+            guard span > InterchangeHistoryValidator.maxWeekSpanDays,
+                  span > spanDays(beforeDates(week)) else { continue }
             error(.weekTooLong, weekNames[week], "The week's days span \(span + 1) days; a week holds at most 7.")
         }
         // Weeks stay in order: each one's days come after the previous (non-empty) week's.
         var previous: (week: Int, last: Date)?
         for week in weekNames.indices {
             guard let first = dates(week).min(), let last = dates(week).max() else { continue }
-            if let previous, first <= previous.last, touched.contains(week) || touched.contains(previous.week) {
+            if let previous, first <= previous.last, touched.contains(week) || touched.contains(previous.week),
+               !Self.overlapStood(
+                   first: first, previousLast: previous.last,
+                   before: (beforeDates(week).min(), beforeDates(previous.week).max())
+               ) {
                 error(
                     .datesNotAscending, weekNames[week],
                     "The week's days must come after those of \(weekNames[previous.week])."
@@ -41,15 +57,27 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         checkSameDayStrength(weekNames: weekNames, operations: operations, finals: finals)
     }
 
-    /// A day the revision puts on the calendar may not land inside another block.
+    /// Review import 2: the two weeks already overlapped before the revision, and it doesn't make the
+    /// overlap any wider: the week starts no earlier and the previous one ends no later than before.
+    static func overlapStood(first: Date, previousLast: Date, before: (first: Date?, previousLast: Date?)) -> Bool {
+        guard let beforeFirst = before.first, let beforeLast = before.previousLast,
+              beforeFirst <= beforeLast else { return false }
+        return first >= beforeFirst && previousLast <= beforeLast
+    }
+
+    /// A day the revision puts on a new date (added or moved) may not land inside another block.
+    /// Review import 4: a day that stays where it is was allowed there already, and a closed block
+    /// counts only up to its last trained day, as "Close block" leaves its open days behind.
     mutating func checkOtherBlocks(
         _ block: InterchangeWeekPlanState.Block, weekNames: [String], operations: [InterchangeBlockRevisionOperation]
     ) {
         let others = library.blockSpans.filter { $0.id != block.id }
         for operation in operations where operation.kind != .remove && !operation.isRide {
+            guard operation.kind == .add || operation.movesDate else { continue }
             let day = calendar.startOfDay(for: operation.newDate)
-            guard let other = others.first(where: {
-                calendar.startOfDay(for: $0.firstDay) <= day && day <= calendar.startOfDay(for: $0.lastDay)
+            guard let other = others.first(where: { span in
+                guard let last = span.heldLastDay else { return false }
+                return calendar.startOfDay(for: span.firstDay) <= day && day <= calendar.startOfDay(for: last)
             }) else { continue }
             error(
                 .revisionOverlapsBlock, label(weekNames[operation.weekIndex], day),
@@ -76,7 +104,7 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
         }
     }
 
-    /// Every planned main lift (or a variation's base) needs a 1RM the block or Settings holds;
+    /// Every planned main lift (or a variation's base) needs a 1RM the block or the 1RM history holds;
     /// a revision can't add one.
     mutating func checkOneRepMaxes(_ block: InterchangeWeekPlanState.Block) {
         for (lift, name) in content.plannedLifts {
@@ -86,8 +114,9 @@ nonisolated extension InterchangeBlockRevisionValidator.Check {
             }
             error(
                 .missingOneRepMax, "days",
-                "\(name) has no 1RM in the block or in Settings, and a revision can't set one, so no weights "
-                    + "can be suggested. Plan it in a new block with a start 1RM, or set its 1RM on the phone."
+                "\(name) has no 1RM in the block or in the 1RM history, and a revision can't set one, so no "
+                    + "weights can be suggested. Plan it in a new block with a start 1RM, or enter its 1RM in "
+                    + "Progress on the phone."
             )
         }
     }

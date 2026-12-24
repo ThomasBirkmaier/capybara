@@ -30,12 +30,46 @@ struct ThemePaletteTests {
                 ("onAccent on accent", ContrastRatio.of(palette.onAccent, on: palette.accent)),
                 ("muted on surface", ContrastRatio.of(palette.muted, on: palette.surface)),
                 ("muted on background", ContrastRatio.of(palette.muted, on: palette.background)),
+                // A caption on a tile inside a card (block page, ride tiles).
+                ("muted on raised", ContrastRatio.of(palette.muted, on: palette.raised)),
                 ("accentText on tint", ContrastRatio.of(palette.accentText, on: button)),
                 ("ink on surface", ContrastRatio.of(palette.ink, on: palette.surface))
             ]
             for (name, ratio) in checks {
                 #expect(ratio >= minimum, "\(label): \(name) is \(ratio)")
             }
+        }
+    }
+
+    @Test("Strength and ride colors reach 3:1 on a card in all ten variants")
+    func sr_c27fca_ak_rpxr_dataColorContrast() {
+        for (theme, mode) in Self.variants {
+            let palette = theme.palette(mode)
+            let label = "\(theme.rawValue) \(mode.rawValue)"
+            let strength = ContrastRatio.of(palette.strength, on: palette.surface)
+            let ride = ContrastRatio.of(palette.ride, on: palette.surface)
+            #expect(strength >= ContrastRatio.minimumForGraphics, "\(label): strength \(strength)")
+            #expect(ride >= ContrastRatio.minimumForGraphics, "\(label): ride \(ride)")
+        }
+    }
+
+    @Test("Increase Contrast strengthens only the quiet marks and edges")
+    func sr_c27fca_ak_kdjj_increasedContrast() {
+        for (theme, mode) in Self.variants {
+            let palette = theme.palette(mode)
+            let strong = palette.increasedContrast()
+            let label = "\(theme.rawValue) \(mode.rawValue)"
+            #expect(strong.faint == palette.muted, "\(label)")
+            #expect(ContrastRatio.of(strong.faint, on: palette.surface) >= ContrastRatio.minimumForText, "\(label)")
+            #expect(abs(strong.separator.alpha - palette.separator.alpha * 2) < 0.0001, "\(label)")
+            #expect(abs(strong.hairline.alpha - palette.hairline.alpha * 2) < 0.0001, "\(label)")
+            #expect(strong.separator.hex == palette.separator.hex && strong.hairline.hex == palette.hairline.hex)
+            // Every other role keeps its value, so the scheme keeps its look.
+            #expect(strong.background == palette.background && strong.surface == palette.surface)
+            #expect(strong.raised == palette.raised && strong.ink == palette.ink && strong.muted == palette.muted)
+            #expect(strong.accent == palette.accent && strong.onAccent == palette.onAccent)
+            #expect(strong.accentText == palette.accentText && strong.tint == palette.tint)
+            #expect(strong.strength == palette.strength && strong.ride == palette.ride)
         }
     }
 
@@ -57,9 +91,46 @@ struct ThemePaletteTests {
         #expect(graphiteDark.accent.hex == "#F4F4F4")
         #expect(graphiteDark.onAccent.hex == "#000000")
         #expect(graphiteDark.strength.hex == "#6A8DFF")
-        #expect(AppearanceTheme.ember.palette(.dark).ride.hex == "#6B97FF")
+        // Issue #1131: Fjord, Moss and Ember were redrawn as one family each.
+        #expect(AppearanceTheme.ember.palette(.dark).ride.hex == "#9DB4F2")
         #expect(AppearanceTheme.fjord.palette(.light).strength.hex == "#0A7C90")
-        #expect(AppearanceTheme.moss.palette(.dark).accentText.hex == "#7BD09A")
+        #expect(AppearanceTheme.fjord.palette(.dark).accent.hex == "#19B3CC")
+        #expect(AppearanceTheme.moss.palette(.dark).accentText.hex == "#B9EA77")
+    }
+
+    @Test("System controls get a tint white reads on")
+    func sr_c27fca_ak_y92f_controlTint() {
+        let white = ThemeColor(0xFFFFFF)
+        for (theme, mode) in Self.variants {
+            let palette = theme.palette(mode)
+            let label = "\(theme.rawValue) \(mode.rawValue)"
+            if palette.onAccent == white {
+                // Where the accent carries white text, the tint is the accent text, as before.
+                #expect(palette.controlTint == palette.accentText, "\(label)")
+            } else {
+                // A toggle's knob and a date picker's chosen day are white on the tint.
+                let ratio = ContrastRatio.of(white, on: palette.controlTint)
+                #expect(ratio >= ContrastRatio.minimumForGraphics, "\(label): white on control tint \(ratio)")
+            }
+            #expect(palette.increasedContrast().controlTint == palette.controlTint, "\(label)")
+        }
+    }
+
+    @Test("Toolbar buttons, links and the chosen tab read as text in all ten variants")
+    func sr_c27fca_ak_fjhm_systemTint() {
+        for (theme, mode) in Self.variants {
+            let palette = theme.palette(mode)
+            let label = "\(theme.rawValue) \(mode.rawValue)"
+            for ground in [palette.background, palette.surface, palette.raised] {
+                let ratio = ContrastRatio.of(palette.systemTint, on: ground)
+                #expect(ratio >= ContrastRatio.minimumForText, "\(label): \(ratio) on \(ground.hex)")
+            }
+            #expect(palette.increasedContrast().systemTint == palette.systemTint, "\(label)")
+        }
+        // The luminous accent text, not the deep color a toggle needs. Graphite's accent text is
+        // white in dark mode, so its links keep the blue.
+        #expect(AppearanceTheme.moss.palette(.dark).systemTint.hex == "#B9EA77")
+        #expect(AppearanceTheme.graphite.palette(.dark).systemTint.hex == "#6A8DFF")
     }
 
     @Test("Zones Z1 to Z7 are the same in every scheme")

@@ -15,6 +15,10 @@ acceptance-criteria:
     text: Given week names ending with a number, when a week is added, then the number counts up by one.
   - key: q0y3
     text: Given two weeks, when the weeks between them are counted, then they are counted from first day to first day and never come out negative.
+  - key: tygx
+    text: Given the last session of the latest week was trained on the Monday after it, when a week is added, then the new week starts on the block's first weekday after the latest week's planned sessions.
+  - key: vpzv
+    text: Given an exercise added in the gym to the latest week without planned sets, and an exercise with a note, when a week is added, then the new week has no such exercise and keeps the note.
 packages:
   - { id: 8ea18451-37a4-4b72-9cd8-50993d38861d, version: n2:7644c38d21cd484a, title: Block planning }
 verification-method: test

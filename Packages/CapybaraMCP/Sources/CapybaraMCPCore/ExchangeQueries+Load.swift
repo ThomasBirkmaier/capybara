@@ -55,14 +55,15 @@ extension ExchangeQueries {
             "hint": """
                 Load: ride = hours × (NP ÷ FTP)² × 100 (without power from heart rate, else RPE); strength = \
                 mean working-set RPE × minutes ÷ 6. Fitness and fatigue are exponential averages over \
-                fitnessDays and fatigueDays, form = fitness − fatigue.
+                fitnessDays and fatigueDays, form = fitness − fatigue. Form measures load, not readiness: \
+                a low form after hard weeks is expected and alone doesn't say whether the athlete is ready.
                 """
         ])
     }
 
     /// The sessions in `range`: the context's (the last `contextActivityDays`, written after every
     /// save), the history's before them.
-    private func sessions(_ load: InterchangeTrainingLoad, in range: ClosedRange<Date>) -> [ExchangeData.Row] {
+    func sessions(_ load: InterchangeTrainingLoad, in range: ClosedRange<Date>) -> [ExchangeData.Row] {
         let recent = load.sessions.map { ExchangeData.Row(cells: $0, columns: load.columns.sessions) }
         let cutoff = data.context.exportedAt.addingTimeInterval(
             -TimeInterval(InterchangeCompactExport.contextActivityDays) * 86_400

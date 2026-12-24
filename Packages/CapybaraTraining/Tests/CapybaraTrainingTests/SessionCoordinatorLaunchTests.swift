@@ -227,6 +227,35 @@ struct SessionCoordinatorLaunchTests {
         #expect(bench.slots.ride == rideState)
     }
 
+    @Test("The launch frees the slot a finished ride still holds; an open ride and a skipped strength day keep it")
+    func sr_8951dff8_ak_chhp_finishedRideFreesSlot() throws {
+        let container = try TestSchema.makeContainer()
+        let bench = try Bench(context: container.mainContext)
+        defer { bench.close() }
+        let ride = bench.ride()
+        bench.slots.workoutRaw = bench.run(ride).paused(at: Self.after(60)).encoded()
+        bench.slots.rideRaw = ActiveRideState(dayId: ride.id).encoded()
+        bench.recordings.files = [ride.id]
+
+        bench.flow.healOrphanedStopwatch(pickedUpRide: nil, now: Self.after(3_600))
+        #expect(bench.slots.workout?.dayId == ride.id)
+        #expect(bench.slots.ride?.dayId == ride.id)
+        #expect(bench.recordings.files == [ride.id])
+
+        ride.status = .completed
+        bench.flow.healOrphanedStopwatch(pickedUpRide: nil, now: Self.after(3_600))
+        #expect(bench.slots.workoutRaw.isEmpty)
+        #expect(bench.slots.rideRaw.isEmpty)
+        #expect(bench.recordings.files.isEmpty)
+
+        // A set confirmed on a skipped day runs its stopwatch, and the day stays skipped.
+        let strength = bench.strengthDay()
+        strength.status = .skipped
+        bench.slots.workoutRaw = bench.run(strength).paused(at: Self.after(60)).encoded()
+        bench.flow.healOrphanedStopwatch(pickedUpRide: nil, now: Self.after(3_600))
+        #expect(bench.slots.workout?.dayId == strength.id)
+    }
+
     @Test("The launch picks up only a planned ride whose stopwatch runs beside its ride state")
     func sr_8b27212f_ak_p70g_rideToPickUp() throws {
         let container = try TestSchema.makeContainer()

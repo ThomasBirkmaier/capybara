@@ -50,7 +50,9 @@ extension ExchangeQueries {
         let blocks = data.trainingBlocks
         if trimmed.isEmpty {
             let started = blocks.filter { $0.status != .planning }
-            guard let block = started.last(where: { $0.status == .active }) ?? started.last ?? blocks.last else {
+            let running = runningBlockId.flatMap { id in blocks.first { $0.id == id } }
+            guard let block = running ?? started.last(where: { $0.status == .active }) ?? started.last ?? blocks.last
+            else {
                 throw ExchangeError("The export holds no block yet.")
             }
             return block

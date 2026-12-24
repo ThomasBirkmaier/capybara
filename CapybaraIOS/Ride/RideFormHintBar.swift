@@ -77,9 +77,10 @@ enum RideFormText {
         watts < 0 ? "\u{2212}\(-watts) W" : watts == 0 ? "0 W" : "+\(watts) W"
     }
 
-    /// The result's lines for the changes taken during the ride: each form change, the
-    /// heart-rate brake once per segment (issue #852) and the heart-rate hold once per hold segment
-    /// (#936; `planned` is the plan without steps, `TrainingDay.rideSegmentsBeforeBrake`).
+    /// The result's lines for the changes taken during the ride: each form change and each move of
+    /// the efforts by hand (issue #1144), the heart-rate brake once per segment (issue #852) and the
+    /// heart-rate hold once per hold segment (#936; `planned` is the plan without
+    /// steps, `TrainingDay.rideSegmentsBeforeBrake`).
     static func lines(_ changes: [RideFormChange], planned: [RideSegment] = []) -> [String] {
         let form = changes.filter { !$0.isBrakeStep }.map { change($0) }
         let holdSegments = HeartRateControl.holdSegments(planned)
@@ -93,8 +94,14 @@ enum RideFormText {
         return form + brake + hold
     }
 
-    /// "Form −5 % during the ride, from 24:10"
+    /// "Form −5 % during the ride, from 24:10", "Efforts −10 % by hand, from 24:10"
     static func change(_ change: RideFormChange) -> String {
+        if let efforts = change.effortPercent {
+            let time = RideFormat.clock(change.second)
+            return efforts == 0
+                ? String(localized: "Efforts back to the plan, from \(time)")
+                : String(localized: "Efforts \(PercentFormat.signed(efforts)) by hand, from \(time)")
+        }
         let percent = PercentFormat.signed(change.percent)
         return String(localized: "Form \(percent) during the ride, from \(RideFormat.clock(change.second))")
     }

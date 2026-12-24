@@ -253,7 +253,9 @@ struct HeartRateBrakeTests {
         let againstFinal = try #require(
             RideMetrics.segments(ridden, spans: [span], planned: effective).first?.timeInTarget?.power
         )
-        #expect(againstFinal < 0.6)
+        // Against the final cut (125–135 W) the first 200 s lie 5 W above the band; since #1059
+        // they still count in part (5 of the 13 W fade lost), so the share drops to about 0.81.
+        #expect(againstFinal < 0.85)
 
         RideDayActions.discardStart(ride, context: context)
         #expect(ride.rideFormChanges.isEmpty)

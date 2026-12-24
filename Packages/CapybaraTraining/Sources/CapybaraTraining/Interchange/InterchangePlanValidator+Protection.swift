@@ -106,21 +106,19 @@ extension InterchangePlanValidator.Run {
         }
     }
 
-    /// The app adds a day's `scalePercent` to its week's `rideScalePercent` and clamps the sum
-    /// (`TrainingDay.effectiveRidePlanPercent`); say so instead of clamping silently (review M5).
-    nonisolated mutating func checkRideScaleSum(_ session: InterchangeCyclingSession, weekPercent: Int?, path: String) {
-        guard session.templateId != nil else { return }
-        let range = InterchangeRidePlan.scalePercentRange
-        let day = session.scalePercent ?? 0
-        let week = weekPercent ?? 0
-        guard range.contains(day), range.contains(week) else { return }  // each alone is an error already
-        let sum = day + week
-        guard !range.contains(sum) else { return }
-        let applied = min(range.upperBound, max(range.lowerBound, sum))
-        warning(
-            .rideScaleClamped, path,
-            "scalePercent \(day) plus the week's rideScalePercent \(week) is \(sum); the app rides \(applied) "
-                + "(the sum stays within \(range.lowerBound)…\(range.upperBound))."
+    /// Issue #1062: a ride whose target rises more than `RideTargetCheck.jumpPercent` above the
+    /// last ridden ride of the same workout warns with both targets. `weekPercent` is the week's
+    /// percentage an older store still holds for a week a revision changes.
+    nonisolated mutating func checkRideTarget(
+        _ session: InterchangeCyclingSession, weekPercent: Int?, path: String
+    ) {
+        // A plan's template replaces the own one of the same id, as the preview resolves it.
+        let templates = (plan.rideTemplates ?? []) + library.customRideTemplates
+        let line = RideTargetCheck.line(
+            session, profile: library.powerProfile, templates: templates,
+            weekPercent: weekPercent ?? 0, last: library.lastRiddenTargets
         )
+        guard line.isJump else { return }
+        warning(.rideTargetJump, path, RideTargetCheck.jumpMessage(line, calendar: calendar))
     }
 }

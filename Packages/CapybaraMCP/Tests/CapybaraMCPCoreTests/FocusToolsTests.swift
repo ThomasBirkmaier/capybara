@@ -105,6 +105,65 @@ struct FocusToolsTests {
         #expect(Self.items(try tools().call("focus", arguments: [:])["entries"]).first?["nowBand"] == nil)
     }
 
+    /// The section with a running squat estimate of `now` kg ± 3.2 behind `sessions` measured days
+    /// of the last six weeks, last measured on 2026-11-02.
+    private static func estimated(now: Double, sessions: Int) -> String {
+        section()
+            .replacingOccurrences(of: #""now":180.1,"#, with: #""now":\#(now),"#)
+            .replacingOccurrences(of: #""nowRecent":true,"#, with: #""nowRecent":\#(sessions > 0),"#
+                + #""nowBand":3.2,"nowSessions":\#(sessions),"#)
+    }
+
+    @Test("An estimate without a measured day in six weeks is stale in profile and plan_days, a block 1RM above it marked")
+    func sr_65393363_ak_dqnv_staleEstimateInProfileAndPlanDays() throws {
+        let staleTools = try tools(focus: Self.estimated(now: 170, sessions: 0))
+        let profile = try staleTools.call("profile", arguments: [:])
+        let row = ExchangeQueriesTests.objects(profile["oneRepMaxEstimates"]).first
+        // 2026-11-02 to the fixture's Thursday.
+        #expect(row?["ageDays"]?.intValue == 3)
+        #expect(profile["staleEstimates"]?.stringValue
+            == "Squat last measured 2026-11-02 (3 days): the estimate rests on old sets.")
+
+        // The running block froze the squat at 175 kg, above 170 + 3.2.
+        let planDays = try staleTools.call("plan_days", arguments: [:])
+        let lift = Self.items(planDays["block"]?["blockOneRepMaxes"]).first
+        #expect(lift?["valueKg"]?.doubleValue == 175)
+        #expect(lift?["estimateKg"]?.doubleValue == 170)
+        #expect(lift?["bandKg"]?.doubleValue == 3.2)
+        #expect(lift?["lastMeasured"]?.stringValue == "2026-11-02")
+        #expect(lift?["stale"]?.boolValue == true)
+        #expect(lift?["aboveEstimate"]?.boolValue == true)
+        #expect(planDays["oneRepMaxHint"]?.stringValue?.contains("exerciseAdjustments") == true)
+
+        // A recent estimate the block 1RM lies within: nothing to point out.
+        let recentTools = try tools(focus: Self.estimated(now: 180.1, sessions: 3))
+        #expect(try recentTools.call("profile", arguments: [:])["staleEstimates"] == nil)
+        let recent = try recentTools.call("plan_days", arguments: [:])
+        let recentLift = Self.items(recent["block"]?["blockOneRepMaxes"]).first
+        #expect(recentLift?["estimateKg"]?.doubleValue == 180.1)
+        #expect(recentLift?["stale"] == nil)
+        #expect(recentLift?["aboveEstimate"] == nil)
+        #expect(recent["oneRepMaxHint"] == nil)
+    }
+
+    @Test("A goal reached only on a stale estimate says so with the estimate's date")
+    func sr_65393363_ak_bng7_goalReachedOnStaleEstimate() throws {
+        // Goal 190 kg; the estimate of 191 kg has no measured day in the last six weeks.
+        let stale = try tools(focus: Self.estimated(now: 191, sessions: 0)).call("focus", arguments: [:])
+        let entry = Self.items(stale["entries"]).first
+        #expect(entry?["toGoal"]?.doubleValue == 0)
+        #expect(entry?["nowDate"]?.stringValue == "2026-11-02")
+        #expect(entry?["reachedOnStaleEstimate"]?.boolValue == true)
+        #expect(stale["hint"]?.stringValue?.contains("reachedOnStaleEstimate") == true)
+
+        // Reached on a recent estimate, or not reached: no such mark.
+        let recent = try tools(focus: Self.estimated(now: 191, sessions: 2)).call("focus", arguments: [:])
+        #expect(Self.items(recent["entries"]).first?["reachedOnStaleEstimate"] == nil)
+        #expect(recent["hint"] == nil)
+        let short = try tools(focus: Self.estimated(now: 180, sessions: 0)).call("focus", arguments: [:])
+        #expect(Self.items(short["entries"]).first?["reachedOnStaleEstimate"] == nil)
+    }
+
     @Test("Issue #712: the running FTP estimate shows in profile")
     func sr_65393363_ak_rvpv_thresholdEstimate() throws {
         let folder = try ExchangeFixture.makeFolder()
@@ -136,6 +195,57 @@ struct FocusToolsTests {
         #expect(shown?["thresholdHeartRateRide"]?.stringValue == "2026-10-03")
         // An export from before has no estimate.
         #expect(try tools(focus: nil).call("profile", arguments: [:])["power"]?["estimate"] == nil)
+    }
+
+    @Test("Issue #1146: a focus waiting for its start day shows it, and the focus in force until then")
+    func sr_1bb88f9c_ak_z9kd_waitingFocus() throws {
+        let entry = #"{"exerciseId":"\#(Self.squat)","stance":"build","goal":{"value":190},"floor":170}"#
+        let waiting = Self.section().replacingOccurrences(
+            of: #""focus":{"note":"Kniebeuge nach oben","#,
+            with: #""focus":{"note":"Kniebeuge nach oben","from":"2026-11-16T00:00:00.000+01:00","#
+        ).replacingOccurrences(
+            of: #""standing":["#,
+            with: #""inForce":{"appliedAt":"2026-09-01T10:00:00.000+02:00","createdBy":"Claude","#
+                + #""focus":{"note":"Halten","lifts":[\#(entry)]}},"standing":["#
+        )
+        let result = try tools(focus: waiting).call("focus", arguments: [:])
+        #expect(result["current"]?["from"]?.stringValue == "2026-11-16")
+        #expect(result["current"]?["begun"]?.boolValue == false)
+        #expect(result["inForce"]?["note"]?.stringValue == "Halten")
+        #expect(result["inForce"]?["appliedAt"]?.stringValue == "2026-09-01")
+        // Once the start day has come, even in an export written before it, nothing waits any more.
+        let started = try tools(focus: waiting.replacingOccurrences(of: "2026-11-16T", with: "2026-11-04T"))
+            .call("focus", arguments: [:])
+        #expect(started["current"]?["begun"]?.boolValue == true)
+        #expect(started["inForce"] == nil)
+        // Without a start day neither shows.
+        let plain = try tools().call("focus", arguments: [:])
+        #expect(plain["current"]?["from"] == nil)
+        #expect(plain["inForce"] == nil)
+        let plan: JSONValue = [
+            "format": "capybara.plan", "formatVersion": 1, "kind": "focus", "createdBy": "Claude",
+            "focus": [
+                "from": "2026-11-16T00:00:00.000+01:00",
+                "lifts": [["exerciseId": .string(Self.squat), "stance": "build"]]
+            ]
+        ]
+        let validated = try tools().call("validate_plan", arguments: ["plan": plan])
+        #expect(validated["summary"]?["startsOn"]?.stringValue == "2026-11-16")
+    }
+
+    @Test("Issue #1146: a start day before today warns and stays valid")
+    func sr_1bb88f9c_ak_by50_startInThePast() throws {
+        let plan: JSONValue = [
+            "format": "capybara.plan", "formatVersion": 1, "kind": "focus", "createdBy": "Claude",
+            "focus": [
+                "from": "2026-11-01T00:00:00.000+01:00",
+                "lifts": [["exerciseId": .string(Self.squat), "stance": "build"]]
+            ]
+        ]
+        let result = try tools().call("validate_plan", arguments: ["plan": plan])
+        #expect(result["valid"]?.boolValue == true)
+        let codes = Self.items(result["warnings"]).compactMap { $0["code"]?.stringValue }
+        #expect(codes.contains("focusStartInPast"))
     }
 
     @Test("Without a focus section focus says how to get one")

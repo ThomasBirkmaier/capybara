@@ -138,7 +138,9 @@ def rounded_to_five(watts: float) -> int:
 
 def ridden_power_midpoints(cycling: dict, result: dict) -> list:
     """The middle of each segment's power target as ridden: the day's form for a ride written in
-    watts, then the form changes from their segment on and the brake steps in their segment."""
+    watts, then the form changes from their segment on and the brake steps in their segment. Efforts
+    moved by hand (`effortPercent`, with `percent` 0) are left out: they don't change which segments
+    are intervals."""
     overall = (result.get("scaling") or {}).get("overallPercent") or 0
     from_template = cycling.get("templateId") is not None
     changes = result.get("formChanges") or []

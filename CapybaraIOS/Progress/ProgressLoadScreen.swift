@@ -84,7 +84,7 @@ private struct LoadHistoryCard: View {
                         .contentShape(Rectangle())
                         .padding(.vertical, -CapyTheme.space12)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityLabel(Text("How load is counted"))
             }
             if bars.isEmpty {
@@ -263,7 +263,7 @@ private struct LoadBarsChart: View {
     private var xAxis: some AxisContent {
         AxisMarks(values: .stride(by: tickComponent, count: tickCount, calendar: TrainingLoad.weekCalendar)) { value in
             StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
-            AxisValueLabel {
+            AxisValueLabel(collisionResolution: StatsChartStyle.noOverlap) {
                 if let date = value.as(Date.self) {
                     Text(verbatim: tickLabel(date))
                 }
@@ -365,7 +365,8 @@ private struct LoadRulesSheet: View {
                         tag: String(localized: "Ride"), tint: LoadText.rideColor,
                         text: String(localized: """
                             From normalized power and the FTP you rode with. Without power, from heart rate \
-                            against 90 % of your maximum; without either, from RPE. One hour at threshold ≈ 100.
+                            against your threshold heart rate, or 90 % of your maximum while none is entered. \
+                            Without either, from RPE. One hour at threshold ≈ 100.
                             """)
                     )
                     rule(

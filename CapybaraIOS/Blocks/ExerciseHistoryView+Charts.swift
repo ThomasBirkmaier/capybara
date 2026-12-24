@@ -87,11 +87,11 @@ extension ExerciseHistoryView {
     ) -> some View {
         let fromKg = prefs.unit.fromKg
         let dates = points.map(\.date)
-        // The range ends at the chart's padded x-domain (or a later 1RM change), so even with every
-        // session on one day the carried value spans at least two steps and draws as a line.
-        let upper = max(xDomain(dates).upperBound, changes.last?.date ?? .distantPast)
+        // The steps end where the chart's padded x-domain does, so even with every session on one
+        // day the carried value spans at least two steps and draws as a line.
+        let domain = ExerciseHistory.trackedDomain(sessions: dates, changes: changes) ?? xDomain(dates)
         let steps = dates.first.map {
-            ExerciseHistory.trackedSteps(changes, in: $0...upper)
+            ExerciseHistory.trackedSteps(changes, in: $0...domain.upperBound)
         } ?? []
         let trend: [[SmoothedTrend.Sample]] = running.count > 1 ? [running.map { state in
             SmoothedTrend.Sample(
@@ -117,8 +117,8 @@ extension ExerciseHistoryView {
                     )
                     trackedMarks(steps)
                 }
-                .chartXScale(domain: xDomain(dates).lowerBound...upper)
-                .chartXAxis { StatsChartStyle.quietAxis }
+                .chartXScale(domain: domain)
+                .chartXAxis { StatsChartStyle.dateAxis(domain) }
                 .chartYScale(domain: StatsChartScale.valueDomain(allValues))
                 .chartYAxis { StatsChartStyle.quietAxis }
                 .chartReadout(Date.self) { date in
@@ -152,9 +152,10 @@ extension ExerciseHistoryView {
                 }),
                 format: weightText
             ),
+            // The axis's own end, to which the last value is carried, can lie past today.
             DayChartReadout.Series(
                 label: trackedLabel, color: StatsChartStyle.referenceColor,
-                kind: .steps(steps.map { (date: $0.date, value: fromKg($0.kilograms)) }),
+                kind: .steps(steps.filter { $0.date <= Date() }.map { (date: $0.date, value: fromKg($0.kilograms)) }),
                 format: weightText
             )
         ])
@@ -206,10 +207,10 @@ extension ExerciseHistoryView {
     @ChartContentBuilder
     private func trackedMarks(_ steps: [ExerciseHistory.TrackedStep]) -> some ChartContent {
         let fromKg = prefs.unit.fromKg
-        ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+        ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
             if steps.count > 1 {
                 LineMark(
-                    x: .value("Date", step.date, unit: .day),
+                    x: Self.trackedPosition(of: step, isLast: index == steps.count - 1),
                     y: .value("Value", fromKg(step.kilograms)),
                     series: .value("Run", trackedLabel)
                 )
@@ -224,6 +225,14 @@ extension ExerciseHistoryView {
             }
         }
         .foregroundStyle(StatsChartStyle.referenceColor)
+    }
+
+    /// Where a tracked step stands: in the middle of its day like every mark, only the value
+    /// carried to the axis's end exactly there, as the middle of that day can lie past it.
+    private static func trackedPosition(
+        of step: ExerciseHistory.TrackedStep, isLast: Bool
+    ) -> PlottableValue<Date> {
+        step.isChange || !isLast ? .value("Date", step.date, unit: .day) : .value("Date", step.date)
     }
 
     /// The marker of a tracked-1RM change: circle entered, diamond projected, square estimated.
@@ -255,7 +264,7 @@ extension ExerciseHistoryView {
                 )
             }
             .chartXScale(domain: xDomain(points.map(\.date)))
-            .chartXAxis { StatsChartStyle.quietAxis }
+            .chartXAxis { StatsChartStyle.dateAxis(xDomain(points.map(\.date))) }
             .chartYScale(domain: 0...Double(upper))
             .chartYAxis {
                 AxisMarks(values: Array(stride(from: 0.0, through: Double(upper), by: Double(step)))) { value in
@@ -281,6 +290,49 @@ extension ExerciseHistoryView {
         }
     }
 
+    // MARK: - Added weight
+
+    /// The added weight of each day's top set, for a bodyweight + weight exercise (review 53):
+    /// what grows while the reps at it may fall. The readout gives the reps with it.
+    @ViewBuilder func addedWeightCard(_ points: [ExerciseHistory.Point]) -> some View {
+        let fromKg = prefs.unit.fromKg
+        let trend = Self.trend(points) { $0.topAddedWeight.map(fromKg) }
+        let unitLabel = prefs.unit.unitLabel
+        let format: (Double) -> String = { "+\(IOSFormat.weight($0)) \(unitLabel)" }
+        StatsChartCard("Added weight") {
+            Chart {
+                StatsTrendMarks.trend(trend, formatted: format)
+                ExerciseHistoryMarks.dayDots(
+                    points, label: singleDaysLabel, value: { $0.topAddedWeight.map(fromKg) }, formatted: format
+                )
+            }
+            .chartXScale(domain: xDomain(points.map(\.date)))
+            .chartXAxis { StatsChartStyle.quietAxis }
+            .chartYScale(domain: .automatic(includesZero: true))
+            .chartYAxis {
+                AxisMarks { value in
+                    StatsChartStyle.gridLine.foregroundStyle(CapyTheme.separator)
+                    AxisValueLabel {
+                        if let displayValue = value.as(Double.self) {
+                            Text(verbatim: IOSFormat.weight(displayValue))
+                        }
+                    }
+                    .font(StatsChartStyle.axisFont)
+                    .foregroundStyle(CapyTheme.muted)
+                }
+            }
+            .chartReadout(Date.self) { date in
+                Self.dayReadout(
+                    at: date, points, trend: trend, value: { $0.topAddedWeight.map(fromKg) },
+                    format: format
+                )
+            }
+            .chartLegend(position: .bottom, alignment: .leading, spacing: 8) { dayLegend(hasTrend: !trend.isEmpty) }
+            .frame(height: chartHeight)
+            .accessibilityLabel(Text("Added weight"))
+        }
+    }
+
     // MARK: - Longest hold
 
     /// The longest hold per day, for a `.time` exercise; y labels in `m:ss`.
@@ -295,7 +347,7 @@ extension ExerciseHistoryView {
                 )
             }
             .chartXScale(domain: xDomain(points.map(\.date)))
-            .chartXAxis { StatsChartStyle.quietAxis }
+            .chartXAxis { StatsChartStyle.dateAxis(xDomain(points.map(\.date))) }
             .chartYScale(domain: .automatic(includesZero: true))
             .chartYAxis {
                 AxisMarks { value in
@@ -422,7 +474,7 @@ struct ExerciseHistoryLoggedMaxChart: View {
                 }
             }
             .chartXScale(domain: domain)
-            .chartXAxis { StatsChartStyle.quietAxis }
+            .chartXAxis { StatsChartStyle.dateAxis(domain) }
             .chartYScale(domain: StatsChartScale.valueDomain(allValues))
             .chartYAxis { StatsChartStyle.quietAxis }
             .chartReadout(Date.self) { date in
@@ -468,8 +520,9 @@ struct ExerciseHistoryLoggedMaxChart: View {
         return ChartReadoutContent(x: day.date, title: ReadoutText.day(day.date), rows: rows)
     }
 
+    /// `weight` is in `unit` already (review 24: converting it again read 486 lb for 220).
     private func weightText(_ weight: Double) -> String {
-        "\(IOSFormat.weight(weight, unit: unit)) \(unit.unitLabel)"
+        "\(IOSFormat.weight(weight)) \(unit.unitLabel)"
     }
 
     /// "100 kg × 5" — the day's top set (no "× reps" when unknown).

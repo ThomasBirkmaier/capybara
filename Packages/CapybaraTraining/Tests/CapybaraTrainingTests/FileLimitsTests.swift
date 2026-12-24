@@ -167,15 +167,23 @@ extension FileLimitsTests {
             id: "knee", title: String(repeating: "t", count: 500), status: .watch,
             summary: String(repeating: "s", count: 100_000), updatedAt: now
         )
+        // Issue #1073: the ceilings are technical now (20,000 characters a text); the journal keeps its
+        // newest entries.
+        let journal = (0..<20_000).map {
+            CoachNotes.JournalEntry(id: "j\($0)", date: "2026-12-01", text: "x", updatedAt: now)
+        }
         let notes = CoachNotes(
             updatedAt: now, issues: Array(repeating: issue, count: 1_000),
             decisions: Array(repeating: .init(id: "d", date: "2026-12-01", title: "x", updatedAt: now), count: 5_000),
-            preferences: .init(likes: Array(repeating: "squats", count: 100), updatedAt: now)
+            preferences: .init(likes: Array(repeating: "squats", count: 300), updatedAt: now),
+            journal: journal
         ).boundedForDisplay()
         #expect(notes.issues.count == CoachNotesValidator.Limits.issues)
-        #expect(notes.issues.allSatisfy { $0.title.count == 40 && $0.summary.count == 200 })
+        #expect(notes.issues.allSatisfy { $0.title.count == 500 && $0.summary.count == CoachNotesValidator.Limits.text })
         #expect(notes.decisions.count == CoachNotesValidator.Limits.decisions)
         #expect(notes.preferences?.likes.count == CoachNotesValidator.Limits.preferencesPerList)
+        #expect(notes.journal.count == CoachNotesValidator.Limits.journal)
+        #expect(notes.journal.last?.id == "j19999")
     }
 }
 

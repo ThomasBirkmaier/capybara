@@ -185,3 +185,10 @@ TrainingDay.timeToFirstSetSeconds: Double?
 
 ## Version 2 (issue #942: a session's planned start time)
 TrainingDay.plannedStartMinute: Int?
+
+## Version 3 (issue #1114: how the sets of a deleted exercise were measured)
+PlannedExercise.deletedExerciseMeasureRaw: String?
+
+## Version 4 (issue #1125: which planned set a logged row stands for, a block's 1RM pins before adopting an estimate)
+LoggedSet.planSetIndex: Int?
+TrainingBlock.pinsBeforeAdoptionData: Data?

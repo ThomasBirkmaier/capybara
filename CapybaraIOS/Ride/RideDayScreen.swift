@@ -44,6 +44,10 @@ struct RideDayScreen: View {
     @State private var resumeOnCancel = false
     @State private var showTakeoverConfirmation = false
     @State private var confirmsSkip = false
+    /// Issue #1112: "Start ride" on a reopened ride asks first.
+    @State private var confirmsRideAgain = false
+    /// Issue #1112: the take-over couldn't end the other ride.
+    @State private var showsTakeOverFailure = false
     /// Issue #485: the ride screen is up but the ride hasn't started.
     @State private var isReady = false
     /// Issue #677: a free ride's trainer settings chosen on the ready screen. They stay here
@@ -55,10 +59,10 @@ struct RideDayScreen: View {
     /// Review R-2: the summary whose save failed, offered again once the sheet is gone.
     @State private var failedSave: FailedSave?
     @State private var showSaveFailure = false
-    /// Issue #831: "Edit RPE" in the menu unlocks the ridden page's RPE scale.
-    @State private var editsRPE = false
     /// Issue #1043: the ridden page's share image, offered in the menu.
     @State private var rideImage = RideImageControl()
+    /// Issue #1092: the ride was saved on this screen just now, so its overview plays its entrance.
+    @State private var justFinished = false
     /// "Swap ride" in the menu: the library picker for this day.
     @State private var ridePick: RidePickRequest?
     /// Issue #999: the day's form sheet, opened from the button beside Start.
@@ -95,34 +99,28 @@ struct RideDayScreen: View {
                 FreeRideSessionView(
                     day: day, isReady: !isLive(day), readySettings: $readyFreeRide, onStart: attemptStart
                 ) { resumeOnCancel in
-                    guard summary == nil else { return }
+                    guard summary == nil, isUnderWay(day) else { return }
                     didSaveSummary = false
                     self.resumeOnCancel = resumeOnCancel
                     summary = SummaryRequest(isLive: true)
                 }
             } else if let day, showsRide(day) {
                 RideSessionView(day: day, isReady: !isLive(day), onStart: attemptStart) { resumeOnCancel in
-                    // The plan running out while the summary is already open must not replace it.
-                    guard summary == nil else { return }
+                    // The plan running out while the summary is already open must not replace it,
+                    // and a ride just discarded has nothing to sum up.
+                    guard summary == nil, isUnderWay(day) else { return }
                     didSaveSummary = false
                     self.resumeOnCancel = resumeOnCancel
                     summary = SummaryRequest(isLive: true)
                 }
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        if let day {
-                            content(day)
-                                .padding(.horizontal, CapyTheme.screenMargin)
-                                .padding(.bottom, CapyTheme.sectionGap)
-                        } else {
-                            CapyEmptyState.page("Ride not found", message: "It may have been deleted.")
-                        }
-                    }
-                    // Issue #831: "Edit RPE" brings the unlocked scale into view.
-                    .onChange(of: editsRPE) { _, edits in
-                        guard edits else { return }
-                        withAnimation { proxy.scrollTo(RiddenRidePage.feedbackCardID, anchor: .center) }
+                ScrollView {
+                    if let day {
+                        content(day)
+                            .padding(.horizontal, CapyTheme.screenMargin)
+                            .padding(.bottom, CapyTheme.sectionGap)
+                    } else {
+                        CapyEmptyState.page("Ride not found", message: "It may have been deleted.")
                     }
                 }
             }
@@ -149,7 +147,7 @@ struct RideDayScreen: View {
                     }
             }
         }
-        .animation(.easeOut(duration: 0.2), value: rideImage.status)
+        .animation(CapyTheme.Motion.tap, value: rideImage.status)
         // Issue #464/#485: a ride from the Ride tab, or one opened elsewhere with "Start ride", opens on the
         // ride screen, ready to start.
         .task(id: dayID) {
@@ -169,7 +167,11 @@ struct RideDayScreen: View {
             }
         }
         #endif
-        .navigationTitle(day?.rideName.isEmpty == false ? day?.rideName ?? "" : String(localized: "Ride"))
+        // Issue #1099: the page's own large title shows first; the bar's title only once it has
+        // scrolled away. The ride screen has no large title and keeps the bar's.
+        .capyCollapsingTitle(
+            day?.rideTitle ?? String(localized: "Ride"), collapses: day.map { !showsRide($0) } ?? false
+        )
         .navigationBarTitleDisplayMode(.inline)
         // Like the strength session (issues #389, #707): no tab bar on a ride's day, so neither
         // the pinned Pause / Skip row nor "Start ride" has the plan showing through below it.
@@ -181,17 +183,8 @@ struct RideDayScreen: View {
         }
         // Issue #451: a ridden day goes to Strava as a FIT file, like a strength session.
         .trainingStravaExportToolbar(day: day)
-        .sessionDeleteConfirmation($dayToDelete)
         .sheet(item: $ridePick) { request in
             RidePickerSheet(request: request)
-        }
-        .confirmationDialog("Skip this ride?", isPresented: $confirmsSkip, titleVisibility: .visible) {
-            Button(String(localized: "Skip — discard what was ridden"), role: .destructive) {
-                if let day { skipRide(day) }
-            }
-            Button(String(localized: "Keep it"), role: .cancel) {}
-        } message: {
-            Text("This ride is under way. Skipping it discards what you have ridden so far.")
         }
         .sheet(item: $summary, onDismiss: summaryDismissed) { request in
             if let day {
@@ -203,7 +196,8 @@ struct RideDayScreen: View {
                     measured: request.isLive
                         ? measuredTotals()
                         : day.rideResult.flatMap(RideMetrics.Totals.init(recorded:)),
-                    skipped: request.isLive ? skippedSegments(day) : []
+                    skipped: request.isLive ? skippedSegments(day) : [],
+                    isLogged: !request.isLive
                 ) { entry in
                     didSaveSummary = true
                     finish(day, isLive: request.isLive, entry: entry)
@@ -211,6 +205,7 @@ struct RideDayScreen: View {
             }
         }
         .modifier(RideSaveFailureAlert(isPresented: $showSaveFailure, onRetry: retrySave) { failedSave = nil })
+        .modifier(RideTakeOverFailureAlert(isPresented: $showsTakeOverFailure))
         // Same take-over prompt as the strength session, and an `.alert` for the same reason
         // (issue #344): a named Cancel beside the destructive Start.
         .alert(
@@ -228,7 +223,7 @@ struct RideDayScreen: View {
                 }
             }
         } message: {
-            RideTakeOver.message(holder: days.first { $0.id == storedState?.dayId })
+            RideTakeOver.message(holder: days.first { $0.id == storedState?.dayId }, stopwatch: storedState)
         }
     }
 
@@ -278,13 +273,28 @@ struct RideDayScreen: View {
     }
 
     /// The confirmed take-over: a fresh stopwatch for this day. A ride that held the stopwatch
-    /// goes back to planned and its recording file goes (review R-11), as the prompt said; a
-    /// strength day keeps its time.
+    /// is saved as ridden (issue #1058), as the prompt said; a strength day keeps its time.
     private func start() {
         guard let day else { return }
-        flow.takeOverAndStartRide(
+        let outcome = flow.takeOverAndStartRide(
             day, freeRide: startSettings(day), profile: profiles.ownProfile?.powerProfile, now: Date()
         )
+        switch outcome {
+        case .saveFailed:
+            // Issue #1058: the other ride couldn't be saved, so it keeps the stopwatch and this one
+            // stays ready to start; nothing is lost, and the rider is told (issue #1112).
+            // After the take-over alert's own dismissal (an alert over a closing one gets lost).
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                showsTakeOverFailure = true
+            }
+            return
+        case .savedRide:
+            // The other ride was saved as ridden, like its own Finish.
+            trainingBackup?.sessionEnded()
+        case .displaced:
+            break
+        }
         didStart()
     }
 
@@ -335,20 +345,36 @@ struct RideDayScreen: View {
 
     /// "Start ride" on the hosting route opens the ride screen, ready to start (issue #485);
     /// elsewhere the same "Start ride" opens (or returns to) that route, ready too (issue #1032).
+    /// Issue #1112: on a reopened ride it asks first, at the button, since the new ride replaces
+    /// the saved one once it is saved.
     @ViewBuilder
     private func startButton(_ day: TrainingDay) -> some View {
+        let underWay = !hostsSession && isUnderWay(day)
+        PrimaryTintButton(
+            title: underWay ? "Back to ride" : "Start ride", systemImage: "play.fill", expands: true
+        ) {
+            if !underWay, RideDayActions.ridesAgain(day) {
+                confirmsRideAgain = true
+            } else {
+                openStart(underWay: underWay)
+            }
+        }
+        .confirmationDialog("Ride it again?", isPresented: $confirmsRideAgain, titleVisibility: .visible) {
+            Button(String(localized: "Ride again"), role: .destructive) {
+                openStart(underWay: false)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("Saving the new ride replaces the one saved before.")
+        }
+    }
+
+    private func openStart(underWay: Bool) {
         if hostsSession {
-            PrimaryTintButton(title: "Start ride", systemImage: "play.fill", expands: true) {
-                isReady = true
-            }
+            isReady = true
         } else {
-            let underWay = isUnderWay(day)
-            PrimaryTintButton(
-                title: underWay ? "Back to ride" : "Start ride", systemImage: "play.fill", expands: true
-            ) {
-                if !underWay { router.readyRideDayID = dayID }
-                router.openWorkout(dayID: dayID)
-            }
+            if !underWay { router.readyRideDayID = dayID }
+            router.openWorkout(dayID: dayID)
         }
     }
 
@@ -376,6 +402,8 @@ struct RideDayScreen: View {
             return
         }
         failedSave = nil
+        // Issue #1092: the overview that replaces the live ride comes up once, card by card.
+        justFinished = true
         // Issue #958: the saved ride is felt like a finished session.
         CapyHaptics.play(.sessionFinished)
         trainingBackup?.sessionEnded()
@@ -386,16 +414,19 @@ struct RideDayScreen: View {
     private func content(_ day: TrainingDay) -> some View {
         // Planned: the targets with today's form; ridden: what the ride ran against.
         let segments = day.previewRideSegments(profile: currentPowerProfile)
+        // Issue #1099: a ride that can still move shows its date only in the picker.
+        let movable = day.status == .planned && !isUnderWay(day) && allowsStart
         VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
             // Issue #1032: the head every day page shares.
             DayPageHeader(
                 date: day.date, kind: String(localized: "Ride"), week: day.cycle?.name,
-                title: day.rideName.isEmpty ? String(localized: "Ride") : day.rideName,
-                chips: chips(day, segments: segments)
+                title: day.rideTitle,
+                chips: chips(day, segments: segments),
+                accessoryShowsDate: movable
             ) {
                 // Issue #788: a planned ride moves to any day from here, before the block's
                 // start too (which starts the block, after a question).
-                if day.status == .planned, !isUnderWay(day), allowsStart {
+                if movable {
                     PlanSessionDatePicker(day: day)
                 }
             }
@@ -404,12 +435,18 @@ struct RideDayScreen: View {
                 // Issue #473: the ridden day shows its overview instead of the plan; since #628 the
                 // same activity page as an imported ride.
                 planNote(day)
-                RiddenRidePage(day: day, editsRPE: $editsRPE, image: $rideImage)
+                RiddenRidePage(day: day, image: $rideImage, playsEntrance: justFinished)
             } else {
                 formSection(day)
+                let offersStart = allowsStart && day.status == .planned && day.hasRidePlan
+                // Issue #1094: at the accessibility sizes the plan is a long list of segments, so
+                // form and Start come before it instead of after the whole list.
+                if offersStart, dynamicTypeSize.isAccessibilitySize {
+                    bottomActions(day)
+                }
                 plan(segments)
                 // Issue #999: form and Start right under the chart, in the page, not pinned.
-                if allowsStart, day.status == .planned, day.hasRidePlan {
+                if offersStart, !dynamicTypeSize.isAccessibilitySize {
                     bottomActions(day)
                 }
                 planNote(day)
@@ -420,10 +457,7 @@ struct RideDayScreen: View {
 
     /// Duration, segments, the heart-rate hold and, once resolved, Done or Skipped.
     private func chips(_ day: TrainingDay, segments: [RideSegment]) -> [String] {
-        var chips = [
-            RideFormat.minutes(segments.totalSeconds),
-            String(localized: "\(segments.count) segments")
-        ]
+        var chips = [RideFormat.minutes(segments.totalSeconds), CountText.segments(segments.count)]
         if let hold = RideHoldText.chip(segments) { chips.append(hold) }
         if day.status != .planned {
             chips.append(day.status == .completed ? String(localized: "Done") : String(localized: "Skipped"))
@@ -507,8 +541,10 @@ extension RideDayScreen {
         if day.rideTemplateId == nil, let owner,
            let template = RideTemplate.custom(
                id: "custom-\(day.id.uuidString.lowercased())",
-               name: day.rideName.isEmpty ? String(localized: "Ride") : day.rideName,
-               from: day.effectiveRideSegments, profile: profile
+               name: day.rideTitle,
+               // Issue #1112 (review N4): the plan as written, without the day's form, the
+               // heart-rate brake's steps or the form changes taken during the ride.
+               from: day.rideSegments, profile: profile
            ) {
             let isSaved = owner.customRideTemplates.contains { $0.id == template.id }
             Button {
@@ -541,19 +577,12 @@ extension RideDayScreen {
             if let template = day.rideTemplate {
                 let resolution = template.resolve(profile: currentPowerProfile)
                 if currentPowerProfile?.isComplete != true, !resolution.unresolved.isEmpty {
-                    Label(
-                        "Some segments ride without a power target. Enter your power profile in Progress › Bike.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.capyCaption)
-                    .foregroundStyle(CapyTheme.muted)
+                    PowerProfileLink(RideHoldText.needsPowerProfile, systemImage: "info.circle")
                 }
                 // Issue #936: a hold segment that will ride without the hold (no LTHR or FTP) is
                 // named before the start, as in the library.
                 if !resolution.unheld.isEmpty {
-                    Label(RideHoldText.needsThreshold, systemImage: "heart")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
+                    PowerProfileLink(RideHoldText.needsThreshold, systemImage: "heart")
                 }
             }
         } else if let scaling = day.rideScaling?.scaling, scaling.overallPercent != 0 {
@@ -606,12 +635,16 @@ extension RideDayScreen {
     private func statusMenu(_ day: TrainingDay) -> some View {
         Menu {
             if day.status == .planned, !day.isFreeRide {
-                Button {
-                    didSaveSummary = false
-                    resumeOnCancel = false
-                    summary = SummaryRequest(isLive: false)
-                } label: {
-                    Label("Log ride", systemImage: "square.and.pencil")
+                // Issue #1112: a ride under way is ended on its screen, where the summary keeps its
+                // recording; "Log ride" would throw it away.
+                if flow.offersLogRide(day) {
+                    Button {
+                        didSaveSummary = false
+                        resumeOnCancel = false
+                        summary = SummaryRequest(isLive: false)
+                    } label: {
+                        Label("Log ride", systemImage: "square.and.pencil")
+                    }
                 }
                 Button {
                     // Skipping a ride that is under way (paused, on another route) throws away
@@ -633,14 +666,6 @@ extension RideDayScreen {
                 }
             } else {
                 imageButtons(day)
-                // Issue #831: the RPE was given at the finish; changing it later is a deliberate step.
-                if day.status == .completed, day.rideResult != nil {
-                    Button {
-                        editsRPE = true
-                    } label: {
-                        Label("Edit RPE", systemImage: "pencil")
-                    }
-                }
                 Button {
                     RideDayActions.reopen(day, context: modelContext)
                 } label: {
@@ -653,8 +678,16 @@ extension RideDayScreen {
                 dayToDelete = day
             }
         } label: {
-            Label("Ride status", systemImage: "ellipsis.circle")
+            Label("Ride status", systemImage: "ellipsis")
         }
+        // Issue #1098: the questions hang on the menu that asked them.
+        .confirmationDialog("Skip this ride?", isPresented: $confirmsSkip, titleVisibility: .visible) {
+            Button(String(localized: "Skip"), role: .destructive) { skipRide(day) }
+            Button(String(localized: "Keep it"), role: .cancel) {}
+        } message: {
+            Text("What you've ridden so far is thrown away.")
+        }
+        .sessionDeleteConfirmation($dayToDelete)
     }
 }
 

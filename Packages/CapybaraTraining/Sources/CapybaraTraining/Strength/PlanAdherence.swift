@@ -342,7 +342,7 @@ public enum PlanAdherence {
         }
 
         for set in performed {
-            if set.setIndex < slot.plannedSets {
+            if set.planIndex < slot.plannedSets {
                 basis.performedPlannedCount += 1
             } else {
                 basis.extraSets += 1
@@ -353,7 +353,7 @@ public enum PlanAdherence {
         let mainLift = slot.effectiveExercise.flatMap { $0.kind == .mainLift ? $0 : nil }
         let group = noteExercise(of: slot, into: &basis)
         for (index, plan) in slot.resolvedSetPlans.enumerated() {
-            guard let actual = performed.first(where: { $0.setIndex == index }) else { continue }
+            guard let actual = performed.first(where: { $0.planIndex == index }) else { continue }
             if plan.reps > 0, !plan.isAMRAP(for: target) {
                 basis.repsComparedSets += 1
                 if actual.reps >= plan.reps { basis.fullRepsSets += 1 }

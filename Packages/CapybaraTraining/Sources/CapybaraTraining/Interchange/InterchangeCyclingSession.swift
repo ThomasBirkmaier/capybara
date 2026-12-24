@@ -153,7 +153,7 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
     }
 
     /// Issue #856, export only: a recorded ride's figures over its work seconds (the intervals,
-    /// segments whose ridden power target reaches 90 % of the hardest one's, else the whole
+    /// segments whose power target (before efforts were moved by hand) reaches 90 % of the hardest one's, else the whole
     /// ride), as `RideAnalysis.summarize` works them out from the 1 Hz recording. Each is absent
     /// when the recording lacks what it needs.
     nonisolated public struct Work: Codable, Equatable, Sendable {
@@ -187,18 +187,35 @@ nonisolated public struct InterchangeCyclingSession: Codable, Equatable, Sendabl
     /// A form change during the ride (issue #468): from segment `segmentIndex` on, the power
     /// targets moved by `percent`; taken at ride second `atSecond`. Issue #852: a step of the
     /// heart-rate brake has `watts` instead (with `percent` 0) and moves segment `segmentIndex`
-    /// alone.
+    /// alone. Issue #1144: the rider moving the efforts by hand has `effortPercent` and
+    /// `effortSegments` (with `percent` 0): from then on those segments stand at that percent of
+    /// the plan; the last change naming a segment counts.
     nonisolated public struct FormChange: Codable, Equatable, Sendable {
         public var segmentIndex: Int
         public var atSecond: Int
         public var percent: Int
         public var watts: Int?
+        public var effortPercent: Int?
+        public var effortSegments: [Int]?
 
-        public init(segmentIndex: Int, atSecond: Int, percent: Int, watts: Int? = nil) {
+        public init(
+            segmentIndex: Int, atSecond: Int, percent: Int, watts: Int? = nil, effortPercent: Int? = nil,
+            effortSegments: [Int]? = nil
+        ) {
             self.segmentIndex = segmentIndex
             self.atSecond = atSecond
             self.percent = percent
             self.watts = watts
+            self.effortPercent = effortPercent
+            self.effortSegments = effortSegments
+        }
+
+        /// The change as the ride day stores it.
+        public var rideFormChange: RideFormChange {
+            RideFormChange(
+                segment: segmentIndex, second: atSecond, percent: percent, watts: watts,
+                effortPercent: effortPercent, effortSegments: effortSegments
+            )
         }
     }
 

@@ -45,4 +45,14 @@ extension TrainingDay {
         let summary = strengthSummary
         return summary.isEmpty ? weekday : "\(weekday) · \(summary)"
     }
+
+    /// A ride's name, "Ride" when it has none.
+    var rideTitle: String {
+        rideName.isEmpty ? String(localized: "Ride") : rideName
+    }
+
+    /// A ride's row title in a block's list: "Fri · Threshold 3 × 8".
+    var rideRowTitle: String {
+        "\(date.formatted(.dateTime.weekday(.abbreviated))) · \(rideTitle)"
+    }
 }

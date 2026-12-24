@@ -1,6 +1,7 @@
 # SwiftLint configuration for Capybara iOS.
 # Encodes the coding conventions from CLAUDE.md so they're enforced, not just hoped for.
-# Install: `brew install swiftlint` — run `swiftlint` from the repo root.
+# "Mac checks" runs the version pinned in scripts/ci-tools/install.sh; cloud sessions run the same
+# one with scripts/ci-tools/swiftlint-linux.sh. By hand: `brew install swiftlint`, then `swiftlint`.
 
 included:
   - CapybaraIOS
@@ -68,6 +69,24 @@ custom_rules:
     name: "No silent try? save()"
     regex: 'try\?\s*[\w.]*\bsave\s*\('
     message: "CLAUDE.md: persist via modelContext.saveChanges() — never `try? save()`."
+    severity: error
+
+  # `String(localized:)` doesn't resolve automatic grammar agreement: the markup itself stood on
+  # the screen ("^[7 ride]…"). Counted nouns go through `CountText`.
+  raw_inflection:
+    name: "Raw inflection markup"
+    regex: '\]\(inflect:'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use CountText (or write out both forms); String(localized:) shows ^[…](inflect: true) as it is."
+    severity: error
+
+  # Issue #1092: what is pressed gives way like a real key (design language §8), so the app's
+  # buttons use `.capyPress`, never the plain style that only fades.
+  press_style:
+    name: "Press style"
+    included: 'CapybaraIOS/.*\.swift$'
+    regex: '\.buttonStyle\(\s*(\.plain|PlainButtonStyle\(\))\s*\)'
+    message: "Use .buttonStyle(.capyPress) instead of .plain; see docs/design/design-language.md §8."
     severity: error
 
   # Issue #954: views name a color role (`CapyTheme`, backed by the CapybaraDesignTokens library),

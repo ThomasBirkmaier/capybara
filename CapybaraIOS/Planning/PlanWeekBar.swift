@@ -13,8 +13,10 @@ import CapybaraTraining
 /// The calendar button of a week adds its sessions to the calendar (issue #519). "Plan this week
 /// with Claude" sits in the Plan tab's Claude group below (issue #947).
 struct PlanWeekBar: View {
-    /// The days of the running block and the drafts.
+    /// The days of the running block and the scheduled ones.
     let days: [TrainingDay]
+    /// Stays open when a move starts a scheduled block.
+    let running: TrainingBlock?
     let now: Date
 
     @Environment(\.modelContext) private var modelContext
@@ -28,6 +30,10 @@ struct PlanWeekBar: View {
     @State private var shownWeek: Date?
     /// Issue #569: the session whose "Delete" was chosen from its menu.
     @State private var dayToDelete: TrainingDay?
+    /// A move that would start the session's block, until confirmed (review 21).
+    @State private var blockStartMove: BlockStartMove?
+    @AppStorage(ActiveWorkoutState.storageKey) private var workoutStateRaw = ""
+    @AppStorage(ActiveRideState.storageKey) private var rideStateRaw = ""
     @Environment(CalendarSync.self) private var calendarSync
 
     private var candidates: [WeekPlan.Candidate] {
@@ -38,7 +44,10 @@ struct PlanWeekBar: View {
     private var weekCount: Int {
         let start = WeekPlan.weekStart(of: now)
         guard let last = days.map(\.date).max(), last > start else { return 2 }
-        let weeks = Int((last.timeIntervalSince(start) / (7 * 86_400)).rounded(.down)) + 1
+        // Review CR22: in calendar days, so a clock change in between costs no week.
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: last)).day ?? 0
+        let weeks = days / 7 + 1
         return min(max(weeks, 2), 8)
     }
 
@@ -64,7 +73,6 @@ struct PlanWeekBar: View {
             .padding(.horizontal, -CapyTheme.space4)
             pageDots(count: weeks.count, current: weeks.firstIndex { $0.start == shownWeek } ?? 0)
         }
-        .sessionDeleteConfirmation($dayToDelete)
         .sheet(item: $ridePick) { request in
             RidePickerSheet(request: request)
         }
@@ -87,17 +95,20 @@ struct PlanWeekBar: View {
                     .foregroundStyle(CapyTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                // Issue #519: the week's planned sessions into the calendar.
+                // Issue #519: the week's planned sessions into the calendar. Issue #1099: flush
+                // with the card's edge like the plus of "Blocks" below, and its 44 pt target
+                // reaches over the title's line instead of pushing the card down (`CapyAddButton`).
                 Button {
                     calendarWeek = WeekRequest(start: week.start)
                 } label: {
                     Image(systemName: "calendar.badge.plus")
                         .font(.capyRowTitle.weight(.semibold))
                         .foregroundStyle(CapyTheme.accentText)
-                        .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget)
+                        .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget, alignment: .trailing)
                         .contentShape(Rectangle())
+                        .padding(.vertical, -CapyTheme.space12)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .accessibilityLabel(Text("Add week to calendar"))
             }
             CapyCard(padding: CapyTheme.space8) {
@@ -133,7 +144,7 @@ struct PlanWeekBar: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .animation(.easeOut(duration: 0.2), value: current)
+        .animation(CapyTheme.Motion.tap, value: current)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Week \(current + 1) of \(count)"))
     }
@@ -160,11 +171,17 @@ struct PlanWeekBar: View {
             }
             ForEach(day.sessions, id: \.id) { session in
                 if let trainingDay = trainingDay(session.id) {
-                    sessionChip(session, day: trainingDay)
+                    askingChip(session, day: trainingDay)
                 }
             }
+            // Issue #1099: a day without a session shows the faint dot, as on Today's strip.
+            if day.sessions.isEmpty {
+                CapyWeekStrip.emptyDay
+                    .frame(maxWidth: .infinity, minHeight: CapyTheme.minTarget)
+                    .accessibilityHidden(true)
+            }
             // Issue #940: room for the fullest day of all weeks, so every card is as tall.
-            ForEach(0..<max(rows.sessions - day.sessions.count, 0), id: \.self) { _ in
+            ForEach(0..<max(rows.sessions - max(day.sessions.count, 1), 0), id: \.self) { _ in
                 chipPlaceholder
             }
             Spacer(minLength: 0)
@@ -219,7 +236,7 @@ struct PlanWeekBar: View {
         } label: {
             chipLabel(session, day: day)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .modifier(DraggableIf(isEnabled: !targets.isEmpty, payload: session.id.uuidString) {
             lifted(session.id)
         })
@@ -261,6 +278,26 @@ struct PlanWeekBar: View {
         }
     }
 
+    /// The session's mark with what its menu and a drag of it ask (issue #1098): each question opens
+    /// at the mark it is about.
+    private func askingChip(_ session: WeekPlan.Candidate, day: TrainingDay) -> some View {
+        sessionChip(session, day: day)
+            .sessionDeleteConfirmation($dayToDelete.only(day))
+            .confirmationDialog(
+                Text(blockStartTitle(day)),
+                isPresented: Binding(
+                    get: { blockStartMove?.dayID == day.id },
+                    set: { if !$0 { blockStartMove = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: blockStartMove
+            ) { request in
+                Button("Move and start block") { confirmBlockStart(request) }
+            } message: { request in
+                Text(PlanSessionDatePicker.startsBlockMessage(movingTo: request.target, running: running))
+            }
+    }
+
     /// A ride not yet begun can be swapped for one from the library.
     private static func canSwap(_ day: TrainingDay) -> Bool {
         RideBlockPlanner.isEditable(day)
@@ -284,7 +321,7 @@ struct PlanWeekBar: View {
         .contentShape(Rectangle())
     }
 
-    /// Issue #956: done lightly filled, planned as a ring, skipped with an ✕.
+    /// Issue #956: done filled (a full disc since #1068), planned as a ring, skipped with an ✕.
     private func markState(_ session: WeekPlan.Candidate) -> CapyWeekMark.Status {
         switch session.status {
         case .completed: .done
@@ -295,7 +332,7 @@ struct PlanWeekBar: View {
 
     private func shortName(_ day: TrainingDay) -> String {
         if day.isCycling {
-            return day.rideName.isEmpty ? String(localized: "Ride") : day.rideName
+            return day.rideTitle
         }
         return String(localized: "Strength")
     }
@@ -323,17 +360,51 @@ struct PlanWeekBar: View {
         return WeekPlan.canMove(WeekPlan.candidate(for: day), to: date, today: now)
     }
 
-    /// Moves the session if `WeekPlan` allows it; checked here again, whatever the gesture.
+    /// Moves the session if `WeekPlan` allows it; checked here again, whatever the gesture. A move
+    /// that starts the session's block asks first, like the date in the plan, and is refused while
+    /// a session is held (review 21).
     @discardableResult
     private func move(_ id: UUID, to target: Date) -> Bool {
         dropTarget = nil
-        guard let day = trainingDay(id),
-              WeekPlan.canMove(WeekPlan.candidate(for: day), to: target, today: now) else { return false }
-        withAnimation(.snappy) {
-            WeekPlan.move(day, to: target)
+        guard let day = trainingDay(id) else { return false }
+        switch WeekPlan.barMove(day, to: target, sessionDayIDs: sessionDayIDs, today: now) {
+        case .refused:
+            return false
+        case .startsBlock:
+            // A drop's animation is still settling; a dialog asked for now would not show.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                blockStartMove = BlockStartMove(dayID: id, target: target)
+            }
+            return true
+        case .moves:
+            withAnimation(CapyTheme.Motion.move) {
+                WeekPlan.move(day, to: target)
+            }
+            modelContext.saveChanges()
+            return true
+        }
+    }
+
+    /// "Move and start block": checked again, a session may have started while the dialog was open.
+    private func confirmBlockStart(_ request: BlockStartMove) {
+        blockStartMove = nil
+        guard let day = trainingDay(request.dayID),
+              WeekPlan.barMove(day, to: request.target, sessionDayIDs: sessionDayIDs, today: now) == .startsBlock
+        else { return }
+        withAnimation(CapyTheme.Motion.move) {
+            WeekPlan.move(day, to: request.target)
         }
         modelContext.saveChanges()
-        return true
+    }
+
+    private var sessionDayIDs: [UUID?] {
+        storedSessionDayIDs(workoutStateRaw: workoutStateRaw, rideStateRaw: rideStateRaw)
+    }
+
+    private func blockStartTitle(_ day: TrainingDay) -> String {
+        let name = day.cycle?.block?.name ?? ""
+        return String(localized: "Start “\(name.isEmpty ? String(localized: "Block") : name)” now?")
     }
 
     // MARK: - Labels
@@ -370,6 +441,13 @@ private struct Rows {
         sessions = days.map(\.sessions.count).max() ?? 0
         caution = days.contains(where: \.hasStrengthAndHardRide)
     }
+}
+
+/// A move in the bar that starts the session's block, waiting for "Move and start block".
+private struct BlockStartMove: Identifiable {
+    let dayID: UUID
+    let target: Date
+    var id: UUID { dayID }
 }
 
 /// The week "Add week to calendar" was asked for, by its Monday.

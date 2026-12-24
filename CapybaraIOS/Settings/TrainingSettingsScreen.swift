@@ -95,6 +95,7 @@ struct TrainingSettingsScreen: View {
             }
             Section {
                 Toggle("Sound at the end", isOn: $restSound)
+                    .tint(CapyTheme.controlTint)
                     .capyListRow()
             } header: {
                 HStack(spacing: 0) {
@@ -110,12 +111,16 @@ struct TrainingSettingsScreen: View {
                 }
             } footer: {
                 if notificationsRefused {
-                    Text(
-                        """
-                        Notifications are off for Capybara, so the end of a rest can't sound \
-                        while the phone is locked. You can turn them on in the Settings app.
-                        """
-                    )
+                    // Issue #1098: the way to turn them on, instead of naming it.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(
+                            """
+                            Notifications are off for Capybara, so the end of a rest can't sound \
+                            while the phone is locked.
+                            """
+                        )
+                        OpenSystemSettingsButton(page: .notifications)
+                    }
                 }
             }
             // Issue #751: the own profile's sheet color; a coached athlete's is on their page.
@@ -173,7 +178,7 @@ struct TrainingSettingsScreen: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .capyListRow()
     }
 

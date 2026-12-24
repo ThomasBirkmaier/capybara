@@ -32,11 +32,20 @@ nonisolated public struct ActivityFileContent: Equatable, Sendable {
 /// Reads a GPX track (issue #592): Strava's own GPX export, Komoot, most apps. Track points with
 /// time, position and elevation, and the Garmin `TrackPointExtension` (heart rate, cadence) and
 /// `power` extensions where present. Points without a time are skipped.
+///
+/// Issue #1116 (review F1, L2): the ride starts at its first point, oldest first whatever order
+/// the file's tracks come in; the file's `<metadata><time>` is when it was written (an export
+/// made a day later) and only stands in for a file without timed points.
 nonisolated public enum GPXActivityParser {
     public static func parse(_ data: Data) throws -> ActivityFileContent {
         let delegate = GPXDelegate()
         try XMLActivityParsing.run(data, delegate: delegate, root: "gpx")
-        return delegate.content
+        var content = delegate.content
+        content.points = content.points.enumerated()
+            .sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }
+            .map(\.element)
+        content.start = content.points.first?.time ?? delegate.writtenAt
+        return content
     }
 }
 
@@ -200,7 +209,23 @@ nonisolated class ElementCollector: NSObject, XMLParserDelegate {
     func end(_ name: String, parent: String, text: String) {}
 
     func date(_ text: String) -> Date? {
-        withFraction.date(from: text) ?? withoutFraction.date(from: text)
+        if let date = withFraction.date(from: text) ?? withoutFraction.date(from: text) { return date }
+        // Issue #1116 (review L1): a time without a zone is UTC, as GPX and TCX define it.
+        guard Self.lacksZone(text) else { return nil }
+        return withFraction.date(from: text + "Z") ?? withoutFraction.date(from: text + "Z")
+    }
+
+    /// Whether `text`, a date and time, names no zone: nothing after its time but digits, `:`
+    /// and a fraction.
+    static func lacksZone(_ text: String) -> Bool {
+        guard let time = text.firstIndex(of: "T") else { return false }
+        return text[text.index(after: time)...].allSatisfy { $0.isASCII && ($0.isNumber || $0 == ":" || $0 == ".") }
+    }
+
+    /// Issue #1116 (review L4): a device without a fix writes 0° 0°, a point in the Gulf of
+    /// Guinea no ride passes; such a point keeps its time and values but no position.
+    static func isNoFix(latitude: Double?, longitude: Double?) -> Bool {
+        latitude == 0 && longitude == 0
     }
 
     /// Issue #891: a number beyond a trillion is no measurement; dropping it here keeps every
@@ -220,11 +245,14 @@ nonisolated class ElementCollector: NSObject, XMLParserDelegate {
 
 nonisolated final class GPXDelegate: ElementCollector {
     private var point: ActivityPoint?
+    /// When the file was written (`<metadata><time>`).
+    private(set) var writtenAt: Date?
 
     override func start(_ name: String, attributes: [String: String]) {
         guard name == "trkpt" || name == "rtept" else { return }
         var point = ActivityPoint(time: .distantPast)
-        if let lat = attributes["lat"].flatMap(Self.number), let lon = attributes["lon"].flatMap(Self.number) {
+        if let lat = attributes["lat"].flatMap(Self.number), let lon = attributes["lon"].flatMap(Self.number),
+           !Self.isNoFix(latitude: lat, longitude: lon) {
             point.latitude = lat
             point.longitude = lon
         }
@@ -253,7 +281,7 @@ nonisolated final class GPXDelegate: ElementCollector {
         case ("name", "trk"): content.name = text
         case ("desc", "trk"): content.notes = text
         case ("type", "trk"): content.sportName = text
-        case ("time", "metadata"): content.start = content.start ?? date(text)
+        case ("time", "metadata"): writtenAt = writtenAt ?? date(text)
         default: break
         }
     }
@@ -293,7 +321,13 @@ nonisolated final class TCXDelegate: ElementCollector {
         if point != nil {
             switch (name, parent) {
             case ("Trackpoint", _):
-                if let point, point.time != .distantPast { keep(point) }
+                if var point, point.time != .distantPast {
+                    if Self.isNoFix(latitude: point.latitude, longitude: point.longitude) {
+                        point.latitude = nil
+                        point.longitude = nil
+                    }
+                    keep(point)
+                }
                 point = nil
             case ("Time", "Trackpoint"): point?.time = date(text) ?? .distantPast
             case ("LatitudeDegrees", "Position"): point?.latitude = Self.number(text)

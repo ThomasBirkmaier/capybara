@@ -67,6 +67,23 @@ nonisolated public enum PlanEditor {
         return plans
     }
 
+    /// Sets the AMRAP flag of `plans[index]`, or of every row for a `nil` index (the wheel
+    /// sheet's switch, issue #1096); every other field is untouched. `nil` when `index` is out of
+    /// bounds or there are no rows.
+    public static func settingAMRAP(in plans: [SetPlan], at index: Int?, to isOn: Bool) -> [SetPlan]? {
+        let rows: Range<Int>
+        if let index {
+            guard plans.indices.contains(index) else { return nil }
+            rows = index..<(index + 1)
+        } else {
+            guard !plans.isEmpty else { return nil }
+            rows = plans.indices
+        }
+        var plans = plans
+        for row in rows { plans[row].isAMRAP = isOn }
+        return plans
+    }
+
     /// "+ Set": appends a copy of the last row's targets (including its AMRAP flag); `base` when
     /// `plans` is empty.
     public static func addingSet(to plans: [SetPlan], base: SetPlan) -> [SetPlan] {

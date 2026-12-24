@@ -5,13 +5,17 @@ import SwiftUI
 /// `surfaceRaised`; with one, the label in `tint` on a quiet wash of it (a caution, a zone, the
 /// accent text). A `success` tint reads as `successText` on `successTint`, since the plain green
 /// falls under 4.5:1 on its own wash in light mode; a `caution` tint reads as `cautionText` on
-/// the caution wash, since `caution` is a fill. `CapyChip` stays the label chip.
+/// the caution wash, since `caution` is a fill. A `fill` (a zone color, `destructive`) reads as
+/// `ink` on that color at 22 %, since those colors fall under 4.5:1 as text on their own wash in
+/// light mode. `CapyChip` stays the label chip.
 struct CapyTag: View {
     let label: String
     /// nil: the neutral tag.
     var tint: Color?
     /// Optional leading status dot ("3 gekoppelt").
     var dot: Color?
+    /// A fill color that isn't a text color (a zone, `destructive`): the label stays `ink`.
+    var fill: Color?
 
     var body: some View {
         HStack(spacing: CapyTheme.space4) {
@@ -22,7 +26,7 @@ struct CapyTag: View {
                     .accessibilityHidden(true)
             }
             Text(label)
-                .lineLimit(1)
+                .capySingleLine(wrapsTo: 2)
         }
         .font(.capyTag)
         .foregroundStyle(labelColor)
@@ -43,12 +47,14 @@ struct CapyTag: View {
     }
 
     private var labelColor: Color {
+        if fill != nil { return CapyTheme.ink }
         guard let tint else { return CapyTheme.muted }
         if isSuccess { return CapyTheme.successText }
         return isCaution ? CapyTheme.cautionText : tint
     }
 
     private var wash: Color {
+        if let fill { return fill.opacity(0.22) }
         guard let tint else { return CapyTheme.surfaceRaised }
         return isSuccess ? CapyTheme.successTint : tint.opacity(0.14)
     }
@@ -57,13 +63,17 @@ struct CapyTag: View {
 /// Selectable filter chip (design language §6, issue #956), the ride library's category filter
 /// as a shared control: 34 pt tall (a full tap target when it `fillsWidth`), radius 10. Not
 /// selected: `surface` with a hairline edge and an `ink` label; selected: a `tint` wash, the
-/// label in `accentText` and semibold, no hairline.
+/// label in `accentText` and semibold, no hairline. A chip for a chart's line (`lineColor`)
+/// shows that line's color as a dot instead, on `surfaceRaised` with an `ink` label.
 struct CapyFilterChip: View {
     let title: String
     let isSelected: Bool
     /// Shares the row's width with its neighbours and is a full tap target tall, for a short
     /// row of scales such as Year / Month / Week.
     var fillsWidth = false
+    /// Issue #1094: a chip that switches a line of a chart on carries that line's color as a dot
+    /// while it is on, on a neutral raised fill instead of the accent wash.
+    var lineColor: Color?
     let action: () -> Void
 
     var body: some View {
@@ -73,25 +83,38 @@ struct CapyFilterChip: View {
             CapyHaptics.play(.toggle)
             action()
         } label: {
-            Text(title)
-                .font(.capyLabel)
-                .fontWeight(isSelected ? .semibold : nil)
-                .foregroundStyle(isSelected ? CapyTheme.accentText : CapyTheme.ink)
-                // A chip is one word or two: shrink in large type instead of breaking mid-word.
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.horizontal, fillsWidth ? CapyTheme.space8 : 13)
-                .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? CapyTheme.minTarget : 34)
-                .background(isSelected ? CapyTheme.tint : CapyTheme.surface, in: shape)
-                .overlay(
-                    shape.strokeBorder(
-                        isSelected ? Color.clear : CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth
-                    )
+            HStack(spacing: 6) {
+                if isSelected, let lineColor {
+                    Circle()
+                        .fill(lineColor)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(.capyLabel)
+                    .fontWeight(isSelected ? .semibold : nil)
+                    .foregroundStyle(isSelected && lineColor == nil ? CapyTheme.accentText : CapyTheme.ink)
+                    // A chip is one word or two: shrink in large type instead of breaking mid-word.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .padding(.horizontal, fillsWidth ? CapyTheme.space8 : 13)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? CapyTheme.minTarget : 34)
+            .background(selectedFill, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    isSelected ? Color.clear : CapyTheme.hairline, lineWidth: CapyTheme.hairlineWidth
                 )
-                .contentShape(shape)
+            )
+            .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var selectedFill: Color {
+        guard isSelected else { return CapyTheme.surface }
+        return lineColor == nil ? CapyTheme.tint : CapyTheme.surfaceRaised
     }
 }
 

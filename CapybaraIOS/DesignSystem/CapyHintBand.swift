@@ -26,7 +26,7 @@ struct CapyHintBand: View {
                 VStack(alignment: .leading, spacing: CapyTheme.space8) { buttons }
             }
             .font(.capyLabel.weight(.semibold))
-            .buttonStyle(.plain)
+            .buttonStyle(.capyPress)
         }
         .padding(CapyTheme.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)

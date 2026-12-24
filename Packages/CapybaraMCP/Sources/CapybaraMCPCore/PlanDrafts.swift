@@ -7,29 +7,82 @@ import Foundation
 /// block plan of 30–40 KB in every round was the largest repeated cost of a planning conversation.
 ///
 /// Kept in memory only, so the server still writes nothing but saved plans: after a restart Claude
-/// validates the plan once more. The id is derived from the plan's bytes, so the same plan always
-/// gets the same id.
+/// validates the plan once more. The id is derived from the plan's bytes (and a loaded block's
+/// baseline, #1140), so the same plan always gets the same id.
 public final class PlanDrafts {
-    private var plans: [String: Data] = [:]
+    /// Issue #1140: a draft is the working plan Claude patches and, for a revision `load_block`
+    /// loaded, every day as it was loaded (`baseline`, by `dayId`), so checking and saving send
+    /// only the days that differ (`effectivePlan`).
+    public struct Draft {
+        public var plan: Data
+        public var baseline: [String: JSONValue]?
+
+        public init(plan: Data, baseline: [String: JSONValue]? = nil) {
+            self.plan = plan
+            self.baseline = baseline
+        }
+    }
+
+    private var drafts: [String: Draft] = [:]
 
     public init() {}
 
-    /// Stores `plan` and returns its id, e.g. `draft-3f9a0c1b2d`.
-    public func store(_ plan: Data) -> String {
-        let digest = SHA256.hash(data: plan).map { String(format: "%02x", $0) }.joined()
+    /// Stores `plan` (with its `baseline`) and returns its id, e.g. `draft-3f9a0c1b2d`, from the
+    /// bytes of both.
+    public func store(_ plan: Data, baseline: [String: JSONValue]? = nil) -> String {
+        var bytes = plan
+        if let baseline { bytes.append(JSONValue.object(baseline).encoded()) }
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let id = "draft-" + digest.prefix(10)
-        plans[id] = plan
+        drafts[id] = Draft(plan: plan, baseline: baseline)
         return id
     }
 
-    /// The plan stored under `id`.
-    public func plan(_ id: String) throws(ExchangeError) -> Data {
+    /// The draft stored under `id`.
+    public func draft(_ id: String) throws(ExchangeError) -> Draft {
         let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let plan = plans[trimmed] { return plan }
+        if let draft = drafts[trimmed] { return draft }
         throw ExchangeError("""
             Unknown draft "\(trimmed)" (the server may have restarted). Pass the whole plan to validate_plan \
-            once more; it returns a new draft id.
+            once more (or load the block again with load_block); it returns a new draft id.
             """)
+    }
+
+    /// The working plan stored under `id`.
+    public func plan(_ id: String) throws(ExchangeError) -> Data {
+        try draft(id).plan
+    }
+
+    /// What `validate_plan` checks and `save_plan` saves of `draft`: the plan itself, or for a
+    /// revision with a baseline only the days that differ from it. An unchanged day leaves; a
+    /// changed one keeps `dayId`, `checksum` and the fields that changed (`exercises` and `cycling`
+    /// whole, as the format replaces them whole), and a `note` or `startTime` the baseline had and
+    /// the draft dropped or set to null becomes `""` (deleted). A day with `remove` true keeps only `dayId`,
+    /// `checksum` and `remove`; a new day (without `dayId`) goes as it is.
+    public static func effectivePlan(_ draft: Draft) -> Data {
+        guard let baseline = draft.baseline, let plan = try? JSONValue.decode(draft.plan),
+              case .object(var members) = plan, case .array(let days)? = members["days"] else { return draft.plan }
+        members["days"] = .array(days.compactMap { effectiveDay($0, baseline: baseline) })
+        return JSONValue.object(members).encoded()
+    }
+
+    private static func effectiveDay(_ day: JSONValue, baseline: [String: JSONValue]) -> JSONValue? {
+        guard case .object(let fields) = day, let id = fields["dayId"]?.stringValue,
+              case .object(let base)? = baseline[id] ?? baseline[id.uppercased()] else { return day }
+        if fields["remove"]?.boolValue == true {
+            return .compact(["dayId": .string(id), "checksum": fields["checksum"] ?? .null, "remove": true])
+        }
+        guard fields != base else { return nil }
+        var changed: [String: JSONValue] = ["dayId": .string(id)]
+        if let checksum = fields["checksum"] { changed["checksum"] = checksum }
+        for (key, value) in fields where key != "dayId" && key != "checksum" && value != base[key] {
+            changed[key] = value
+        }
+        // Dropped or set to null: the revision reads a null as "stays", so it goes as "" (deleted).
+        for key in ["note", "startTime"] where base[key] != nil && (fields[key] ?? .null).isNull {
+            changed[key] = ""
+        }
+        return .object(changed)
     }
 }
 

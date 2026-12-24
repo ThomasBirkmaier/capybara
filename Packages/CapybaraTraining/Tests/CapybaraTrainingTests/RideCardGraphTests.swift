@@ -172,25 +172,6 @@ struct RideCardGraphTests {
         #expect(RideCardGraph.heartRateScale(zones: [], targets: [.init(50, 192)], columns: []) == 50...200)
     }
 
-    // MARK: - Next segment
-
-    @Test("The hint names the time to the next segment and its power, none at the end or without power")
-    func sr_7a5b76e5_ak_g9fg_nextSegment() {
-        let segments = [
-            segment(600, watts: 140), segment(0, watts: 999), segment(240, watts: 250), segment(180, watts: nil)
-        ]
-        let planned = segments.map(\.seconds)
-        let early = RideTimeline.position(planned: planned, skips: [], at: 451.5)
-        #expect(RideCardGraph.nextSegment(segments, position: early)
-            == .init(seconds: 149, power: TargetCorridor.Range(237.5, 262.5), planned: .init(250, 250)))
-        let beforeFree = RideTimeline.position(planned: planned, skips: [], at: 700)
-        #expect(RideCardGraph.nextSegment(segments, position: beforeFree) == nil)
-        let last = RideTimeline.position(planned: [600], skips: [], at: 100)
-        #expect(RideCardGraph.nextSegment([segment(600, watts: 140)], position: last) == nil)
-        let done = RideTimeline.position(planned: planned, skips: [], at: 2000)
-        #expect(RideCardGraph.nextSegment(segments, position: done) == nil)
-    }
-
     // MARK: - Cadence spread
 
     @Test("The spread counts every cadence above 0 since the segment started, one column per rpm")

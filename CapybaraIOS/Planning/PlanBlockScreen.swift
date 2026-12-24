@@ -10,7 +10,8 @@ struct PlanDayRoute: Identifiable, Hashable {
 
 /// One block in the planner — the running block or a draft, editable at any time (issue #515):
 /// a card per week with day rows under the week's title and menu (issue #1034: cards like Ride ›
-/// All rides, each session with the week strip's mark; issue #516: the weeks are created from
+/// All rides, each session with the week strip's mark; issue #1068: by date, done ones with a
+/// muted title; issue #516: the weeks are created from
 /// week 1 and the block's form, not per cycle). Tapping a planned day opens the plan editor;
 /// finished or skipped days open their training log like everywhere else (no re-planning of done
 /// units). The toolbar menu edits, closes or deletes the block; weeks not rolled out yet (#499)
@@ -28,41 +29,27 @@ struct PlanBlockScreen: View {
     // Issue #465: the ride half of the block.
     @State private var ridePick: RidePickRequest?
     @State private var rideToRemove: TrainingDay?
-    @State private var rideWeekID: UUID?
 
-    private var block: TrainingBlock? { blocks.first { $0.id == blockID } }
+    /// None while a plan import changes the block below a started session (issue #1114).
+    private var block: TrainingBlock? {
+        router.blockBeingImported == blockID ? nil : blocks.first { $0.id == blockID }
+    }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            // Issue #1034: cards on the ground like Ride › All rides, not a system list.
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
-                    if let block {
-                        PlanBlockStatusSection(block: block)
-                        if hasRides(block) {
-                            CapyCard {
-                                RideWeekScaleCard(
-                                    cycles: block.sortedCycles, selectedID: $rideWeekID
-                                ) { cycle, percent in
-                                    RideBlockPlanner.setScale(percent, on: cycle, context: modelContext)
-                                }
-                            }
-                        }
-                        let marks = BlockDayMark.marks(block: block, hasEnded: hasEnded(block))
-                        ForEach(block.sortedCycles) { cycle in
-                            cycleSection(cycle, in: block, marks: marks)
-                                .id(cycle.id)
-                        }
+        // Issue #1034: cards on the ground like Ride › All rides, not a system list.
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
+                if let block {
+                    PlanBlockStatusSection(block: block)
+                    let marks = BlockDayMark.marks(block: block, hasEnded: hasEnded(block))
+                    ForEach(block.sortedCycles) { cycle in
+                        cycleSection(cycle, in: block, marks: marks)
                     }
                 }
-                .padding(.horizontal, CapyTheme.screenMargin)
-                .padding(.top, CapyTheme.space16)
-                .padding(.bottom, CapyTheme.sectionGap)
             }
-            .onChange(of: rideWeekID) { _, id in
-                guard let id else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .top) }
-            }
+            .padding(.horizontal, CapyTheme.screenMargin)
+            .padding(.top, CapyTheme.space16)
+            .padding(.bottom, CapyTheme.sectionGap)
         }
         .background(CapyTheme.background)
         .navigationTitle(block.map { $0.name.isEmpty ? String(localized: "Block") : $0.name }
@@ -86,40 +73,9 @@ struct PlanBlockScreen: View {
         .sheet(item: $ridePick) { request in
             RidePickerSheet(request: request)
         }
-        .confirmationDialog(
-            "Remove “\(rideToRemove?.rideName ?? "")”?",
-            isPresented: Binding(get: { rideToRemove != nil }, set: { if !$0 { rideToRemove = nil } }),
-            titleVisibility: .visible,
-            presenting: rideToRemove
-        ) { day in
-            Button("Remove ride", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                RideBlockPlanner.removeRide(day, context: modelContext)
-                rideToRemove = nil
-            }
-        } message: { _ in
-            Text("The ride is taken out of this week.")
-        }
-        .confirmationDialog(
-            "Delete week “\(cycleToDelete?.name ?? "")”?",
-            isPresented: Binding(get: { cycleToDelete != nil }, set: { if !$0 { cycleToDelete = nil } }),
-            titleVisibility: .visible,
-            presenting: cycleToDelete
-        ) { cycle in
-            Button("Delete week", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                delete(cycle)
-            }
-        } message: { _ in
-            Text("All days and exercises of this week are deleted.")
-        }
     }
 
     // MARK: - Day rows
-
-    private func hasRides(_ block: TrainingBlock) -> Bool {
-        block.allDays.contains(where: \.isCycling)
-    }
 
     /// Whether the block has ended (closed, or left open when a later one started), which moves
     /// what counts as missed from "before today" to "before its last session" (issue #1034).
@@ -143,7 +99,16 @@ struct PlanBlockScreen: View {
                 onAddRide: { ridePick = .add(cycleID: cycle.id) },
                 onDelete: { cycleToDelete = cycle }
             )
-            let days = cycle.sortedDays
+            // Issue #1098: asked at the week's menu, not over the whole page.
+            .rowConfirmation(Text("Delete week “\(cycle.name)”?"), pending: $cycleToDelete, for: cycle) {
+                Button("Delete week", role: .destructive) {
+                    CapyHaptics.play(.deleteConfirmed)
+                    delete(cycle)
+                }
+            } message: {
+                Text("Its days and exercises go for good.")
+            }
+            let days = cycle.daysByDate
             if !days.isEmpty {
                 CapyRowGroup {
                     ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
@@ -194,6 +159,17 @@ struct PlanBlockScreen: View {
                 Label("Remove ride", systemImage: "trash")
             }
         }
+        // Issue #1098: asked at the ride's row.
+        .rowConfirmation(Text("Remove “\(day.rideName)”?"), pending: $rideToRemove, for: day) {
+            Button("Remove ride", role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                RideBlockPlanner.removeRide(day, context: modelContext)
+                    .forEach { calendarSync.removeEvent(identifier: $0) }
+                rideToRemove = nil
+            }
+        } message: {
+            Text("It's taken out of this week.")
+        }
     }
 
     /// A strength day: the week strip's mark (issue #1034) and the weekday with its main lifts
@@ -206,9 +182,10 @@ struct PlanBlockScreen: View {
             HStack(spacing: CapyTheme.space12) {
                 CapySessionRowMark(isCycling: false, mark: mark)
                 // Issue #1005: the title alone, like the ride rows; VoiceOver reads the date.
+                // Issue #1068: a done day's title steps back, so the open ones stand out.
                 Text(verbatim: day.strengthRowTitle)
                     .font(.capyRowTitle)
-                    .foregroundStyle(CapyTheme.ink)
+                    .foregroundStyle(mark == .done ? CapyTheme.muted : CapyTheme.ink)
                     .capySingleLine()
                     .frame(maxWidth: .infinity, alignment: .leading)
                 CapyRowChevron()
@@ -218,7 +195,7 @@ struct PlanBlockScreen: View {
             .accessibilityLabel(Text(verbatim: day.strengthRowTitle))
             .accessibilityValue(Text(verbatim: "\(CapySessionRowMark.spoken(mark)), \(Self.dateLine(day))"))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 
     /// The date, and the planned start time while the day is still planned (issue #942).

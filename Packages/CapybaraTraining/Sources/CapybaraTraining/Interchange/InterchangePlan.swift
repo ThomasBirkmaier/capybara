@@ -187,26 +187,65 @@ extension InterchangePlan {
     nonisolated public struct PlannedSet: Codable, Equatable, Sendable {
         /// Required for `target = reps`; absent (or 0) for `target = time`.
         public var reps: Int?
+        /// The target RPE; 0 when the file leaves it out (issue #1117): a lighter set, such as a
+        /// ramp-up row before the work sets, that the app doesn't count among the sets before.
         public var rpe: Double
-        /// kg: required for loaded accessories, the optional added weight for `bodyweightPlus`,
-        /// absent for main lifts and variations (their weight derives from the block 1RM).
+        /// kg: required for loaded accessories, the optional added weight for `bodyweightPlus`;
+        /// for main lifts and variations only on a row without RPE (else their weight derives
+        /// from the block 1RM and the RPE).
         public var weight: Double?
         /// Hold target in seconds — required (> 0) for `target = time`, absent otherwise.
         public var durationSeconds: Double?
         /// `reps` is then the minimum. Not allowed for `target = time`.
         public var isAMRAP: Bool?
+
+        public init(
+            reps: Int? = nil, rpe: Double, weight: Double? = nil, durationSeconds: Double? = nil, isAMRAP: Bool? = nil
+        ) {
+            self.reps = reps
+            self.rpe = rpe
+            self.weight = weight
+            self.durationSeconds = durationSeconds
+            self.isAMRAP = isAMRAP
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: PlannedSetKeys.self)
+            reps = try container.decodeIfPresent(Int.self, forKey: .reps)
+            rpe = try container.decodeIfPresent(Double.self, forKey: .rpe) ?? 0
+            weight = try container.decodeIfPresent(Double.self, forKey: .weight)
+            durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+            isAMRAP = try container.decodeIfPresent(Bool.self, forKey: .isAMRAP)
+        }
+
+        /// Leaves `rpe` out for a row without one, as the file writes it.
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: PlannedSetKeys.self)
+            try container.encodeIfPresent(reps, forKey: .reps)
+            if rpe != 0 { try container.encode(rpe, forKey: .rpe) }
+            try container.encodeIfPresent(weight, forKey: .weight)
+            try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+            try container.encodeIfPresent(isAMRAP, forKey: .isAMRAP)
+        }
     }
+}
+
+/// The keys of `InterchangePlan.PlannedSet`, outside it to keep the nesting flat.
+nonisolated private enum PlannedSetKeys: String, CodingKey {
+    case reps, rpe, weight, durationSeconds, isAMRAP
 }
 
 extension InterchangePlan.PlannedSet {
     /// The row as the app stores it (`SetPlan`): reps only for reps targets, a duration only for
-    /// timed ones, no weight for 1RM-planned lifts or plain bodyweight work, AMRAP only on reps.
+    /// timed ones, no weight for plain bodyweight work or for a 1RM-planned row with an RPE (its
+    /// weight derives from the block 1RM; a row without RPE keeps its kg, issue #1117), AMRAP only
+    /// on reps.
     nonisolated public func setPlan(target: SetTarget, load: SetLoad, plansAgainstOneRepMax: Bool) -> SetPlan {
         let isTime = target == .time
         return SetPlan(
             reps: isTime ? 0 : (reps ?? 0),
             rpe: rpe,
-            weight: plansAgainstOneRepMax || load == .bodyweight ? nil : weight,
+            weight: (plansAgainstOneRepMax && rpe > 0) || load == .bodyweight ? nil : weight,
             durationSeconds: isTime ? durationSeconds : nil,
             isAMRAP: !isTime && isAMRAP == true
         )

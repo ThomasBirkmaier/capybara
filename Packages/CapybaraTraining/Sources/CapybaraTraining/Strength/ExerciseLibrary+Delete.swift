@@ -7,6 +7,10 @@ extension ExerciseLibrary {
     /// `PlannedExercise.displayName` falls back to the stored name), and its own 1RM entries leave
     /// the athlete's 1RM history. Nothing is deleted when the rows can't be read (review L25), so
     /// no past block loses the name. Returns whether the exercise was deleted.
+    ///
+    /// Sets logged for it in place of a planned exercise stay its own (issue #1114): the slot
+    /// notes how they were measured (`deletedExerciseMeasure`), and with that they count for
+    /// nobody; the planned exercise stays the plan, for the weeks and blocks copied from it.
     @discardableResult
     public static func delete(_ exercise: Exercise, context: ModelContext) -> Bool {
         guard let planned = try? context.fetch(FetchDescriptor<PlannedExercise>()),
@@ -14,7 +18,12 @@ extension ExerciseLibrary {
         else { return false }
         for slot in planned
         where slot.exercise?.id == exercise.id || slot.loggedExercise?.id == exercise.id {
-            if slot.exerciseNameSnapshot.isEmpty, let name = slot.effectiveExercise?.name {
+            if slot.effectiveExercise?.id == exercise.id {
+                slot.exerciseNameSnapshot = exercise.name
+                if slot.loggedSets.contains(where: \.holdsRecordedValue) {
+                    slot.deletedExerciseMeasure = DeletedExerciseMeasure(exercise)
+                }
+            } else if slot.exerciseNameSnapshot.isEmpty, let name = slot.effectiveExercise?.name {
                 slot.exerciseNameSnapshot = name
             }
         }
@@ -23,5 +32,12 @@ extension ExerciseLibrary {
         context.delete(exercise)
         context.saveChanges()
         return true
+    }
+
+    /// How many recorded sets were logged for `exercise`: after a delete they keep its name but
+    /// count for no exercise any more. The question before a delete names them.
+    public static func recordedSetCount(of exercise: Exercise, in slots: [PlannedExercise]) -> Int {
+        slots.filter { $0.effectiveExercise?.id == exercise.id }
+            .reduce(0) { $0 + $1.loggedSets.count(where: \.holdsRecordedValue) }
     }
 }

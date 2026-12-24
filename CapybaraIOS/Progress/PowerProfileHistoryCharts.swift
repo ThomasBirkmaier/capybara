@@ -26,9 +26,9 @@ struct PowerProfileHistoryCharts: View {
 
     var body: some View {
         VStack(spacing: CapyTheme.rowGap) {
-            card(.threshold, title: "FTP · W", accessibility: "FTP over time")
-            card(.map, title: "MAP · W", accessibility: "MAP over time")
-            card(.thresholdHeartRate, title: "LTHR · bpm", accessibility: "LTHR over time")
+            card(.threshold, title: "FTP", accessibility: "FTP over time")
+            card(.map, title: "MAP", accessibility: "MAP over time")
+            card(.thresholdHeartRate, title: "LTHR", accessibility: "LTHR over time")
             aerobicCard
         }
     }
@@ -42,12 +42,12 @@ struct PowerProfileHistoryCharts: View {
 
     @ViewBuilder
     private var aerobicCard: some View {
-        if let aerobicHeartRate, let first = heartRatePoints.first, let last = heartRatePoints.last {
+        if let aerobicHeartRate, let domain = Self.timeAxis(heartRatePoints.map(\.date)) {
+            // The unit stands at the axis, top right, not in the title (design language, "Charts").
             StatsChartCard(
-                "Aerobic power · W",
+                "Aerobic power", unit: "W",
                 info: ["The power you hold at \(aerobicHeartRate) bpm, from the steady parts of 12 weeks of rides."]
             ) {
-                let upper = max(last.date, Date(), first.date.addingTimeInterval(86_400))
                 let trend = SmoothedTrend.segments(heartRatePoints.map {
                     SmoothedTrend.Reading(date: $0.date, value: Double($0.aerobicWatts))
                 })
@@ -61,8 +61,8 @@ struct PowerProfileHistoryCharts: View {
                             .foregroundStyle(StatsChartStyle.dayDot)
                     }
                 }
-                .chartXScale(domain: first.date...upper)
-                .chartXAxis { StatsChartStyle.quietAxis }
+                .chartXScale(domain: domain)
+                .chartXAxis { StatsChartStyle.dateAxis(domain) }
                 .chartYScale(domain: StatsChartScale.valueDomain(values))
                 .chartYAxis { StatsChartStyle.quietAxis }
                 .chartReadout(Date.self) { date in
@@ -78,9 +78,9 @@ struct PowerProfileHistoryCharts: View {
                     ])
                 }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
+                    StatsLegendRow {
                         if !trend.isEmpty {
-                            StatsLegendKey(kind: .trend(band: true), label: String(localized: "Trend"))
+                            StatsLegendKey(kind: .trend(band: true), label: trendLabel, color: CapyTheme.ride)
                         }
                         StatsLegendKey(kind: .dayDots, label: String(localized: "Single days"))
                     }
@@ -100,27 +100,26 @@ struct PowerProfileHistoryCharts: View {
         let estimates = value == .thresholdHeartRate && !timeline.usesThresholdHeartRate
             ? [] : timeline.estimates(of: value)
         let axisLabel = value == .thresholdHeartRate ? "bpm" : "Watts"
+        let unit = value == .thresholdHeartRate ? "bpm" : "W"
         let entered = timeline.enteredValues(of: value)
         let fromHeartRate = value == .threshold ? heartRateEstimates : []
         let dates = estimates.map(\.date) + entered.map(\.date) + fromHeartRate.map(\.date)
-        StatsChartCard(title, info: dates.isEmpty ? [] : info(value)) {
-            if let first = dates.min(), let last = dates.max() {
-                let upper = max(last, Date(), first.addingTimeInterval(86_400))
-                let steps = Self.steps(entered, until: upper)
+        StatsChartCard(title, unit: dates.isEmpty ? nil : unit, info: dates.isEmpty ? [] : info(value)) {
+            if let domain = Self.timeAxis(dates) {
+                let steps = Self.steps(entered, until: Date())
                 let trend = SmoothedTrend.segments(estimates.map {
                     SmoothedTrend.Reading(date: $0.date, value: Double($0.amount))
                 })
                 let amounts = (estimates + entered + fromHeartRate).map { Double($0.amount) }
                     + trend.joined().flatMap { sample in [sample.low, sample.high] }
-                let unit = value == .thresholdHeartRate ? "bpm" : "W"
                 Chart {
                     StatsTrendMarks.trend(trend, color: CapyTheme.ride, formatted: { "\(Int($0.rounded())) \(unit)" })
                     dots(estimates, axisLabel: axisLabel, color: StatsChartStyle.dayDot)
                     dots(fromHeartRate, axisLabel: axisLabel, color: StatsChartStyle.otherDot)
                     enteredMarks(steps, axisLabel: axisLabel)
                 }
-                .chartXScale(domain: first...upper)
-                .chartXAxis { StatsChartStyle.quietAxis }
+                .chartXScale(domain: domain)
+                .chartXAxis { StatsChartStyle.dateAxis(domain) }
                 .chartYScale(domain: StatsChartScale.valueDomain(amounts))
                 .chartYAxis { StatsChartStyle.quietAxis }
                 .chartReadout(Date.self) {
@@ -128,7 +127,9 @@ struct PowerProfileHistoryCharts: View {
                 }
                 .chartLegend(position: .bottom, alignment: .leading, spacing: 8) {
                     StatsLegendRow {
-                        if !trend.isEmpty { StatsLegendKey(kind: .trend(band: true), label: trendLabel) }
+                        if !trend.isEmpty {
+                            StatsLegendKey(kind: .trend(band: true), label: trendLabel, color: CapyTheme.ride)
+                        }
                         if !estimates.isEmpty { StatsLegendKey(kind: .dayDots, label: estimatedLabel) }
                         if !fromHeartRate.isEmpty { StatsLegendKey(kind: .otherDots, label: heartRateLabel) }
                         if !entered.isEmpty { StatsLegendKey(kind: .reference, label: enteredLabel) }
@@ -145,7 +146,8 @@ struct PowerProfileHistoryCharts: View {
     @ViewBuilder
     private func emptyNote(_ value: PowerProfile.Value) -> some View {
         if value == .thresholdHeartRate {
-            StatsEmptyNote("Enter your LTHR in the power profile to see it over time.")
+            // Issue #1098: the note opens the power profile, where the LTHR is entered.
+            PowerProfileLink(String(localized: "Enter your LTHR to see it over time."))
         } else {
             StatsEmptyNote("Ride with power, or enter a value, to see it over time.")
         }
@@ -249,16 +251,22 @@ struct PowerProfileHistoryCharts: View {
         points.map { (date: $0.date, value: Double($0.amount)) }
     }
 
-    /// The entered values as steps, the last one carried to `upper` so a single entry still
+    /// The time axis from the first of `dates` to today, padded as on a lift's charts: a mark stands
+    /// in the middle of its day, which lies past "now" all morning. Nil without dates.
+    private static func timeAxis(_ dates: [Date]) -> ClosedRange<Date>? {
+        dates.isEmpty ? nil : ExerciseHistory.dateDomain(dates: dates + [Date()])
+    }
+
+    /// The entered values as steps, the last one carried to `today` so a single entry still
     /// draws a line.
-    private static func steps(_ entered: [PowerProfileTimeline.ChartPoint], until upper: Date) -> [Step] {
+    private static func steps(_ entered: [PowerProfileTimeline.ChartPoint], until today: Date) -> [Step] {
         let changes = entered.map { Step(date: $0.date, amount: $0.amount, isChange: true) }
-        guard let last = entered.last, last.date < upper else { return changes }
-        return changes + [Step(date: upper, amount: last.amount, isChange: false)]
+        guard let last = entered.last, last.date < today else { return changes }
+        return changes + [Step(date: today, amount: last.amount, isChange: false)]
     }
 }
 
-/// One point of the entered step line; the carried point at the chart's end isn't a change.
+/// One point of the entered step line; the carried point of today isn't a change.
 private struct Step {
     let date: Date
     let amount: Int

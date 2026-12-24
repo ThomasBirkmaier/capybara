@@ -27,27 +27,33 @@ nonisolated public enum WeightSuggestion {
     }
 
     /// Midpoint working weight = 1RM × %1RM(reps, RPE) under `curve` (the athlete's
-    /// `LoadCurve`, issue #734; the chart by default). Returns 0 when inputs are unusable.
-    static func midpoint(oneRM: Double, reps: Int, targetRPE: Double, curve: LoadCurve = .standard) -> Double {
+    /// `LoadCurve`, issue #734; the chart by default), for a set after `priorSets` sets of the
+    /// same exercise that day (issue #1091: the same RPE later in the day means less weight).
+    /// Returns 0 when inputs are unusable.
+    static func midpoint(
+        oneRM: Double, reps: Int, targetRPE: Double, curve: LoadCurve = .standard, priorSets: Int = 0
+    ) -> Double {
         guard oneRM > 0, reps > 0 else { return 0 }
-        return oneRM * curve.fraction(reps: reps, rpe: targetRPE)
+        return oneRM * curve.fraction(reps: reps, rpe: targetRPE, priorSets: priorSets)
     }
 
     /// Suggested (min, mid, max) range, each value snapped to the nearest loadable weight
     /// (`increment` = the user's smallest plate step, e.g. 2.5 kg). Returns nil when no 1RM is
     /// available or inputs are unusable (caller falls back to manual / free entry). A row without
     /// a target RPE (0) gets no range either: `RPETable` would read it as RPE 6 and suggest a
-    /// weight for an effort nobody planned. `curve` is the lift's `LoadCurve` (issue #734).
+    /// weight for an effort nobody planned. `curve` is the lift's `LoadCurve` (issue #734);
+    /// `priorSets` the sets of the same exercise before this one that day (issue #1091).
     public static func range(
         oneRM: Double?,
         reps: Int,
         targetRPE: Double,
         bandPercent: Double = defaultBandPercent,
         increment: Double = plateIncrement,
-        curve: LoadCurve = .standard
+        curve: LoadCurve = .standard,
+        priorSets: Int = 0
     ) -> Range? {
         guard let oneRM, oneRM > 0, reps > 0, targetRPE > 0 else { return nil }
-        let mid = midpoint(oneRM: oneRM, reps: reps, targetRPE: targetRPE, curve: curve)
+        let mid = midpoint(oneRM: oneRM, reps: reps, targetRPE: targetRPE, curve: curve, priorSets: priorSets)
         guard mid > 0 else { return nil }
         return Range(
             min: rounded(mid * (1 - bandPercent), to: increment),

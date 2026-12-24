@@ -17,7 +17,11 @@ public struct ExchangeStatus {
     static let reportCharacters = 2_000
 
     /// `coachedAthletes` (issue #579): the coached athletes' folders, listed in the own status.
-    public func status(coachedAthletes: [String] = []) throws(ExchangeError) -> JSONValue {
+    /// `attention` (issue #1072): the points a coach would bring up now (`ExchangeQueries.attention`),
+    /// from the export this status read.
+    public func status(
+        coachedAthletes: [String] = [], attention: (ExchangeData) -> JSONValue = { _ in .null }
+    ) throws(ExchangeError) -> JSONValue {
         let data = try folder.load()
         let context = data.context
         let imported = planFiles(in: [
@@ -59,6 +63,7 @@ public struct ExchangeStatus {
             "importedPlanCount": .integer(imported.count),
             "rejectedPlans": .array(rejectedEntries),
             "rejectedPlanCount": .integer(rejected.count),
+            "attention": attention(data),
             "hint": .text(hint)
         ]
         return .compact(members)

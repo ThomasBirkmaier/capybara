@@ -1540,6 +1540,9 @@ struct SessionLogStoreTests {
         let set = try #require(exercise.sortedLoggedSets.first)
         set.reps = 15
         #expect(set.weight == 0)
+        // Review 20: an open row's reps are the plan's; only the check-off makes it performed.
+        #expect(set.isSkipped)
+        set.completedAt = Date()
 
         #expect(!set.isSkipped)
         #expect(exercise.performedSets.map(\.id) == [set.id])
@@ -1841,6 +1844,34 @@ struct SessionLogStoreTests {
 
         #expect(outcome.didReactivate)
         #expect(fixture.day.status == .skipped)
+    }
+
+    @Test("Issue #1117: a main lift's lighter row without RPE shows its kg, no RPE, and logs without one")
+    func sr_255d032c_ak_zc34_lighterRowLogsWithoutRPE() throws {
+        let fixture = try makeFixture()
+        fixture.squatExercise.updateSetPlans([
+            SetPlan(reps: 5, rpe: 0, weight: 60), SetPlan(reps: 5, rpe: 8), SetPlan(reps: 5, rpe: 8)
+        ])
+        fixture.curlExercise.updateSetPlans(Array(repeating: SetPlan(reps: 10, rpe: 0, weight: 20), count: 2))
+        let store = SessionLogStore()
+        let ctx = fixture.makeContext()
+        store.materializeSets(for: fixture.day, in: ctx)
+        let ramp = try #require(fixture.squatExercise.sortedLoggedSets.first)
+
+        let values = store.model.pendingValues(for: ramp, exercise: fixture.squatExercise, suggestion: nil)
+        #expect(values.weight == 60)
+        #expect(values.rpe == 0)
+        _ = store.toggleCompleted(ramp, exercise: fixture.squatExercise, day: fixture.day, in: ctx)
+        #expect(ramp.completedAt != nil)
+        #expect(ramp.weight == 60)
+        #expect(ramp.rpe == nil)
+        // The work set after it still starts at its planned RPE.
+        let work = try #require(fixture.squatExercise.sortedLoggedSets.dropFirst().first)
+        #expect(store.model.pendingValues(for: work, exercise: fixture.squatExercise, suggestion: nil).rpe == 8)
+
+        // An accessory row planned without RPE keeps the default of 8.
+        let curl = try #require(fixture.curlExercise.sortedLoggedSets.first)
+        #expect(store.model.pendingValues(for: curl, exercise: fixture.curlExercise, suggestion: nil).rpe == 8)
     }
 
     // MARK: - Skip exercise (issue #415)

@@ -234,10 +234,13 @@ struct OneRepMaxEstimateTests {
     @discardableResult
     private func train(
         _ store: Store, day: Int, _ exercise: Exercise? = nil, substitute: Exercise? = nil,
-        status: TrainingDayStatus = .completed, sets: [(Double, Int, Double?)]
+        status: TrainingDayStatus = .completed, ratedPerSet: Bool = false, sets: [(Double, Int, Double?)]
     ) -> TrainingDay {
         let trainingDay = TrainingDay()
         trainingDay.date = date(day)
+        // Logged in the app: started, each set checked off with its own seconds. Otherwise as an
+        // import writes it: never started, every set on a whole minute from noon.
+        if ratedPerSet { trainingDay.startedAt = date(day) }
         trainingDay.cycle = store.block.sortedCycles.first
         trainingDay.status = status
         store.context.insert(trainingDay)
@@ -253,11 +256,41 @@ struct OneRepMaxEstimateTests {
             set.weight = values.0
             set.reps = values.1
             set.rpe = values.2
-            set.completedAt = date(day)
+            set.completedAt = ratedPerSet ? date(day).addingTimeInterval(Double(index) * 150 + 17) : date(day)
             set.exercise = slot
             store.context.insert(set)
         }
         return trainingDay
+    }
+
+    /// Code review E4: two sessions on one calendar day with the same lift in the same slot. Both
+    /// start at midnight (planned and imported days do), so only the day's start and id keep
+    /// their sets apart; the order the store hands them out in must not change the measurements.
+    @Test("two sessions on one day give the same measurements in any order")
+    func sr_cb9bc84b_ak_s3xr_twoSessionsOneDay() {
+        let midnight = calendar.startOfDay(for: date(3))
+        func sets(_ dayID: String, started: Date?, weights: [Double]) -> [OneRepMaxEstimate.DoneSet] {
+            weights.enumerated().map { index, weight in
+                OneRepMaxEstimate.DoneSet(
+                    dayDate: midnight, slotOrder: 0, setIndex: index, weight: weight, reps: 5, rpe: 8,
+                    dayStartedAt: started, dayID: dayID
+                )
+            }
+        }
+        let morning = sets("B", started: midnight.addingTimeInterval(7 * 3_600), weights: [100, 100])
+        let evening = sets("A", started: midnight.addingTimeInterval(18 * 3_600), weights: [90, 100])
+        let one = OneRepMaxEstimate.measurements(morning + evening, calendar: calendar)
+        let shuffled: [OneRepMaxEstimate.DoneSet] = Array(evening.reversed()) + Array(morning.reversed())
+        let other = OneRepMaxEstimate.measurements(shuffled, calendar: calendar)
+        #expect(one == other)
+        // The morning's group comes first, the evening's sets stay together after it.
+        #expect(one.map(\.weight) == [100, 90, 100])
+        #expect(one.map(\.group) == [0, 1, 2])
+
+        let unstarted = sets("B", started: nil, weights: [100]) + sets("A", started: nil, weights: [90])
+        #expect(OneRepMaxEstimate.measurements(unstarted, calendar: calendar)
+            == OneRepMaxEstimate.measurements(Array(unstarted.reversed()), calendar: calendar))
+        #expect(OneRepMaxEstimate.measurements(unstarted, calendar: calendar).map(\.weight) == [90, 100])
     }
 
     @Test("equal sets in a row are one measurement, read from the first rated one")
@@ -287,6 +320,57 @@ struct OneRepMaxEstimateTests {
         #expect(measurements.map(\.weight) == [100, 110])
         #expect(measurements.map(\.rpe) == [7, 9])
         #expect(measurements.map(\.group) == [0, 1])
+    }
+
+    @Test("on a day rated set by set every rated set measures, read after the sets before it")
+    func sr_cb9bc84b_ak_m3cj_perSetDay() throws {
+        let store = try makeStore()
+        // A fresh 1RM of 120 kg: an unrated ramp-up, then five sets of five at RPE 8, each as the
+        // general fatigue plans it after the working sets before.
+        let curve = LoadCurve.standard
+        let weights = (0..<5).map { (120 * curve.fraction(reps: 5, rpe: 8, priorSets: $0) * 2).rounded() / 2 }
+        let day = train(store, day: 0, ratedPerSet: true, sets: [(60, 5, nil)] + weights.map { ($0, 5, 8) })
+        #expect(day.isRatedPerSet(calendar: calendar))
+        let measurements = OneRepMaxEstimate.measurements(for: store.lift, calendar: calendar)
+        #expect(measurements.map(\.weight) == weights)
+        // The unrated ramp-up set tires nothing: it isn't among the sets before.
+        #expect(measurements.map(\.priorSets) == [0, 1, 2, 3, 4])
+        #expect(measurements.map(\.group) == [0, 1, 2, 3, 4])
+        #expect(measurements.allSatisfy { $0.ratedPerSet && $0.sharedWith == 5 })
+        // Each set reads the 1RM of a fresh one: later sets at the same RPE aren't a weaker day.
+        let implied = measurements.map { exp($0.logValue) }
+        #expect(implied.allSatisfy { abs($0 / 120 - 1) < 0.01 })
+
+        // The same day as an imported record: equal sets in a row count once.
+        let imported = try makeStore()
+        train(imported, day: 0, sets: [(100, 5, 8), (100, 5, 8), (100, 5, 8)])
+        let rows = OneRepMaxEstimate.measurements(for: imported.lift, calendar: calendar)
+        #expect(rows.count == 1)
+        #expect(rows.first?.ratedPerSet == false)
+        // The record test reads every day as before #1091.
+        let groups = OneRepMaxEstimate.measurements(for: store.lift, reading: .groups, calendar: calendar)
+        #expect(groups.allSatisfy { $0.priorSets == 0 && !$0.ratedPerSet })
+    }
+
+    @Test("a day rated set by set counts about as much as one set")
+    func sr_cb9bc84b_ak_m3cj_dayWeighsAsOneSet() throws {
+        let perSet = (0..<5).map { index in
+            OneRepMaxEstimate.Measurement(
+                date: date(0), weight: 100 * LoadCurve.standard.fraction(reps: 5, rpe: 8, priorSets: index),
+                reps: 5, rpe: 8, group: index, priorSets: index, ratedPerSet: true, sharedWith: 5
+            )
+        }
+        let day = try #require(OneRepMaxEstimate.states(perSet, calendar: calendar).first)
+        let one = try #require(OneRepMaxEstimate.states(Array(perSet.prefix(1)).map { measurement in
+            var single = measurement
+            single.sharedWith = 1
+            return single
+        }, calendar: calendar).first)
+        #expect(abs(day.kilograms / 100 - 1) < 1e-6)
+        // Five sets of one day are surer than none, but never surer than one fresh set.
+        #expect(day.relativeDeviation >= one.relativeDeviation)
+        #expect(day.relativeDeviation < one.relativeDeviation * 1.5)
+        #expect(abs(perSet[1].error - perSet[1].setError * 5.0.squareRoot()) < 1e-12)
     }
 
     @Test("only completed days count, substituted slots count for the exercise done")
@@ -426,5 +510,77 @@ struct OneRepMaxEstimateTests {
         #expect(OneRMSource.estimated.exported == .projected)
         #expect(OneRMSource.projected.exported == .projected)
         #expect(OneRMSource.entered.exported == .entered)
+    }
+
+    @Test("Deleting an estimate taken over gives the block its own frozen 1RM back, not the history's")
+    func sr_01b3863b_ak_q85j_undoAdoptionToTheBlocksOwnValue() throws {
+        let store = try makeStore()
+        let old = StrengthSnapshot()
+        old.effectiveDate = date(0)
+        old.oneRepMaxes = [store.lift.id: 111.5]
+        old.profile = store.profile
+        store.context.insert(old)
+        store.block.plannedOneRepMaxes = [store.lift.id: 115]
+
+        let adopted = OneRepMax.adoptEstimate(
+            104, for: store.lift.id, profile: store.profile, snapshots: [old],
+            context: store.context, block: store.block, calendar: calendar, now: date(30)
+        )
+        #expect(store.block.plannedOneRepMaxes[store.lift.id] == 104)
+        OneRepMax.removeChangePoint(
+            for: store.lift.id, at: date(30), snapshots: [old, adopted], context: store.context,
+            blocks: [store.block], calendar: calendar
+        )
+        #expect(store.block.plannedOneRepMaxes[store.lift.id] == 115)
+        #expect(store.block.pinsBeforeAdoption.isEmpty)
+
+        // Two adoptions: deleting the newer one gives back the older one, then the frozen value.
+        let first = OneRepMax.adoptEstimate(
+            105, for: store.lift.id, profile: store.profile, snapshots: [old],
+            context: store.context, block: store.block, calendar: calendar, now: date(31)
+        )
+        let second = OneRepMax.adoptEstimate(
+            108, for: store.lift.id, profile: store.profile, snapshots: [old, first],
+            context: store.context, block: store.block, calendar: calendar, now: date(32)
+        )
+        OneRepMax.removeChangePoint(
+            for: store.lift.id, at: date(32), snapshots: [old, first, second], context: store.context,
+            blocks: [store.block], calendar: calendar
+        )
+        #expect(store.block.plannedOneRepMaxes[store.lift.id] == 105)
+        OneRepMax.removeChangePoint(
+            for: store.lift.id, at: date(31), snapshots: [old, first, second], context: store.context,
+            blocks: [store.block], calendar: calendar
+        )
+        #expect(store.block.plannedOneRepMaxes[store.lift.id] == 115)
+    }
+
+    @Test("Correcting an estimate taken over reaches the running block; deleting it then restores the frozen 1RM")
+    func sr_01b3863b_ak_vvrj_correctAdoptedValue() throws {
+        let store = try makeStore()
+        let old = StrengthSnapshot()
+        old.effectiveDate = date(0)
+        old.oneRepMaxes = [store.lift.id: 111.5]
+        old.profile = store.profile
+        store.context.insert(old)
+        store.block.plannedOneRepMaxes = [store.lift.id: 115]
+        let adopted = OneRepMax.adoptEstimate(
+            104, for: store.lift.id, profile: store.profile, snapshots: [old],
+            context: store.context, block: store.block, calendar: calendar, now: date(30)
+        )
+        let change = OneRepMax.OneRepMaxChange(date: date(30), kilograms: 104, source: .estimated)
+
+        OneRepMax.correct(
+            change, to: 106, at: date(31), for: store.lift.id, profile: store.profile,
+            snapshots: [old, adopted], context: store.context, blocks: [store.block], calendar: calendar
+        )
+        #expect(store.block.plannedOneRepMaxes[store.lift.id] == 106)
+
+        let snapshots = try store.context.fetch(FetchDescriptor<StrengthSnapshot>())
+        OneRepMax.removeChangePoint(
+            for: store.lift.id, at: date(31), snapshots: snapshots, context: store.context,
+            blocks: [store.block], calendar: calendar
+        )
+        #expect(store.block.plannedOneRepMaxes[store.lift.id] == 115)
     }
 }

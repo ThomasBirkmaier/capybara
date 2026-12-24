@@ -38,7 +38,7 @@ struct DeviceBatteryChip: View {
             .frame(minWidth: CapyTheme.minTarget, minHeight: CapyTheme.minTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Text(accessibilityText))
         .accessibilityHint(Text("Shows the battery levels"))
         .popover(isPresented: $showsDetails) {

@@ -93,7 +93,7 @@ struct AppearanceScreen: View {
             .background(CapyTheme.surface)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

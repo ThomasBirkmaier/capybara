@@ -81,6 +81,8 @@ nonisolated public struct InterchangeValidatedFocus: Equatable, Sendable {
 
     public var focus: AthleteFocus { plan.focus }
     public var noteChanged: Bool { Self.trimmed(previous?.note) != Self.trimmed(plan.focus.note) }
+    /// Issue #1146: whether the start day differs from the previous focus's.
+    public var startChanged: Bool { previous?.from != plan.focus.from }
 
     static func trimmed(_ text: String?) -> String? {
         guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
@@ -117,7 +119,7 @@ nonisolated public enum InterchangeFocusValidation: Equatable, Sendable {
 /// lift of the library, or appears twice; a weekly goal measured twice; a value outside its range
 /// (`liftRange` kg, `rideRange` W, weekly `rideHoursRange` h or `sessionsRange`); a floor above the
 /// goal. Warnings: a goal date in the past, a limited entry without a note, a focus identical to
-/// the current one.
+/// the current one, a start day (`from`) before today.
 nonisolated public enum InterchangeFocusValidator {
     public static let liftRange = 1.0...600.0
     public static let rideRange = 30.0...1_500.0
@@ -149,6 +151,13 @@ nonisolated public enum InterchangeFocusValidator {
             ))
         }
         let today = calendar.startOfDay(for: now)
+        if let from = focus.from, calendar.startOfDay(for: from) < today {
+            warnings.append(.warning(
+                .focusStartInPast, path: "focus.from",
+                "The focus's start day has already passed: it applies at once, and entries without "
+                    + "their own since count from that day."
+            ))
+        }
         checkLifts(
             focus.lifts, library: library, today: today, calendar: calendar, errors: &errors, warnings: &warnings
         )

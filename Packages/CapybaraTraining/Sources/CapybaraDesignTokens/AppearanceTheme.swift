@@ -4,15 +4,15 @@ import Foundation
 /// values are stored (`ThemePreference.storageKey`), so keep the case names stable. Lavender is
 /// the default and the scheme the app had before the choice existed.
 nonisolated public enum AppearanceTheme: String, CaseIterable, Hashable, Sendable {
-    /// Capybara's violet without the gradient; ride in rose.
+    /// Capybara's calm violet; ride in rose.
     case lavender
     /// Black and white, color only for data: strength blue, ride orange.
     case graphite
-    /// Cool petrol blue; ride in amber.
+    /// Glacier blue; ride in pale sand (issue #1131).
     case fjord
-    /// Calm forest green; ride in rust.
+    /// Lichen green; ride in clay (issue #1131).
     case moss
-    /// Warm signal orange; ride in blue.
+    /// Glowing orange; ride in pale slate blue (issue #1131).
     case ember
 
     /// The scheme a new install starts with, and the fallback for an unknown stored value.

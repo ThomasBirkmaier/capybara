@@ -366,3 +366,138 @@ extension BlockFormWeeksTests {
         ) == 0)
     }
 }
+
+// MARK: - Issue #1125: the same session in another week, moved and added sessions
+
+extension BlockFormWeeksTests {
+
+    private func days(of block: TrainingBlock, week: Int) -> [TrainingDay] {
+        block.sortedCycles.dropFirst(week - 1).first?.sortedDays ?? []
+    }
+
+    @Test("A change goes to the session in the same place, else on the same weekday; a ride doesn't shift it")
+    func sr_b4bb205b_ak_ws54_sameSessionInLaterWeeks() throws {
+        let fixture = try makeFormBlock(weeks: 3, deloadWeeks: [])
+        let block = fixture.block
+        let context = fixture.container.mainContext
+        BlockPlanner.expandPendingIterations(in: block, context: context, calendar: calendar)
+        let source = try #require(days(of: block, week: 1).first)
+        let weekTwoMonday = try #require(days(of: block, week: 2).first)
+        let weekThreeMonday = try #require(days(of: block, week: 3).first)
+
+        // A ride before Monday's session in week 2.
+        let ride = TrainingDay()
+        ride.sessionType = .cycling
+        ride.date = try #require(date(8))
+        ride.sortOrder = -1
+        context.insert(ride)
+        ride.cycle = weekTwoMonday.cycle
+        weekTwoMonday.cycle?.days.append(ride)
+        // Week 3's Monday session moved to Tuesday: no Monday, the same place.
+        weekThreeMonday.date = try #require(date(16))
+        try context.save()
+        #expect(PlanPropagation.targetDays(after: source).map(\.id) == [weekTwoMonday.id, weekThreeMonday.id])
+
+        // Week 2's two sessions swapped: Monday's session is the first one, now on Wednesday.
+        let weekTwoWednesday = try #require(days(of: block, week: 2).last)
+        weekTwoMonday.date = try #require(date(10))
+        weekTwoWednesday.date = try #require(date(8))
+        #expect(PlanPropagation.targetDays(after: source).first?.id == weekTwoMonday.id)
+
+        // Deleted: week 3 holds one strength session less, so none there is the same.
+        context.delete(weekThreeMonday)
+        try context.save()
+        #expect(PlanPropagation.targetDays(after: source).map(\.id) == [weekTwoMonday.id])
+    }
+
+    @Test("A change to the back-off sets reaches the back-off sets of later weeks, not the top set")
+    func sr_b4bb205b_ak_typj_secondSlotOfAnExercise() throws {
+        let fixture = try makeFormBlock(weeks: 2, deloadWeeks: [])
+        let block = fixture.block
+        let context = fixture.container.mainContext
+        let monday = try #require(days(of: block, week: 1).first)
+        let backOff = PlannedExercise()
+        backOff.exercise = fixture.squat
+        backOff.plannedSets = 3
+        backOff.plannedReps = 8
+        backOff.targetRPE = 7
+        backOff.sortOrder = 2
+        backOff.day = monday
+        monday.exercises.append(backOff)
+        context.insert(backOff)
+        try context.save()
+        BlockPlanner.expandPendingIterations(in: block, context: context, calendar: calendar)
+        #expect(backOff.occurrence == 1)
+
+        let helpers = PlanPropagation.Context(
+            exercise: { id in [fixture.row, fixture.curl, fixture.squat].first { $0.id == id } },
+            weightStep: { _ in 2.5 }
+        )
+        func squats() throws -> [PlannedExercise] {
+            try #require(days(of: block, week: 2).first).sortedExercises.filter { $0.exercise?.id == fixture.squat.id }
+        }
+        var log = PlanChangeLog()
+        log.record(.step(exerciseID: fixture.squat.id, field: .reps, index: 0, delta: 1), on: backOff.id, occurrence: 1)
+        #expect(PlanPropagation.apply(log, from: monday, context: context, using: helpers) == 1)
+        #expect(try squats().map { $0.resolvedSetPlans.map(\.reps) } == [[5, 5, 5], [9, 8, 8]])
+
+        var removal = PlanChangeLog()
+        removal.record(.removeExercise(exerciseID: fixture.squat.id), on: backOff.id, occurrence: 1)
+        PlanPropagation.apply(removal, from: monday, context: context, using: helpers)
+        try context.save()
+        #expect(try squats().map { $0.resolvedSetPlans.map(\.reps) } == [[5, 5, 5]])
+    }
+
+    @Test("Week 1's last session trained a week late doesn't move or stretch the weeks created after it")
+    func sr_fc5bbb90_ak_v1cn_weeksFromThePlannedDays() throws {
+        let fixture = try makeFormBlock(weeks: 4, deloadWeeks: [])
+        let block = fixture.block
+        let context = fixture.container.mainContext
+        let wednesday = try #require(days(of: block, week: 1).last)
+        wednesday.date = try #require(date(8))
+        try context.save()
+
+        BlockPlanner.expandPendingIterations(in: block, context: context, calendar: calendar)
+
+        #expect(block.sortedCycles.count == 4)
+        #expect(days(of: block, week: 2).map(\.date) == [date(8), date(10)].compactMap { $0 })
+        #expect(days(of: block, week: 4).map(\.date) == [date(22), date(24)].compactMap { $0 })
+    }
+
+    @Test("An added week starts after where the latest week's sessions were planned")
+    func sr_bafdec6c_ak_tygx_addWeekAfterThePlannedDays() throws {
+        let fixture = try makeFormBlock(weeks: 2, deloadWeeks: [])
+        let block = fixture.block
+        let context = fixture.container.mainContext
+        BlockPlanner.expandPendingIterations(in: block, context: context, calendar: calendar)
+        let wednesday = try #require(days(of: block, week: 2).last)
+        wednesday.date = try #require(date(15))
+        try context.save()
+
+        let added = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
+        #expect(added.sortedDays.map(\.date) == [date(15), date(17)].compactMap { $0 })
+    }
+
+    @Test("An added week leaves out an exercise added in the gym without planned sets and keeps notes")
+    func sr_bafdec6c_ak_vpzv_addWeekCopiesThePlan() throws {
+        let fixture = try makeFormBlock(weeks: 2, deloadWeeks: [])
+        let block = fixture.block
+        let context = fixture.container.mainContext
+        BlockPlanner.expandPendingIterations(in: block, context: context, calendar: calendar)
+        let monday = try #require(days(of: block, week: 2).first)
+        let extra = PlannedExercise()
+        extra.exercise = fixture.row
+        extra.plannedSets = 0
+        extra.sortOrder = 5
+        extra.day = monday
+        monday.exercises.append(extra)
+        context.insert(extra)
+        try planned(fixture.curl, inWeek: 2, of: block).note = "Slow"
+        try context.save()
+
+        let added = try #require(BlockPlanner.addCycle(to: block, context: context, calendar: calendar))
+        let addedMonday = try #require(added.sortedDays.first)
+        #expect(!addedMonday.exercises.contains { $0.exercise?.id == fixture.row.id })
+        #expect(addedMonday.exercises.first { $0.exercise?.id == fixture.curl.id }?.note == "Slow")
+    }
+}

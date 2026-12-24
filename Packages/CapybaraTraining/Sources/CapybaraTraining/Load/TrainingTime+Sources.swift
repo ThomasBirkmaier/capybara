@@ -81,31 +81,25 @@ import Foundation
     private static var cache: [Key: Split] = [:]
 
     static func split(of activity: ExternalActivity, seconds: Double, profile: PowerProfile) -> Split {
-        if let fingerprint = activity.fingerprint {
-            // Performance review H3: the stored seconds per watt and per beat give the same split
-            // without the series.
-            return Split(
-                intensity: TrainingTime.intensity(
-                    seconds: seconds, power: fingerprint.power, heartRate: fingerprint.heartRate,
-                    powerZones: TrainingZones.powerIntensityZones(profile: profile),
-                    heartRateZones: TrainingZones.heartRateIntensityZones(profile: profile)
-                ),
-                distanceMeters: nil
-            )
-        }
-        return resolve(id: activity.id, recording: (nil, nil), seconds: seconds, profile: profile) {
-            // Decoded here and dropped, not through `activity.series`, which would keep every
-            // activity's series in memory.
-            let series = activity.seriesData.flatMap(ActivitySeries.init(data:))
-            return Recorded(power: series?.power ?? [], heartRate: series?.heartRate ?? [], distance: nil)
-        }
+        // Performance review H3: the stored seconds per watt and per beat give the split without
+        // the series. Without a stored fingerprint yet, the one made once for all three caches
+        // (code review E7), so the split doesn't change when the stored one arrives.
+        let fingerprint = activity.fingerprint ?? RideFingerprintMemo.fingerprint(of: activity)
+        return Split(
+            intensity: TrainingTime.intensity(
+                seconds: seconds, power: fingerprint.power, heartRate: fingerprint.heartRate,
+                powerZones: TrainingZones.powerIntensityZones(profile: profile),
+                heartRateZones: TrainingZones.heartRateIntensityZones(profile: profile)
+            ),
+            distanceMeters: nil
+        )
     }
 
     static func split(of day: TrainingDay, seconds: Double, profile: PowerProfile) -> Split {
         let result = day.rideResult
         let recording = (startedAt: result?.startedAt, finishedAt: result?.finishedAt)
         return resolve(id: day.id, recording: recording, seconds: seconds, profile: profile) {
-            let samples = day.rideSamples
+            let samples = day.rideSamplesReadOnce
             return Recorded(
                 power: samples?.power ?? [], heartRate: samples?.heartRate ?? [], distance: samples?.distanceMeters
             )

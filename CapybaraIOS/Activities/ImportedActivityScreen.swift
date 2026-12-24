@@ -41,33 +41,43 @@ struct ImportedActivityScreen: View {
             }
         }
         .background(CapyTheme.background)
-        .navigationTitle(activity?.displayName ?? "")
+        // Issue #1099: the bar shows the name only once the page's own title has scrolled away.
+        .capyCollapsingTitle(activity?.displayName ?? "", collapses: activity != nil)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if activity != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        // Issue #1116 (review F9): a file that named no sport is most often a ride.
+                        if activity?.canCountAsRide == true {
+                            Button {
+                                countAsRide()
+                            } label: {
+                                Label("Count as ride", systemImage: "bicycle")
+                            }
+                        }
                         Button(role: .destructive) {
                             confirmsDelete = true
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
                     } label: {
-                        Label("More", systemImage: "ellipsis.circle")
+                        Label("More", systemImage: "ellipsis")
+                    }
+                    // Issue #1098: the question hangs on the menu that asked it.
+                    .confirmationDialog(
+                        "Delete this activity?", isPresented: $confirmsDelete, titleVisibility: .visible
+                    ) {
+                        Button("Delete", role: .destructive) {
+                            CapyHaptics.play(.deleteConfirmed)
+                            delete()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("The file you imported it from stays where it is.")
                     }
                 }
             }
-        }
-        .confirmationDialog(
-            "Delete this activity?", isPresented: $confirmsDelete, titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                delete()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It's removed from Capybara. The file you imported it from stays where it is.")
         }
         .onAppear {
             analyze()
@@ -158,9 +168,22 @@ struct ImportedActivityScreen: View {
         return "\(origin)\(file), \(date)."
     }
 
+    private func countAsRide() {
+        guard let activity else { return }
+        activity.countAsRide()
+        modelContext.saveChanges()
+        page = nil
+        analyze()
+        history = findHistory()
+    }
+
     private func delete() {
         guard let activity else { return }
         ActivityRideCache.rides[activity.id] = nil
+        // Issue #1116 (review F6): the next Edge import doesn't bring it back.
+        if GarminEdgeFile.isEdgeFileName(activity.sourceFileName) {
+            ActivityImportController.forgetOnEdge(activity)
+        }
         dismiss()
         modelContext.delete(activity)
         modelContext.saveChanges()

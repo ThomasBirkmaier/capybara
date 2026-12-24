@@ -185,6 +185,19 @@ nonisolated public struct RideFingerprint: Codable, Equatable, Sendable {
     /// Whether it was made with today's rules.
     public var isCurrent: Bool { version == Self.currentVersion }
 
+    /// Whether a stored blob was made with today's rules, mostly without decoding it (code review
+    /// E5: the check at launch and on every return to the app decoded every imported ride).
+    /// `encoded()` sorts the keys and `version` is the last of them, so a current blob ends in
+    /// `"version":3}`; anything else is decoded to be sure.
+    public static func isCurrent(data: Data) -> Bool {
+        if data.count > currentMarker.count, data.suffix(currentMarker.count).elementsEqual(currentMarker) {
+            return true
+        }
+        return RideFingerprint(data: data)?.isCurrent == true
+    }
+
+    private static let currentMarker = Data("\"version\":\(currentVersion)}".utf8)
+
     // MARK: - Storing
 
     /// The stored fingerprint of an imported ride's encoded series, worked out off the main actor

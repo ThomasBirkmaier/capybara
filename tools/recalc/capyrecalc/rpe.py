@@ -45,21 +45,26 @@ def curve_feature(reps: int, rpe: float) -> float:
     return (reps_to_failure(reps, rpe) - 1) / 10
 
 
-def curve_percent(reps: int, rpe: float, slope: float = 0.0) -> float | None:
-    """Share of the 1RM (0–100) under the load curve with `slope`: the table × exp(slope × f)."""
+def curve_percent(reps: int, rpe: float, slope: float = 0.0, fatigue: float = 0.0, prior: int = 0) -> float | None:
+    """Share of the 1RM (0–100) under the load curve with `slope` for a set after `prior` sets of the
+    same exercise that day (#1091): the table × exp(slope × f − fatigue × prior)."""
     share = percent(reps, rpe)
-    if share is None or not slope:
+    exponent = slope * curve_feature(reps, rpe) - fatigue * max(prior, 0)
+    if share is None or not exponent:
         return share
-    return share * math.exp(slope * curve_feature(reps, rpe))
+    return share * math.exp(exponent)
 
 
 def is_reliable(reps, rpe) -> bool:
     return bool(rpe) and rpe >= RELIABLE_MIN_RPE and bool(reps) and 1 <= reps <= RELIABLE_MAX_REPS
 
 
-def estimated_one_rep_max(weight: float, reps: int, rpe: float, table=TABLE, slope: float = 0.0) -> float | None:
-    """weight ÷ share; `slope` is the lift's load curve (0 = the table)."""
-    share = curve_percent(reps, rpe, slope) if slope else percent(reps, rpe, table)
+def estimated_one_rep_max(weight: float, reps: int, rpe: float, table=TABLE, slope: float = 0.0,
+                          fatigue: float = 0.0, prior: int = 0) -> float | None:
+    """weight ÷ share; `slope` and `fatigue` are the lift's load curve (0 = the table), `prior` the
+    sets before (#1091; 0 = a fresh set)."""
+    bent = slope or (fatigue and prior)
+    share = curve_percent(reps, rpe, slope, fatigue, prior) if bent else percent(reps, rpe, table)
     if share is None or not weight or weight <= 0:
         return None
     return weight / (share / 100.0)

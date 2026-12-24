@@ -270,7 +270,8 @@ enum CoachNotesSample {
             preferences: CoachNotes.Preferences(
                 likes: ["Pause bench", "Front squat", "Long Z2 rides on Saturday"],
                 avoids: ["Dips", "Good mornings"], updatedAt: earlier
-            )
+            ),
+            journal: journal(now: now, earlier: earlier)
         )
     }
 
@@ -284,7 +285,7 @@ enum CoachNotesSample {
                 id: "left-knee", title: "Left knee", status: .limited,
                 summary: "Squats up to RPE 7, no pause squats. Leg press is pain-free.",
                 since: day(13, from: now), helps: "Long warm-up, slower lowering",
-                check: "Again at the end of this block", updatedAt: now
+                check: "Again at the end of this block", recheckOn: day(-21, from: now), updatedAt: now
             ),
             CoachNotes.Issue(
                 id: "right-shoulder", title: "Right shoulder", status: .watch,
@@ -295,6 +296,30 @@ enum CoachNotesSample {
                 id: "lower-back", title: "Lower back", status: .resolved,
                 summary: "Tight after two deadlift sessions a week. Gone with one session.",
                 since: day(200, from: now), resolvedOn: day(150, from: now), updatedAt: earlier
+            )
+        ]
+    }
+
+    /// Issue #1073: a week of the coach's journal.
+    private static func journal(now: Date, earlier: Date) -> [CoachNotes.JournalEntry] {
+        [
+            CoachNotes.JournalEntry(
+                id: "week-review", date: day(6, from: now), kind: "week",
+                text: "Busy week at work, slept well. Drive is back after two flat weeks.",
+                values: ["sleep": 4, "stress": 3], updatedAt: earlier
+            ),
+            CoachNotes.JournalEntry(
+                id: "missed-tuesday", date: day(4, from: now), kind: "missed",
+                text: "Tuesday's ride skipped for a late meeting, not for tiredness. Moved to Thursday.",
+                updatedAt: earlier
+            ),
+            CoachNotes.JournalEntry(
+                id: "squat-day", date: day(1, from: now), kind: "session",
+                text: """
+                    Squats at RPE 7 felt easy, the knee stayed quiet during and the day after. Bench top set \
+                    moved faster than last week. Leg press went up 10 kg without trouble.
+                    """,
+                issueId: "left-knee", values: ["pain": 1], updatedAt: now
             )
         ]
     }

@@ -14,6 +14,8 @@ from .export import Export, local_day, parse_date, rows
 HARD_SET_RPE = 7.0
 DELOAD_SHARE = 0.6
 TRUE_MEDIAN_RULES_VERSION = 3
+# Since rulesVersion 13 (review 56) a block that flags any week is not guessed by volume.
+MARKED_BLOCK_RULES_VERSION = 13
 # From this rulesVersion on a main lift's focus "best" is the running estimate's highest state (#745).
 ESTIMATE_BEST_RULES_VERSION = 6
 WORKING_KINDS = ("main_lift", "variation", "accessory")
@@ -22,6 +24,42 @@ SERIES_WEIGHT_STEP_KG = 0.5
 
 
 SLOPE_LIMIT = 0.25
+# The fatigue per set before (#1091): the general value, and the range one in force keeps.
+GENERAL_FATIGUE = 0.02
+FATIGUE_LIMIT = (0.0, 0.06)
+# From this rulesVersion on a later set at the same RPE carries less, and a day rated per set
+# measures the running estimate with every rated set (#1091).
+SET_FATIGUE_RULES_VERSION = 11
+
+
+def knows_set_fatigue(export: Export) -> bool:
+    """Whether the export's rules know the fatigue per set; an older one is read as its app computed."""
+    return export.weekly_series.get("rulesVersion", SET_FATIGUE_RULES_VERSION) >= SET_FATIGUE_RULES_VERSION
+
+
+def general_fatigue(export: Export) -> float:
+    """The fatigue a lift without a personal curve reads: 0.02, or 0 for an export of older rules."""
+    return GENERAL_FATIGUE if knows_set_fatigue(export) else 0.0
+
+
+def curve_fatigues(export: Export, source: dict | None = None) -> dict[str, float]:
+    """Lift id → fatigue in force of every personal load curve the export states (#1091): as written
+    (three decimals), held inside 0–0.06; the general value where a record has none. Empty for an
+    export of older rules: everything then reads 0."""
+    if not knows_set_fatigue(export):
+        return {}
+    profile = (source if source is not None else export.any).get("profile", {})
+    records = profile.get("loadCurves") or []
+    low, high = FATIGUE_LIMIT
+    return {record["exerciseId"]: min(max(record.get("fatigue", GENERAL_FATIGUE), low), high)
+            for record in records if record.get("personal")}
+
+
+def fatigue_for(exercise_id: str | None, export: Export, fatigues: dict[str, float]) -> float:
+    """The fatigue `exercise_id` reads: a main lift's own, a variation's base lift's, else the general."""
+    exercise = export.exercises.get(exercise_id) or {}
+    lift = exercise_id if exercise.get("kind") == "main_lift" else exercise.get("baseExerciseId")
+    return fatigues.get(lift, general_fatigue(export))
 
 
 def curve_slopes(export: Export, source: dict | None = None) -> dict[str, float]:
@@ -160,7 +198,9 @@ def weekly_lift_rows(export: Export, slopes: dict[str, float] | None = None) -> 
     lifts = [exercise["id"] for exercise in exercises.values()
              if exercise["kind"] == "main_lift" and exercise["load"] == "loaded"
              and exercise["target"] == "reps"]
-    true_median = export.weekly_series.get("rulesVersion", TRUE_MEDIAN_RULES_VERSION) >= TRUE_MEDIAN_RULES_VERSION
+    version = export.weekly_series.get("rulesVersion", MARKED_BLOCK_RULES_VERSION)
+    true_median = version >= TRUE_MEDIAN_RULES_VERSION
+    marked_blocks = version >= MARKED_BLOCK_RULES_VERSION
     slopes = curve_slopes(export) if slopes is None else slopes
     result: dict[tuple[str, str], dict] = {}
     for block in export.blocks:
@@ -183,6 +223,9 @@ def weekly_lift_rows(export: Export, slopes: dict[str, float] | None = None) -> 
                         planned = rows(slot.get("plan"), planned_columns)
                         day_planned += planned
                         planned_hard += sum(1 for row in planned if (row.get("rpe") or 0) >= HARD_SET_RPE)
+                        # Done sets count only on completed days, as in the app (review S5).
+                        if day.get("status") != "completed":
+                            continue
                         for logged in rows(slot.get("log"), logged_columns):
                             if logged.get("skipped"):
                                 continue
@@ -213,14 +256,14 @@ def weekly_lift_rows(export: Export, slopes: dict[str, float] | None = None) -> 
                 row = {
                     "weekStart": dates[0] if dates else None,
                     "blockId": block["id"], "cycleId": cycle["id"],
-                    "cycleName": cycle.get("name", ""), "flagged": bool(cycle.get("deload")),
+                    "cycleName": cycle.get("name", ""), "flag": cycle.get("deload"),
                     "e1rmKg": best, "hardSets": hard, "plannedHardSets": planned_hard,
                     "firstSetRpe": mean(first_rpes) if first_rpes else None,
                     "plannedRpe": mean(planned_rpes) if planned_rpes else None,
                 }
                 block_rows[lift].append(row)
                 result[(lift, cycle["id"])] = row
-        _mark_deloads(block, block_rows, planned_columns, true_median)
+        _mark_deloads(block, block_rows, planned_columns, true_median, marked_blocks)
     return result
 
 
@@ -232,12 +275,14 @@ def planned_hard_sets(cycle: dict, planned_columns: list[str]) -> int:
 
 
 def _mark_deloads(block: dict, block_rows: dict[str, list[dict]], planned_columns: list[str],
-                  true_median: bool = True) -> None:
-    """A flagged week is a deload. A week without the flag is one when its name says so or
-    its planned hard sets are below 60 % of the median of the block's weeks. Weeks without
-    any planned hard set say nothing about volume: they are left out of the median and are
-    never a deload by volume."""
+                  true_median: bool = True, marked_blocks: bool = True) -> None:
+    """A flagged week (`deload` true or false) is as flagged. A week without the flag is one when
+    its name says so or, in a block where no week carries the flag, its planned hard sets are
+    below 60 % of the median of the block's weeks. Weeks without any planned hard set say
+    nothing about volume: they are left out of the median and are never a deload by volume.
+    Before rulesVersion 13 (review 56) every unflagged week was guessed by volume too."""
     volumes = {cycle["id"]: planned_hard_sets(cycle, planned_columns) for cycle in block.get("cycles", [])}
+    marked_block = marked_blocks and any(cycle.get("deload") is not None for cycle in block.get("cycles", []))
     planned = sorted(volume for volume in volumes.values() if volume > 0)
     middle = 0
     if planned:
@@ -245,10 +290,13 @@ def _mark_deloads(block: dict, block_rows: dict[str, list[dict]], planned_column
         middle = median(planned) if true_median else planned[len(planned) // 2]
     for lift_rows in block_rows.values():
         for row in lift_rows:
+            if row["flag"] is not None:
+                row["deload"] = 1 if row["flag"] else 0
+                continue
             volume = volumes[row["cycleId"]]
             by_name = "deload" in row["cycleName"].lower()
-            by_volume = 0 < volume < DELOAD_SHARE * middle
-            row["deload"] = 1 if row["flagged"] or by_name or by_volume else 0
+            by_volume = not marked_block and 0 < volume < DELOAD_SHARE * middle
+            row["deload"] = 1 if by_name or by_volume else 0
 
 
 def projected_one_rep_max_support(export: Export, window_hours: float = 36.0) -> list[dict]:
@@ -372,13 +420,31 @@ def _usable_for_estimate(weight, reps, rpe) -> bool:
                 and reps + (rpe_table.MAX_RPE - rpe) <= ESTIMATE_MAX_REPS_TO_FAILURE)
 
 
-def lift_measurements(export: Export, lift: str) -> list[tuple]:
+def measurement(entry: tuple) -> tuple:
+    """A measurement with every field: (day, weight, reps, rpe, measurements before it that day,
+    sets before it that day, rated per set, measurements of its day). Short ones (as the tests
+    write them) are a fresh set of a day rated per row."""
+    day, weight, reps, rpe, group, *rest = entry
+    prior, rated, shared = (list(rest) + [0, False, 1][len(rest):])[:3]
+    return day, weight, reps, rpe, group, prior, rated, shared
+
+
+def lift_measurements(export: Export, lift: str, per_set: bool | None = None) -> list[tuple]:
     """calculation-rules.md › "Running 1RM estimate": the measurements of a main lift. Per calendar
-    day the performed sets of the lift on completed days, in the order day, slot, set. Sets in a
-    row with the same weight and reps are one group, measured once by its first set with a usable
-    rating. Returns (day, weight, reps, rpe, measured groups before it that day), oldest first."""
+    day the performed sets of the lift on completed days, in the order day, session start, day id,
+    slot, set. On a day rated
+    per set (`ratedPerSet`, #1091) every set with a usable rating is a measurement, read after the
+    sets before it rated at RPE 6 or harder; on any other day
+    sets in a row with the same weight and reps are one group, measured once by its first set with a
+    usable rating. `per_set` (default: whether the export's rules know the fatigue) False reads every
+    day in groups and every set as a fresh one, as before #1091. Returns (day, weight, reps, rpe,
+    measurements before it that day, sets before it that day, rated per set, measurements of the
+    day), oldest first."""
+    if per_set is None:
+        per_set = knows_set_fatigue(export)
     logged_columns = export.columns("loggedSets")
     days: dict = {}
+    rated_days: dict = {}
     for block in export.blocks:
         for cycle in block.get("cycles", []):
             for day in cycle.get("days", []):
@@ -390,14 +456,37 @@ def lift_measurements(export: Export, lift: str) -> list[tuple]:
                     for logged in rows(slot.get("log"), logged_columns):
                         if logged.get("skipped"):
                             continue
-                        key = (day["date"], position, logged.get("setIndex") or 0)
-                        days.setdefault(local_day(day["date"]), []).append((key, logged))
+                        # Two sessions on one calendar day keep their sets together: date, start of
+                        # the session (else the date), day id, slot, set.
+                        key = (parse_date(day["date"]),
+                               parse_date(day.get("startedAt") or day["date"]),
+                               str(day.get("id") or ""), position, logged.get("setIndex") or 0)
+                        local = local_day(day["date"])
+                        days.setdefault(local, []).append((key, logged))
+                        rated_days.setdefault(local, []).append(bool(day.get("ratedPerSet")))
     result = []
     for day in sorted(days):
+        ordered = [logged for _, logged in sorted(days[day], key=lambda entry: entry[0])]
+        # Only a set rated at RPE 6 or harder counts among the sets before (a ramp-up tires nothing).
+        befores = []
+        count = 0
+        for logged in ordered:
+            befores.append(count)
+            if (logged.get("rpe") or 0) >= ESTIMATE_MIN_RPE:
+                count += 1
+        if per_set and all(rated_days[day]):
+            found = []
+            for before, logged in zip(befores, ordered):
+                weight, reps, rpe = logged.get("weightKg") or 0, logged.get("reps") or 0, logged.get("rpe")
+                if rpe is None or not _usable_for_estimate(weight, reps, rpe):
+                    continue
+                found.append((day, weight, reps, rpe, len(found), before, True))
+            result += [entry + (len(found),) for entry in found]
+            continue
         groups = 0
         group = None
         measured = False
-        for _, logged in sorted(days[day], key=lambda entry: entry[0]):
+        for before, logged in zip(befores, ordered):
             shape = (logged.get("weightKg") or 0, logged.get("reps") or 0)
             if shape != group:
                 group = shape
@@ -406,27 +495,33 @@ def lift_measurements(export: Export, lift: str) -> list[tuple]:
             if measured or rpe is None or not _usable_for_estimate(shape[0], shape[1], rpe):
                 continue
             measured = True
-            result.append((day, shape[0], shape[1], rpe, groups))
+            result.append((day, shape[0], shape[1], rpe, groups, before if per_set else 0, False, 1))
             groups += 1
     return result
 
 
-def _measurement_error(reps: int, rpe: float, group: int) -> float:
-    return (ESTIMATE_BASE_ERROR + ESTIMATE_ERROR_PER_REP_IN_RESERVE * (rpe_table.MAX_RPE - rpe)
-            + ESTIMATE_ERROR_PER_EXTRA_REP * (reps - 1)
-            + ESTIMATE_ERROR_PER_LATER_GROUP * min(group, ESTIMATE_MAX_COUNTED_GROUPS))
+def _measurement_error(reps: int, rpe: float, group: int, shared: int = 1) -> float:
+    """A measurement's relative error; `shared` (the measurements of a day rated per set) widens it
+    by its square root, so the day weighs about as one set."""
+    single = (ESTIMATE_BASE_ERROR + ESTIMATE_ERROR_PER_REP_IN_RESERVE * (rpe_table.MAX_RPE - rpe)
+              + ESTIMATE_ERROR_PER_EXTRA_REP * (reps - 1)
+              + ESTIMATE_ERROR_PER_LATER_GROUP * min(group, ESTIMATE_MAX_COUNTED_GROUPS))
+    return single * math.sqrt(max(shared, 1))
 
 
-def estimate_states(measurements: list[tuple], slope: float = 0.0) -> list[tuple]:
+def estimate_states(measurements: list[tuple], slope: float = 0.0, fatigue: float = 0.0) -> list[tuple]:
     """The estimate after every measured day: (day, kg, relative deviation). A filter in the
     logarithm: every measurement pulls the estimate by its weight, and between two days the
-    variance grows by the drift per day. `slope` is the lift's load curve (#734)."""
+    variance grows by the drift per day. `slope` and `fatigue` are the lift's load curve (#734,
+    #1091)."""
     states: list[tuple] = []
     mean = variance = None
     last = None
-    for day, weight, reps, rpe, group in measurements:
-        value = math.log(rpe_table.estimated_one_rep_max(weight, reps, rpe, slope=slope))
-        noise = _measurement_error(reps, rpe, group) ** 2
+    for entry in measurements:
+        day, weight, reps, rpe, group, prior, _, shared = measurement(entry)
+        value = math.log(rpe_table.estimated_one_rep_max(
+            weight, reps, rpe, slope=slope, fatigue=fatigue, prior=prior))
+        noise = _measurement_error(reps, rpe, group, shared) ** 2
         if mean is None:
             mean, variance = value, noise
         else:

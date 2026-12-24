@@ -45,7 +45,7 @@ struct RideHistoryToolTests {
     static func ride(
         _ number: Int, day: String, name: String, templateId: String?, origin: String? = nil,
         unitKey: String?, seconds: [Int], watts: [Int], wattsPerBeat: Double?, inTarget: Double = 0.95,
-        brakeStep: Int? = nil, bests: Bool = false, legacy: Bool = false
+        brakeStep: Int? = nil, efforts: String? = nil, bests: Bool = false, legacy: Bool = false
     ) -> String {
         let segments = zip(seconds, watts).enumerated().map { index, entry -> String in
             let mode = entry.1 >= 200 ? "erg" : "free"
@@ -65,6 +65,7 @@ struct RideHistoryToolTests {
             + #""durationSeconds":\#(total),"source":"trainer","normalizedPower":210,"rpe":7,"note":"Ride \#(number)","#
             + #""segments":[\#(results.joined(separator: ","))]"#
         if let brakeStep { cycling += #","formChanges":[{"segmentIndex":3,"atSecond":2400,"percent":0,"watts":\#(brakeStep)}]"# }
+        if let efforts { cycling += #","formChanges":[\#(efforts)]"# }
         if bests { cycling += #","bests":{"fiveSecondsWatts":420,"oneMinuteWatts":300}"# }
         if !legacy, let wattsPerBeat {
             cycling += #","work":{"power":240,"heartRate":\#(240 / wattsPerBeat),"wattsPerBeat":\#(wattsPerBeat)}"#
@@ -83,8 +84,11 @@ struct RideHistoryToolTests {
     }
 
     /// A folder with the rides; `legacy` writes them as an export from before #856, `workless`
-    /// writes the newest tempo ride with a recording (bests) but without work values.
-    static func makeFolder(legacy: Bool = false, coached: Bool = false, workless: Bool = false) throws -> URL {
+    /// writes the newest tempo ride with a recording (bests) but without work values; `efforts` gives
+    /// it these moves of the efforts by hand in place of its brake step.
+    static func makeFolder(
+        legacy: Bool = false, coached: Bool = false, workless: Bool = false, efforts: String? = nil
+    ) throws -> URL {
         let new = code("custom-tempo")
         let old = code("custom-tempo-old")
         let summer = block(
@@ -110,7 +114,7 @@ struct RideHistoryToolTests {
                      seconds: [1800], watts: [160], wattsPerBeat: nil, legacy: legacy),
                 ride(7, day: "2026-10-08", name: "Tempo 2 × 20", templateId: "custom-tempo", unitKey: new,
                      seconds: newTempo, watts: newWatts, wattsPerBeat: workless ? nil : 1.70, inTarget: 0.9,
-                     brakeStep: -10, bests: workless, legacy: legacy)
+                     brakeStep: efforts == nil ? -10 : nil, efforts: efforts, bests: workless, legacy: legacy)
             ]
         )
         let folder = try ExchangeFixture.makeFolder(withActivities: true)
@@ -192,7 +196,8 @@ struct RideHistoryToolTests {
         let detail = try Self.call(["ride": "2026-10-08", "detail": true], folder: folder)
         #expect(Self.rows(detail).count == 1)
         #expect(Self.column(detail, "note") == ["Ride 7"])
-        #expect(Self.column(detail, "intervalsInTarget") == ["0/2"])
+        // Both work intervals hold 90 %, green since #1059.
+        #expect(Self.column(detail, "intervalsInTarget") == ["2/2"])
         #expect(Self.rows(detail, "intervals").count == 2)
         #expect(Self.column(detail, "targetW", table: "intervals") == [240, 230])
         #expect(Self.column(detail, "plannedSeconds", table: "intervals") == [1200, 1200])
@@ -242,6 +247,19 @@ struct RideHistoryToolTests {
         let answer = try Self.call(["ride": "custom-tempo", "limit": 1])
         #expect(Self.column(answer, "targetW", table: "series") == ["230–240"])
         #expect(Self.column(answer, "brakeW") == [-10])
+        #expect(Self.column(answer, "effortsByHand") == [.null])
+    }
+
+    @Test("Efforts turned far down by hand stay work intervals, and the row says from which one")
+    func sr_db1c2de4_ak_jktf_effortsByHand() throws {
+        let folder = try Self.makeFolder(efforts: #"""
+            {"segmentIndex":2,"atSecond":1900,"percent":0,"effortPercent":-30,"effortSegments":[3]}
+            """#)
+        let answer = try Self.call(["ride": "custom-tempo", "limit": 1], folder: folder)
+        #expect(Self.column(answer, "effortsByHand") == ["-30 % from interval 2 of 2 (240 → 170 W)"])
+        #expect(Self.column(answer, "targetW", table: "series") == ["170–240"])
+        #expect(Self.column(answer, "reps", table: "series") == ["2/2"])
+        #expect(Self.column(answer, "brakeW") == [.null])
     }
 
     // MARK: - Trend
@@ -267,6 +285,40 @@ struct RideHistoryToolTests {
         #expect(trend?["inTargetLast%"]?.intValue == 90)
         #expect(trend?["workWFirst"]?.intValue == 240)
         #expect(trend?["workWLast"]?.intValue == 240)
+    }
+
+    @Test("A fitter verdict on higher watts, an all-out last ride or missed intervals carries caveats")
+    func sr_db1c2de4_ak_kd08_trendCaveats() throws {
+        // The four tempo rides at 240 W, RPE 7 and every interval in target: no caveat.
+        let plain = try Self.call(["ride": "custom-tempo"])["trend"]
+        #expect(plain?["verdict"]?.stringValue == "fitter")
+        #expect(plain?["caveats"] == nil)
+        #expect(plain?["caveatHint"] == nil)
+
+        // The newest ride at 260 W of work, RPE 10, both intervals half in target.
+        let folder = try Self.makeFolder()
+        let url = ExchangeFixture.contextFile(in: folder)
+        var text = try String(contentsOf: url, encoding: .utf8)
+        let note = try #require(text.range(of: #""rpe":7,"note":"Ride 7""#))
+        text.replaceSubrange(note, with: #""rpe":10,"note":"Ride 7""#)
+        let after = try #require(text.range(of: #""note":"Ride 7""#))
+        let work = try #require(text.range(of: #""work":{"power":240,"#, range: after.upperBound..<text.endIndex))
+        text.replaceSubrange(work, with: #""work":{"power":260,"#)
+        text = text.replacingOccurrences(of: #""timeInTarget":{"power":0.9}"#, with: #""timeInTarget":{"power":0.5}"#)
+        try Data(text.utf8).write(to: url)
+
+        let trend = try Self.call(["ride": "custom-tempo"], folder: folder)["trend"]
+        #expect(trend?["verdict"]?.stringValue == "fitter")
+        guard case .array(let caveats)? = trend?["caveats"] else {
+            Issue.record("No caveats")
+            return
+        }
+        #expect(caveats.compactMap { $0["kind"]?.stringValue }
+            == ["workWattsChanged", "lastRideAllOut", "intervalsMissed"])
+        // (240 + 240) / 2 against (240 + 260) / 2.
+        #expect(caveats.first?["text"]?.stringValue?.hasPrefix("work watts rose 240 → 250 W (+4 %)") == true)
+        #expect(caveats.last?["text"]?.stringValue?.contains("2 of 2 work intervals not in target") == true)
+        #expect(trend?["caveatHint"]?.stringValue?.contains("before calling the athlete fitter") == true)
     }
 
     // MARK: - Missing data

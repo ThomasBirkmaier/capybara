@@ -6,7 +6,9 @@ import CapybaraTraining
 /// name in the tab title's size, and chips with its key figures. A planned strength day, a trained
 /// one, a ride and an imported activity all open with it, so a day looks the same wherever it is
 /// opened. `accessory` sits at the end of the date line (the date picker that moves a planned
-/// day, Reopen on a finished one).
+/// day, Reopen on a finished one). Issue #1099: where the accessory is the date picker, the date
+/// stands only in it ("W2 · Ride" beside "Mon 21 Dec"), and the title is the page's large title
+/// for `capyCollapsingTitle`, so the bar shows it only once it has scrolled away.
 struct DayPageHeader<Accessory: View>: View {
     let date: Date
     /// "Ride", "Strength", the sport of an imported activity.
@@ -15,14 +17,21 @@ struct DayPageHeader<Accessory: View>: View {
     var week: String?
     let title: String
     var chips: [String] = []
+    /// True while `accessory` shows the day's date (the picker that moves it): the line then
+    /// leaves the date out.
+    var accessoryShowsDate = false
     @ViewBuilder var accessory: () -> Accessory
+
+    private var line: String {
+        [accessoryShowsDate ? nil : DayPageHeader.dateLine(date), week, kind]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: CapyTheme.cardGap) {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
                 HStack {
-                    Text(verbatim: [DayPageHeader.dateLine(date), week, kind]
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text(verbatim: line)
                         .font(.capyLabel.weight(.medium))
                         .foregroundStyle(CapyTheme.muted)
                     Spacer(minLength: CapyTheme.space8)
@@ -33,6 +42,7 @@ struct DayPageHeader<Accessory: View>: View {
                     .foregroundStyle(CapyTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
+                    .capyLargeTitle()
             }
             .padding(.top, CapyTheme.space8)
 
@@ -79,10 +89,7 @@ extension DayHeading.StrengthName {
 extension DayHeading.StrengthFigures {
     /// "5 exercises", "18 sets", "4.2 t", "Done".
     func chips(unit: UnitSystem) -> [String] {
-        var chips = [
-            exercises == 1 ? String(localized: "1 exercise") : String(localized: "\(exercises) exercises"),
-            sets == 1 ? String(localized: "1 set") : String(localized: "\(sets) sets")
-        ]
+        var chips = [CountText.exercises(exercises), CountText.sets(sets)]
         if let tonnage {
             chips.append("\(IOSFormat.tonnage(tonnage, unit: unit)) \(unit.unitLabel)")
         }

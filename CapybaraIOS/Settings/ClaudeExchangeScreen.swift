@@ -19,6 +19,10 @@ struct ClaudeExchangeScreen: View {
     @State private var showFolderPicker = false
     @State private var sharedFile: ExportedPDF?
     @State private var showPlanImporter = false
+    /// Review 59: a plan the athlete picked or pasted here is offered on the root view, which
+    /// can't show it above Settings, so its arrival closes Settings. A plan found in the folder
+    /// waits until Settings closes on its own.
+    @State private var closesForOffer = false
 
     var body: some View {
         List {
@@ -144,8 +148,14 @@ struct ClaudeExchangeScreen: View {
         }
         .fileImporter(isPresented: $showPlanImporter, allowedContentTypes: [.capybaraPlan, .json]) { result in
             if case .success(let url) = result {
+                closesForOffer = true
                 exchange.openPlanFile(url)
             }
+        }
+        .onChange(of: exchange.pendingPlan?.id) { _, offered in
+            guard offered != nil, closesForOffer else { return }
+            closesForOffer = false
+            router?.isSettingsPresented = false
         }
         .onAppear {
             // As at launch (`RootTabView`): no plan offer on top of a running training (review L5).
@@ -162,6 +172,7 @@ struct ClaudeExchangeScreen: View {
             .disabled(!exchange.isEnabled)
             .capyListRow()
             Button("Paste plan from clipboard") {
+                closesForOffer = true
                 exchange.pastePlanFromClipboard()
             }
             .disabled(!exchange.isEnabled)

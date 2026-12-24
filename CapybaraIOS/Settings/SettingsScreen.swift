@@ -22,9 +22,10 @@ struct SettingsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: CapyTheme.sectionGap) {
                 CapyRowGroup {
+                    // Issue #1098: the value says what the number is.
                     categoryLink(
                         icon: "dumbbell", title: "Training",
-                        value: TrainingSettingsScreen.weightStepLabel(prefs.stepInUnit, unit: prefs.unit)
+                        value: trainingValue
                     ) { TrainingSettingsScreen() }
                     CapyRowDivider(afterBadge: true)
                     categoryLink(
@@ -66,6 +67,12 @@ struct SettingsScreen: View {
         .navigationTitle("Settings")
     }
 
+    /// "Weight step 2.5 kg": the Training row's value names what the number is (issue #1098).
+    private var trainingValue: String {
+        let step = TrainingSettingsScreen.weightStepLabel(prefs.stepInUnit, unit: prefs.unit)
+        return String(localized: "Weight step \(step)")
+    }
+
     /// A settings row that pushes its sub-screen.
     private func categoryLink<Destination: View>(
         icon: String, title: LocalizedStringKey, value: String,
@@ -76,7 +83,7 @@ struct SettingsScreen: View {
         } label: {
             categoryRow(icon: icon, title: title, value: value)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
     }
 
     /// A settings row (design language §6): the grey row symbol, the title, its value in `muted`

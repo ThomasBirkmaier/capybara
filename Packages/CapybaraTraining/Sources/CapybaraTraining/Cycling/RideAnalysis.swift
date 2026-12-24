@@ -19,8 +19,8 @@ import Foundation
 nonisolated public enum RideAnalysis {
 
     /// From this share of time in target an interval counts as "in target" (green); below it
-    /// shows yellow.
-    public static let inTargetShare = 0.92
+    /// shows yellow. Issue #1059: 90 % since seconds just outside the band count in part.
+    public static let inTargetShare = 0.90
     /// A segment is an interval when its power target reaches this share of the ride's hardest.
     static let intervalShareOfHardest = 0.9
     /// Fewer paired seconds than this give no efficiency or decoupling.
@@ -89,6 +89,9 @@ nonisolated public enum RideAnalysis {
 
         public var intervals: [Interval]
         public var blocks: [Block]
+        /// Issue #1144: `blocks` for drawing the power targets: split where the rider moved the
+        /// efforts by hand, each part with the target that was in force.
+        public var targetBlocks: [Block] = []
         /// Seconds per zone, index 0 = Z1; empty without the zone's reference (FTP, max HR).
         public var powerZoneSeconds: [Int]
         public var heartRateZoneSeconds: [Int]
@@ -141,11 +144,15 @@ nonisolated public enum RideAnalysis {
         return indices.count == planned.count ? [] : indices
     }
 
+    /// The overview of `result` against `planned`, the targets it was ridden with. Issue #1144:
+    /// `intervalPlan` are the targets without the efforts moved by hand, which say what the work
+    /// intervals are; nil = `planned`. `effortShifts` say when such a move came during a segment.
     public static func summarize(
-        result: RideResult, planned: [RideSegment], samples: RideSamples?, profile: PowerProfile?
+        result: RideResult, planned: [RideSegment], intervalPlan: [RideSegment]? = nil,
+        samples: RideSamples?, profile: PowerProfile?, effortShifts: [RideMetrics.EffortShift] = []
     ) -> Summary {
         let spans = Self.spans(result)
-        let intervalSet = intervalIndices(planned)
+        let intervalSet = intervalIndices(intervalPlan ?? planned)
         let blocks = spans.map { span in
             Block(
                 index: span.index, start: Int(span.start), end: Int(span.end),
@@ -178,11 +185,29 @@ nonisolated public enum RideAnalysis {
             powerZoneSeconds: [], heartRateZoneSeconds: [],
             powerTrace: [], heartRateTrace: []
         )
+        summary.targetBlocks = blocks.flatMap { split($0, at: effortShifts) }
         guard let samples, samples.hasValues else { return summary }
         addSampleMetrics(
             to: &summary, samples: samples, blocks: blocks, hasIntervals: !intervalSet.isEmpty, profile: profile
         )
         return summary
+    }
+
+    /// `block` in parts, one per target in force (issue #1144): `block.power` is the last one, and the
+    /// parts before it stand where each later shift had not moved them yet.
+    private static func split(_ block: Block, at allShifts: [RideMetrics.EffortShift]) -> [Block] {
+        let shifts = allShifts.filter { $0.segment == block.index && $0.second > block.start && $0.second < block.end }
+        guard let power = block.power, !shifts.isEmpty else { return [block] }
+        let cuts = [block.start] + shifts.map(\.second) + [block.end]
+        return zip(cuts, cuts.dropFirst()).enumerated().compactMap { offset, part in
+            guard part.1 > part.0 else { return nil }
+            let later = shifts[offset...].reduce(0) { $0 + $1.watts }
+            var piece = block
+            piece.start = part.0
+            piece.end = part.1
+            piece.power = TargetCorridor.Range(power.lower - later, power.upper - later)
+            return piece
+        }
     }
 
     /// The metrics only recorded samples give: work averages, efficiency, decoupling, cadence

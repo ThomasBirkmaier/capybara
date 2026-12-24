@@ -84,8 +84,10 @@ extension RideAnalysis {
     public static func summarize(_ day: TrainingDay, profile: PowerProfile?, wholeRide: Bool = false) -> Summary? {
         guard let result = day.rideResult else { return nil }
         return summarize(
-            result: result, planned: wholeRide ? [] : day.effectiveRideSegments, samples: day.rideSamples,
-            profile: day.rideScaling?.profile.map { $0.filled(from: profile) } ?? profile
+            result: result, planned: wholeRide ? [] : day.effectiveRideSegments,
+            intervalPlan: wholeRide ? [] : day.rideSegmentsBeforeEfforts, samples: day.rideSamples,
+            profile: day.rideScaling?.profile.map { $0.filled(from: profile) } ?? profile,
+            effortShifts: wholeRide ? [] : day.rideEffortShifts
         )
     }
 }

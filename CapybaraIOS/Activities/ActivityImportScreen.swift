@@ -17,6 +17,9 @@ struct ActivityImportScreen: View {
     @State private var showsPicker = false
     @State private var showsFailures = false
     @AppStorage(PairedBikeComputer.storageKey) private var bikeComputerJSON = ""
+    /// Issue #1098: "Pair a Garmin Edge" pushes Devices on the Ride tab; the sheet for a file
+    /// another app handed over leaves it out.
+    var offersPairing = true
 
     private var bikeComputer: PairedBikeComputer? { PairedBikeComputer.decode(bikeComputerJSON) }
 
@@ -76,6 +79,14 @@ struct ActivityImportScreen: View {
                 .capyListRow()
             Button("Choose files…") { pick(.files) }
                 .capyListRow()
+            // Issue #1098: the way to pair an Edge, instead of a sentence naming it.
+            if offersPairing, bikeComputer == nil {
+                NavigationLink(value: RideRoute.devices) {
+                    Text("Pair a Garmin Edge")
+                        .foregroundStyle(CapyTheme.accentText)
+                }
+                .capyListRow()
+            }
         } header: {
             Text("Import")
         } footer: {
@@ -84,9 +95,9 @@ struct ActivityImportScreen: View {
                 From Strava: on strava.com, open Settings › My Account › Download or Delete Your \
                 Account and request your archive. Unzip it in the Files app with a tap, then choose \
                 its folder here. Single FIT, GPX or TCX files from a bike computer work too, and a \
-                Garmin Edge paired in Settings › Devices hands over its rides by itself. Rides \
-                already in Capybara are skipped; importing them again only adds a left/right balance, \
-                a name or a description they didn't have yet. The files themselves stay where they are.
+                paired Garmin Edge hands over its rides by itself. Rides already in Capybara are \
+                skipped; importing them again only adds a left/right balance, a name or a description \
+                they didn't have yet. The files themselves stay where they are.
                 """
             )
         }
@@ -124,13 +135,18 @@ struct ActivityImportScreen: View {
             Section {
                 // A second import that only filled in imported nothing new: no "0 activities".
                 if count > 0 || (balanced == 0 && named == 0) {
-                    Label(String(localized: "\(count) activities imported."), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(CapyTheme.success)
-                        .capyListRow()
+                    Label(
+                        String(localized: "\(CountText.activities(count)) imported."),
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .foregroundStyle(CapyTheme.success)
+                    .capyListRow()
                 }
                 if balanced > 0 {
                     Label(
-                        String(localized: "\(balanced) rides got their left/right balance."),
+                        balanced == 1
+                            ? String(localized: "1 ride got its left/right balance.")
+                            : String(localized: "\(balanced) rides got their left/right balance."),
                         systemImage: "checkmark.circle.fill"
                     )
                     .foregroundStyle(CapyTheme.success)
@@ -138,7 +154,9 @@ struct ActivityImportScreen: View {
                 }
                 if named > 0 {
                     Label(
-                        String(localized: "\(named) activities got their name from Strava."),
+                        named == 1
+                            ? String(localized: "1 activity got its name from Strava.")
+                            : String(localized: "\(named) activities got their name from Strava."),
                         systemImage: "checkmark.circle.fill"
                     )
                     .foregroundStyle(CapyTheme.success)
@@ -152,6 +170,11 @@ struct ActivityImportScreen: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(CapyTheme.cautionText)
                     .capyListRow()
+                // Issue #1098: Bluetooth refused, the way to allow it.
+                if message == GarminEdgeError.bluetoothNotAllowed.errorDescription {
+                    OpenSystemSettingsButton()
+                        .capyListRow()
+                }
                 Button("OK") { importer.reset() }
                     .capyListRow()
             }
@@ -277,11 +300,11 @@ struct ActivityImportScreen: View {
 
     private func importTitle(_ preview: ActivityImportPreview) -> String {
         guard preview.toImport.isEmpty, !preview.toRefresh.isEmpty else {
-            return String(localized: "Import \(preview.toImport.count) activities")
+            return String(localized: "Import \(CountText.activities(preview.toImport.count))")
         }
         return preview.nameRefreshCount == 0
-            ? String(localized: "Add left/right balance to \(preview.balanceRefreshCount) rides")
-            : String(localized: "Update \(preview.toRefresh.count) activities")
+            ? String(localized: "Add left/right balance to \(CountText.rides(preview.balanceRefreshCount))")
+            : String(localized: "Update \(CountText.activities(preview.toRefresh.count))")
     }
 
     /// How many activities are in Capybara (issue #1022: no list of its own, All rides shows them).
@@ -316,7 +339,7 @@ struct ActivityImportSheet: View {
 
     var body: some View {
         NavigationStack {
-            ActivityImportScreen()
+            ActivityImportScreen(offersPairing: false)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {

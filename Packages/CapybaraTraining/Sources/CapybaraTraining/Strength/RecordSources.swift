@@ -13,11 +13,18 @@ final class RecordSources {
     let calendar: Calendar
     /// The athlete's load curves (issue #734): plan weights, implied 1RMs and the estimate read them.
     let curves: LoadCurves
+    /// Whether the points say which sets were records. Off for a caller that reads only the estimated
+    /// 1RMs (the export's weekly series, the trend samples): the test is most of their cost.
+    let testsRecords: Bool
     private var estimates: [UUID: OneRepMaxEstimate.RecordHistory] = [:]
     /// How often a lift's history was read for its estimate; for the tests.
     private(set) var readCount = 0
 
-    init(snapshots: [StrengthSnapshot], curves: LoadCurves = .standard, calendar: Calendar = .current) {
+    init(
+        snapshots: [StrengthSnapshot], curves: LoadCurves = .standard, calendar: Calendar = .current,
+        testsRecords: Bool = true
+    ) {
+        self.testsRecords = testsRecords
         timeline = SnapshotTimeline(snapshots)
         self.curves = curves
         self.calendar = calendar
@@ -26,6 +33,7 @@ final class RecordSources {
     /// The measurements and running estimate of `metric` (`LiftProgression.recordHistory`), read
     /// from the lift's whole history the first time it is asked for.
     func estimate(for metric: Exercise) -> OneRepMaxEstimate.RecordHistory {
+        guard testsRecords else { return .none }
         if let known = estimates[metric.id] { return known }
         readCount += 1
         let history = LiftProgression.recordHistory(for: metric, curves: curves, calendar: calendar)

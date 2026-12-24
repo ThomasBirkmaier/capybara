@@ -5,7 +5,7 @@ import SwiftData
 import CapybaraTrainingTestSupport
 
 /// Planning a ride block from the library (issue #465): adding, swapping and removing library
-/// rides, the week percentage, and copying a week's rides on.
+/// rides, each ride's own percentage (issue #1062), and copying a week's rides on.
 @Suite("RideBlockPlanner")
 @MainActor
 struct RideBlockPlannerTests {
@@ -126,21 +126,20 @@ struct RideBlockPlannerTests {
         #expect(graph.weeks[0].sortedDays.first?.id == early.id)
     }
 
-    @Test("Swapping changes the unit and drops the day's own percentage, not the week's")
+    @Test("Swapping changes the unit and keeps the day's own percentage")
     func sr_7add4b0f_ak_tft6_swapRide() throws {
         let graph = try makeGraph()
         let ride = try #require(RideBlockPlanner.addRide(
             try Self.template("threshold-3x8"), on: Self.date(2), to: graph.weeks[0],
             calendar: Self.calendar, context: graph.context
         ))
-        ride.ridePlanPercent = -5
-        RideBlockPlanner.setScale(3, on: graph.weeks[0], context: graph.context)
+        RideBlockPlanner.setRidePercent(-5, on: ride, context: graph.context)
         let other = try Self.template("subthreshold-2x20")
         RideBlockPlanner.swapRide(ride, to: other, context: graph.context)
         #expect(ride.rideTemplateId == other.id)
         #expect(ride.rideName == other.name)
-        #expect(ride.ridePlanPercent == nil)
-        #expect(ride.effectiveRidePlanPercent == 3)
+        #expect(ride.ridePlanPercent == -5)
+        #expect(ride.effectiveRidePlanPercent == -5)
     }
 
     @Test("A started or ridden ride can't be swapped or removed")
@@ -174,35 +173,62 @@ struct RideBlockPlannerTests {
         #expect(rides.isEmpty)
     }
 
-    // MARK: - Week percentage
-
-    @Test("The week percentage is clamped, 0 stores none, and adds to the day's own")
-    func sr_7add4b0f_ak_kmj6_weekScale() throws {
+    @Test("Removing a ride hands back its calendar entry (review 57)")
+    func sr_db136c7f_ak_khdj_removeRideReturnsCalendarEntry() throws {
         let graph = try makeGraph()
-        let week = graph.weeks[1]
-        RideBlockPlanner.setScale(2, on: week, context: graph.context)
-        #expect(week.rideScalePercent == 2)
-        RideBlockPlanner.setScale(40, on: week, context: graph.context)
-        #expect(week.rideScalePercent == RideBlockPlanner.scaleRange.upperBound)
-        RideBlockPlanner.setScale(-40, on: week, context: graph.context)
-        #expect(week.rideScalePercent == RideBlockPlanner.scaleRange.lowerBound)
-        RideBlockPlanner.setScale(0, on: week, context: graph.context)
-        #expect(week.rideScalePercent == nil)
-
         let ride = try #require(RideBlockPlanner.addRide(
-            try Self.template("threshold-3x8"), on: Self.date(9), to: week,
+            try Self.template("threshold-3x8"), on: Self.date(2), to: graph.weeks[0],
             calendar: Self.calendar, context: graph.context
         ))
-        #expect(ride.effectiveRidePlanPercent == 0)
-        RideBlockPlanner.setScale(-10, on: week, context: graph.context)
-        ride.ridePlanPercent = -15
-        #expect(ride.effectiveRidePlanPercent == RideBlockPlanner.scaleRange.lowerBound)
-        ride.ridePlanPercent = 4
-        #expect(ride.effectiveRidePlanPercent == -6)
+        ride.calendarEventIdentifier = "event-ride"
+        #expect(RideBlockPlanner.removeRide(ride, context: graph.context) == ["event-ride"])
     }
 
-    @Test("The preview's watts follow the week percentage")
-    func sr_7add4b0f_ak_kmj6_previewFollowsWeek() throws {
+    // MARK: - A ride's own percentage
+
+    @Test("A ride's own percentage is clamped, 0 stores none, and a week adds nothing")
+    func sr_7add4b0f_ak_kmj6_ridePercent() throws {
+        let graph = try makeGraph()
+        let ride = try #require(RideBlockPlanner.addRide(
+            try Self.template("threshold-3x8"), on: Self.date(9), to: graph.weeks[1],
+            calendar: Self.calendar, context: graph.context
+        ))
+        RideBlockPlanner.setRidePercent(2, on: ride, context: graph.context)
+        #expect(ride.ridePlanPercent == 2)
+        RideBlockPlanner.setRidePercent(40, on: ride, context: graph.context)
+        #expect(ride.ridePlanPercent == RideBlockPlanner.scaleRange.upperBound)
+        RideBlockPlanner.setRidePercent(-40, on: ride, context: graph.context)
+        #expect(ride.ridePlanPercent == RideBlockPlanner.scaleRange.lowerBound)
+        RideBlockPlanner.setRidePercent(0, on: ride, context: graph.context)
+        #expect(ride.ridePlanPercent == nil)
+        #expect(ride.effectiveRidePlanPercent == 0)
+        #expect(graph.weeks[1].rideScalePercent == nil)
+    }
+
+    @Test("A started ride and a ride in watts keep their percentage")
+    func sr_7add4b0f_ak_kmj6_onlyPlannedLibraryRides() throws {
+        let graph = try makeGraph()
+        let ride = try #require(RideBlockPlanner.addRide(
+            try Self.template("threshold-3x8"), on: Self.date(9), to: graph.weeks[1],
+            calendar: Self.calendar, context: graph.context
+        ))
+        RideBlockPlanner.setRidePercent(3, on: ride, context: graph.context)
+        ride.startedAt = Self.date(9)
+        RideBlockPlanner.setRidePercent(-5, on: ride, context: graph.context)
+        #expect(ride.ridePlanPercent == 3)
+
+        let watts = TrainingDay()
+        watts.sessionType = .cycling
+        watts.rideName = "Tempo"
+        watts.date = Self.date(10)
+        watts.cycle = graph.weeks[1]
+        graph.context.insert(watts)
+        RideBlockPlanner.setRidePercent(5, on: watts, context: graph.context)
+        #expect(watts.ridePlanPercent == nil)
+    }
+
+    @Test("The ride's watts follow its own percentage")
+    func sr_7add4b0f_ak_kmj6_previewFollowsRide() throws {
         let graph = try makeGraph()
         let ride = try #require(RideBlockPlanner.addRide(
             try Self.template("threshold-3x8"), on: Self.date(9), to: graph.weeks[1],
@@ -211,12 +237,15 @@ struct RideBlockPlannerTests {
         let profile = ride.ownerPowerProfile
         #expect(profile?.thresholdWatts == 260)
         let plain = ride.previewRideSegments(profile: profile).compactMap(\.power).map(\.upper)
-        RideBlockPlanner.setScale(-10, on: graph.weeks[1], context: graph.context)
+        let plainPeak = try #require(RideTargetCheck.peakWatts(ride.previewRideSegments(profile: profile)))
+        RideBlockPlanner.setRidePercent(-10, on: ride, context: graph.context)
         let deload = ride.previewRideSegments(profile: profile).compactMap(\.power).map(\.upper)
         #expect(plain.count == deload.count)
         #expect(!plain.isEmpty)
         #expect(zip(plain, deload).allSatisfy { $0.0 >= $0.1 })
         #expect(deload.reduce(0, +) < plain.reduce(0, +))
+        let peak = try #require(RideTargetCheck.peakWatts(ride.previewRideSegments(profile: profile)))
+        #expect(peak < plainPeak)
     }
 
     // MARK: - Copy a ride plan

@@ -21,7 +21,9 @@ nonisolated public enum FocusPlanCheck {
     ) -> [InterchangePlanIssue] {
         guard !focus.isEmpty, !plan.weeks.isEmpty else { return [] }
         let lifts = focus.lifts.compactMap { liftHint($0, plan: plan, library: library) }
-        let templates = library.customRideTemplates + (plan.rideTemplates ?? [])
+        // Review import 8: the plan's templates first, so one it replaces counts at its new length
+        // (the first match wins), as in the summary and the import.
+        let templates = (plan.rideTemplates ?? []) + library.customRideTemplates
         return lifts + focus.weekly.compactMap { weeklyHint($0, plan: plan, templates: templates) }
     }
 

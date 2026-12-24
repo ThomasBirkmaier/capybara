@@ -8,6 +8,7 @@ struct PlanBlockStatusSection: View {
     let block: TrainingBlock
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(CalendarSync.self) private var calendarSync
     @State private var scheduleRequest: TrainingBlock?
 
     var body: some View {
@@ -23,7 +24,7 @@ struct PlanBlockStatusSection: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .capyRowCard()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.capyPress)
                 .scheduleBlockDialog(request: $scheduleRequest)
                 Text("""
                     This block is a draft and doesn't start by itself. Once it's planned, schedule it: \
@@ -37,23 +38,31 @@ struct PlanBlockStatusSection: View {
         if pending > 0, !BlockPlanner.pendingWeeksHaveTemplate(in: block) {
             // Issue #516: nothing to create the weeks from yet.
             Label(
-                String(localized: "Plan week 1 first. Then the other \(pending) weeks are created from it."),
+                pending == 1
+                    ? String(localized: "Plan week 1 first. Then the other week is created from it.")
+                    : String(localized: "Plan week 1 first. Then the other \(pending) weeks are created from it."),
                 systemImage: "calendar.badge.plus"
             )
             .font(.capyRowSubtitle)
             .foregroundStyle(CapyTheme.muted)
         } else if pending > 0 {
             CapyHintBand(
-                title: String(localized: "Create the other \(pending) weeks?"),
+                title: pending == 1
+                    ? String(localized: "Create the other week?")
+                    : String(localized: "Create the other \(pending) weeks?"),
                 message: String(
                     localized: """
                     They are copied from the planned week with the block's progression and deload. \
                     Every week stays editable afterwards.
                     """
                 ),
-                acceptTitle: String(localized: "Create \(pending) weeks"),
+                acceptTitle: String(localized: "Create \(CountText.weeks(pending))"),
                 declineTitle: String(localized: "Only the planned weeks"),
-                onAccept: { BlockPlanner.expandPendingIterations(in: block, context: modelContext) },
+                onAccept: {
+                    BlockPlanner.expandPendingIterations(in: block, context: modelContext) {
+                        calendarSync.removeEvent(identifier: $0)
+                    }
+                },
                 onDecline: { BlockPlanner.dropPendingIterations(in: block, context: modelContext) }
             )
         }
@@ -68,9 +77,8 @@ private struct PlanBlockActions: ViewModifier {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(AppRouter.self) private var router
-    @Environment(CalendarSync.self) private var calendarSync
     @State private var showEdit = false
-    @State private var showDelete = false
+    @State private var blockToDelete: TrainingBlock?
     @State private var blockToClose: TrainingBlock?
     @State private var scheduleRequest: TrainingBlock?
     @State private var startEarlyRequest: TrainingBlock?
@@ -82,34 +90,24 @@ private struct PlanBlockActions: ViewModifier {
                     Menu {
                         if let block { menuItems(block) }
                     } label: {
-                        Label("Block actions", systemImage: "ellipsis.circle")
+                        Label("Block actions", systemImage: "ellipsis")
                     }
                     .disabled(block == nil)
+                    // Issue #1098: every question of the menu hangs on it.
+                    .blockDeleteQuestion(block, pending: $blockToDelete)
+                    .scheduleBlockDialog(request: $scheduleRequest).startEarlyDialog(request: $startEarlyRequest)
+                    .closeActiveBlockDialog(block: $blockToClose) { closed in
+                        router.popPlanning(belowBlock: closed.id)
+                        // Issue #521: the block's review right away, as a page above its earlier-block
+                        // page (issue #1019).
+                        router.openBlockReview(of: closed)
+                    }
                 }
             }
             .sheet(isPresented: $showEdit) {
                 if let block {
                     BlockFormSheet(block: block) { _ in }
                 }
-            }
-            .scheduleBlockDialog(request: $scheduleRequest).startEarlyDialog(request: $startEarlyRequest)
-            .closeActiveBlockDialog(block: $blockToClose) { closed in
-                router.popPlanning(belowBlock: closed.id)
-                // Issue #521: the block's review right away, as a page above its earlier-block
-                // page (issue #1019).
-                router.openBlockReview(of: closed)
-            }
-            .confirmationDialog(
-                "Delete “\(block?.name ?? "")”?",
-                isPresented: $showDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Delete block", role: .destructive) { delete() }
-            } message: {
-                Text("""
-                    All weeks, days and logged sets of this block are deleted. \
-                    This can't be undone. Your 1RM history is kept.
-                    """)
             }
     }
 
@@ -133,18 +131,10 @@ private struct PlanBlockActions: ViewModifier {
         )
         CloseBlockMenuButton(block: block) { blockToClose = block }
         Button(role: .destructive) {
-            showDelete = true
+            blockToDelete = block
         } label: {
             Label("Delete block", systemImage: "trash")
         }
-    }
-
-    /// Deletes the block (cascade) and pops the whole Plan stack — a pushed day or statistics
-    /// screen of it must not outlive it. A stopwatch on one of its days self-heals (#254).
-    private func delete() {
-        CapyHaptics.play(.deleteConfirmed)
-        guard let block else { return }
-        router.delete(block, context: modelContext, calendarSync: calendarSync)
     }
 }
 
@@ -207,24 +197,25 @@ private struct ScheduleBlockDialog: ViewModifier {
     @Environment(\.modelContext) private var modelContext
     @Query private var blocks: [TrainingBlock]
     @Query private var profiles: [AthleteProfile]
-    @State private var confirming: TrainingBlock?
+
+    /// The request while it waits for "Start block": no state of its own, so the question
+    /// survives wherever it hangs, a toolbar menu included (issue #1098).
+    private var confirming: TrainingBlock? {
+        request.flatMap { BlockLifecycle.startsWhenScheduled($0.lifecycleCandidate) ? $0 : nil }
+    }
 
     func body(content: Content) -> some View {
         content
             .onChange(of: request?.id) { _, _ in
-                guard let block = request else { return }
-                request = nil
-                if BlockLifecycle.startsWhenScheduled(block.lifecycleCandidate) {
-                    confirming = block
-                } else {
-                    schedule(block)
-                }
+                // A first day still ahead schedules at once; one that has come waits in `request`.
+                guard let block = request, confirming == nil else { return }
+                schedule(block)
             }
             .confirmationDialog(
                 "Start “\(confirming?.name ?? "")” now?",
                 isPresented: Binding(
                     get: { confirming != nil },
-                    set: { if !$0 { confirming = nil } }
+                    set: { if !$0 { request = nil } }
                 ),
                 titleVisibility: .visible,
                 presenting: confirming
@@ -244,14 +235,14 @@ private struct ScheduleBlockDialog: ViewModifier {
         }
         let name = running.name.isEmpty ? String(localized: "Unnamed block") : running.name
         return String(localized: """
-            Its first day (\(first)) has come, so it runs right away. “\(name)” moves to Earlier blocks.
+            Its first day (\(first)) has come, so it runs right away and “\(name)” moves to Earlier blocks.
             """)
     }
 
     private func schedule(_ block: TrainingBlock) {
+        request = nil
         block.schedule()
         modelContext.saveChanges()
-        confirming = nil
     }
 }
 
@@ -334,16 +325,15 @@ private struct StartEarlyDialog: ViewModifier {
         let moved: String
         if let first = block.earlyStartSession() {
             let date = first.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-            moved = String(
-                localized: "Its first session (\(date)) moves to today. The other sessions stay as planned."
-            )
+            moved = String(localized: "Its first session (\(date)) moves to today")
         } else {
-            moved = String(localized: "Its first session moves to today. The other sessions stay as planned.")
+            moved = String(localized: "Its first session moves to today")
         }
-        guard let running = running(for: block) else { return moved }
+        // One sentence (issue #1098): the moved session, and the running block that stays open.
+        guard let running = running(for: block) else { return moved + "." }
         let name = running.name.isEmpty ? String(localized: "Unnamed block") : running.name
-        let closed = String(localized: "“\(name)” moves to Earlier blocks and stays open. You can close it there.")
-        return moved + " " + closed
+        let open = String(localized: "“\(name)” stays open under Earlier blocks.")
+        return moved + "; " + open
     }
 
     private func start(_ block: TrainingBlock) {
@@ -360,5 +350,14 @@ extension View {
     /// Attaches "Start now" for `request`'s block with its confirmation (issue #784).
     func startEarlyDialog(request: Binding<TrainingBlock?>) -> some View {
         modifier(StartEarlyDialog(request: request))
+    }
+
+    /// "Schedule block" and "Start now" asked at one block's row (issue #1098). Every row shares the
+    /// two requests, so each row sees only its own block in them and the question opens at the row
+    /// whose menu asked.
+    func blockScheduleQuestions(
+        for block: TrainingBlock, schedule: Binding<TrainingBlock?>, startEarly: Binding<TrainingBlock?>
+    ) -> some View {
+        scheduleBlockDialog(request: schedule.only(block)).startEarlyDialog(request: startEarly.only(block))
     }
 }

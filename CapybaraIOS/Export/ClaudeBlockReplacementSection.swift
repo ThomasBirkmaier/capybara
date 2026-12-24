@@ -12,8 +12,11 @@ struct ClaudeBlockReplacementSection: View {
     /// "3 × 5 @ 8 · 1 × 5+ @ 9" for one exercise, as the weeks list shows it.
     let setsText: (InterchangePlanSummary.ExerciseLine) -> String
     let weightText: (Double) -> String
-    /// Set while the plan doesn't name the block: the button that updates it instead.
-    var onUpdate: (() -> Void)?
+    /// Set while the plan doesn't name the block: "Update existing block instead" sets it, and
+    /// the question it raises shows at that button (issue #1098).
+    var confirmsUpdate: Binding<Bool>?
+    /// What the confirmed question does.
+    var onUpdate: () -> Void = {}
     var isUpdating = false
 
     var body: some View {
@@ -29,12 +32,15 @@ struct ClaudeBlockReplacementSection: View {
                     .foregroundStyle(CapyTheme.muted)
             }
             .capyListRow()
-            if let onUpdate {
-                Button(action: onUpdate) {
+            if let confirmsUpdate {
+                Button {
+                    confirmsUpdate.wrappedValue = true
+                } label: {
                     Label("Update existing block instead", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .disabled(isUpdating)
                 .capyListRow()
+                .replaceBlockQuestion(isPresented: confirmsUpdate, name: replacement.blockName, onReplace: onUpdate)
             }
         } header: {
             Text(replacement.isExplicit ? "Updates existing block" : "Existing block")

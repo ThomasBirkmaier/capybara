@@ -19,6 +19,13 @@ nonisolated enum ThemeRuntime {
     static func mode(for traits: UITraitCollection) -> ThemeMode {
         traits.userInterfaceStyle == .dark ? .dark : .light
     }
+
+    /// `theme`'s palette for a trait collection: its light/dark mode, and the stronger quiet
+    /// marks and edges when the athlete turned on Increase Contrast (Settings › Accessibility).
+    static func palette(of theme: AppearanceTheme, for traits: UITraitCollection) -> ThemePalette {
+        let palette = theme.palette(mode(for: traits))
+        return traits.accessibilityContrast == .high ? palette.increasedContrast() : palette
+    }
 }
 
 /// Builds the dynamic colors behind `CapyTheme`'s roles. Nonisolated, so the providers it hands
@@ -27,7 +34,7 @@ nonisolated enum ThemeColorResolver {
     /// A role of the applied scheme, in the current light/dark mode.
     static func role(_ role: @escaping @Sendable (ThemePalette) -> ThemeColor) -> Color {
         Color(uiColor: UIColor { traits in
-            UIColor(themeColor: role(ThemeRuntime.theme.palette(ThemeRuntime.mode(for: traits))))
+            UIColor(themeColor: role(ThemeRuntime.palette(of: ThemeRuntime.theme, for: traits)))
         })
     }
 
@@ -36,7 +43,7 @@ nonisolated enum ThemeColorResolver {
         of theme: AppearanceTheme, _ role: @escaping @Sendable (ThemePalette) -> ThemeColor
     ) -> Color {
         Color(uiColor: UIColor { traits in
-            UIColor(themeColor: role(theme.palette(ThemeRuntime.mode(for: traits))))
+            UIColor(themeColor: role(ThemeRuntime.palette(of: theme, for: traits)))
         })
     }
 

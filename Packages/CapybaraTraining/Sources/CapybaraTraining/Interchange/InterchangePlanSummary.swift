@@ -115,10 +115,7 @@ nonisolated public struct InterchangePlanSummary: Equatable, Sendable {
                             Self.line(slot, library: library, newByKey: newByKey)
                         },
                         ride: day.isRide ? day.cycling.map {
-                            Self.rideLine(
-                                $0, library: library, planTemplates: plan.rideTemplates ?? [],
-                                weekPercent: week.rideScalePercent ?? 0
-                            )
+                            Self.rideLine($0, library: library, planTemplates: plan.rideTemplates ?? [])
                         } : nil,
                         startMinute: day.startTime.flatMap(PlannedStartTime.minute(from:))
                     )
@@ -229,7 +226,8 @@ nonisolated public struct InterchangePlanSummary: Equatable, Sendable {
     }
 
     /// A ride's preview line. A library day (issue #463) shows its template resolved with the
-    /// athlete's current profile, without the day's form.
+    /// athlete's current profile and its own percentage, without the day's form. `weekPercent` is
+    /// what an existing week of an older store still holds (issue #1062).
     static func rideLine(
         _ session: InterchangeCyclingSession, library: InterchangePlanLibrary, planTemplates: [RideTemplate],
         weekPercent: Int = 0
@@ -243,14 +241,9 @@ nonisolated public struct InterchangePlanSummary: Equatable, Sendable {
         return RideLine(
             name: name.isEmpty ? template.name : name,
             segments: template.resolve(
-                profile: library.powerProfile, planPercent: Self.planPercent(session.scalePercent, week: weekPercent)
+                profile: library.powerProfile,
+                planPercent: InterchangeRidePlan.clampedPercent((session.scalePercent ?? 0) + weekPercent)
             ).segments
         )
-    }
-
-    /// The day's and the week's percentage together, as the app resolves them.
-    static func planPercent(_ day: Int?, week: Int) -> Int {
-        let range = InterchangeRidePlan.scalePercentRange
-        return min(range.upperBound, max(range.lowerBound, (day ?? 0) + week))
     }
 }

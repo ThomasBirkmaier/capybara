@@ -5,20 +5,20 @@ import CapybaraTraining
 /// #484): one chip per device, a ring around its symbol showing its battery (#928), and below
 /// them why the devices can't connect (Bluetooth off, review L1; not found, #896) and why the
 /// trainer isn't holding ERG or the resistance level when it should. Nothing without paired
-/// devices.
+/// devices. Issue #1054: with the ride's controls hidden only the problems stay.
 struct RideDeviceRow: View {
+    /// False while the rider has hidden the ride's controls: the rings go, the problems stay.
+    var showsRings = true
+
     @Environment(SensorHub.self) private var sensors
 
     var body: some View {
-        if !sensors.paired.isEmpty {
+        if !sensors.paired.isEmpty, showsRings || sensors.deviceProblem != nil || trainerHint != nil {
             VStack(alignment: .leading, spacing: CapyTheme.space4) {
-                chips
-                if let problem = sensors.deviceProblem {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .font(.capyCaption)
-                        .foregroundStyle(CapyTheme.muted)
-                        .lineLimit(3)
+                if showsRings {
+                    chips
                 }
+                DeviceProblemLabel()
                 if let hint = trainerHint {
                     Label(hint, systemImage: "exclamationmark.triangle")
                         .font(.capyCaption)

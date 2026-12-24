@@ -31,7 +31,7 @@ struct CapyInfoButton: View {
                 .contentShape(Rectangle())
                 .padding(.vertical, -CapyTheme.space12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.capyPress)
         .accessibilityLabel(Text(label))
         .accessibilityHint(Text(lines.map { String(localized: $0) }.joined(separator: " ")))
         .popover(isPresented: $isShown) {

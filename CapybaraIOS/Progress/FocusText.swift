@@ -3,13 +3,31 @@ import CapybaraTraining
 
 /// The focus card's and the import preview's wording.
 enum FocusText {
-    /// "Set 25 Nov with Claude"
+    /// "Set 25 Nov with Claude", since #1146 with " · applies from 4 Jan" when it has a start day.
     static func applied(_ version: AthleteFocusHistory.Version) -> String {
         let day = version.appliedAt.formatted(.dateTime.day().month(.abbreviated))
+        var text: String
         if let author = version.createdBy?.trimmingCharacters(in: .whitespacesAndNewlines), !author.isEmpty {
-            return String(localized: "Set \(day) with \(author)")
+            text = String(localized: "Set \(day) with \(author)")
+        } else {
+            text = String(localized: "Set \(day)")
         }
-        return String(localized: "Set \(day)")
+        if let from = version.focus.from {
+            text += " · " + String(localized: "applies from \(Self.day(from))")
+        }
+        return text
+    }
+
+    /// "4 Jan": a focus's start day (#1146).
+    static func day(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    /// "Strength ≥ 2 / week: reached in 8 of the last 12 weeks", the weekly goal's tally behind the
+    /// card's info button (#1146).
+    static func weeklyTally(_ row: FocusStanding.WeeklyRow) -> String {
+        let title = weeklyShortTitle(row.goal)
+        return String(localized: "\(title): reached in \(row.metCount) of the last \(row.weeks.count) weeks")
     }
 
     static func stance(_ stance: AthleteFocus.Stance) -> String {
@@ -42,8 +60,7 @@ enum FocusText {
     /// "142.5", "180": a value without its unit, under a tick of the bar (#978).
     static func number(_ value: Double, isRide: Bool, unit: UnitSystem) -> String {
         if isRide { return "\(Int(value.rounded()))" }
-        let rounded = unit.toKg((unit.fromKg(value) * 10).rounded() / 10)
-        return IOSFormat.weight(rounded, unit: unit)
+        return ProgressText.weightValue(value, unit: unit)
     }
 
     /// What VoiceOver reads for an item of the card (#978), everything its bar and marks show:
@@ -60,8 +77,7 @@ enum FocusText {
     /// "142.5 kg", "180 W"
     static func value(_ value: Double, isRide: Bool, unit: UnitSystem) -> String {
         if isRide { return String(localized: "\(Int(value.rounded())) W") }
-        let rounded = unit.toKg((unit.fromKg(value) * 10).rounded() / 10)
-        return "\(IOSFormat.weight(rounded, unit: unit)) \(unit.unitLabel)"
+        return "\(ProgressText.weightValue(value, unit: unit)) \(unit.unitLabel)"
     }
 
     /// "estimate ± 3 kg · best 173 kg · Feb 2026 · goal 175 kg by 31 Mar · floor 160 kg", for a limited one

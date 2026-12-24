@@ -98,20 +98,6 @@ struct InterchangeImportProtectionTests {
         #expect(errors.map(\.path) == ["rideTemplates", "W1 › 2026-12-12"])
     }
 
-    @Test("Day plus week ride scaling beyond the range warns that the app clamps it")
-    func sr_9ee19a30_ak_bg4h_rideScaleSum() throws {
-        var plan = try Fixture.fixture()
-        plan.weeks[0].rideScalePercent = 8
-        plan.weeks[0].days.append(Fixture.libraryRide("threshold-3x8", scalePercent: 5, plan: plan))
-        let validation = Fixture.validate(plan)
-        #expect(validation.errors.isEmpty)
-        #expect(validation.warnings.map(\.code) == [.rideScaleClamped])
-        #expect(validation.warnings.first?.message.contains("the app rides 10") == true)
-
-        plan.weeks[0].days[2] = Fixture.libraryRide("threshold-3x8", scalePercent: 2, plan: plan)
-        #expect(Fixture.validate(plan).warnings.isEmpty)
-    }
-
     // MARK: - L5: a week is a week
 
     @Test("A week's days may span at most seven calendar days")

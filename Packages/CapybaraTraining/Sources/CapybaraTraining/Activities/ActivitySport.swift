@@ -39,7 +39,11 @@ nonisolated public enum ActivitySport: String, CaseIterable, Codable, Sendable {
         let text = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !text.isEmpty else { return nil }
         let isVirtual = text.contains("virtual") || text.contains("virtuell") || text.contains("indoor")
+        // Issue #1116 (review L3): Strava's German "Eislaufen", "Tourenskilauf" and "Skilanglauf"
+        // hold "lauf" but aren't runs.
+        if text.contains("ski") || text.contains("eislauf") || text.contains("skate") { return .other }
         if text.contains("ride") || text.contains("radfahrt") || text.contains("bike") || text.contains("biking")
+            || text.contains("gravel")
             || text.contains("cycling") || text.contains("velomobil") || text.contains("handcycle")
             || text == "1" {   // Strava's older GPX files write a ride's type as 1
             return isVirtual ? .indoorRide : .ride

@@ -54,11 +54,16 @@ struct RideSessionView: View {
     private static let undoSkipWindow: TimeInterval = 5
     /// Issue #828: when the app last came back to the screen; a tap on "Skip interval" right
     /// after it is ignored (`RideSkipGuard`).
-    @State private var activeSince: Date?
+    @State var activeSince: Date?
     /// Issue #828: the segment a confirmed skip is meant for, while the question is up.
     @State private var skipToConfirm: Int?
+    /// Issue #1054: the rider pulled the cards to hide the ride's controls.
+    @State private var controlsHidden = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlOn
 
-    private var state: ActiveWorkoutState? {
+    var state: ActiveWorkoutState? {
         guard let state = ActiveWorkoutState.decode(workoutStateRaw), state.dayId == day.id else { return nil }
         return state
     }
@@ -88,24 +93,35 @@ struct RideSessionView: View {
                 skips: ActiveRideState.skips(in: rideStateRaw, forDayID: day.id),
                 at: elapsed
             )
+            let parts = RideScreenChrome.visibleParts(
+                controlsHidden: controlsHidden, isReady: isReady, isFinished: position.isFinished,
+                isPaused: isPaused, assistiveAccess: voiceOverOn || switchControlOn
+            )
             // Issue #484: on a screen too short for every card the content scrolls instead of
             // spilling under the navigation bar; the buttons stay pinned below.
-            ScrollView {
-                VStack(spacing: CapyTheme.rowGap) {
-                    RideDeviceRow()
-                    if position.isFinished, !isReady {
-                        finishedCard
-                    } else if segments.indices.contains(position.index) {
-                        intervalCard(segments: segments, position: position)
-                        corridors(
-                            segments: segments, position: position, mode: mode(segments, index: position.index),
-                            second: Int(elapsed)
-                        )
-                    }
+            // Issue #1144: with room to spare the graphs grow instead.
+            VStack(spacing: CapyTheme.rowGap) {
+                RideDeviceRow(showsRings: parts.contains(.deviceRings))
+                if position.isFinished, !isReady {
+                    finishedCard
+                } else if segments.indices.contains(position.index) {
+                    intervalCard(segments: segments, position: position)
+                        .fixedSize(horizontal: false, vertical: true)
+                    corridors(
+                        segments: segments, position: position, mode: mode(segments, index: position.index),
+                        second: Int(elapsed)
+                    )
                 }
-                .padding(.horizontal, CapyTheme.screenMargin)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, CapyTheme.screenMargin)
+            // The last card clears the soft edge above the controls (issue #1098).
+            .padding(.bottom, CapySoftEdge.height)
+            .modifier(RideFillingCards())
+            // Issue #1054: a pull far past the cards' edge hides or shows the controls.
+            .rideControlsPull(
+                controlsHidden: $controlsHidden,
+                canToggle: !isReady && !position.isFinished && !isPaused && !voiceOverOn && !switchControlOn
+            )
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: CapyTheme.space8) {
                     // Issue #852: the heart-rate brake shows itself only once it has cut the target.
@@ -127,18 +143,28 @@ struct RideSessionView: View {
                     if !isReady, let skip = undoableSkip, context.date < skip.until {
                         undoSkipBar
                     }
+                    // Issue #1144: always there, also with the controls put away.
+                    if parts.contains(.bottomField), segments.indices.contains(position.index),
+                       isReady || !position.isFinished {
+                        nextField(segments: segments, position: position)
+                    }
                     if isReady {
                         PrimaryTintButton(
                             title: "Start ride", systemImage: "play.fill", expands: true, action: onStart
                         )
-                    } else {
+                    } else if parts.contains(.actions) {
                         actionRow(isFinished: position.isFinished)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .padding(.horizontal, CapyTheme.screenMargin)
                 .padding(.vertical, CapyTheme.space8)
                 .background(CapyTheme.background)
+                // Issue #1098: the cards fade into the ground above the controls.
+                .capySoftEdge()
+                .animation(CapyTheme.Motion.move(reduceMotion: reduceMotion), value: parts.contains(.actions))
             }
+            .toolbarVisibility(parts.contains(.navigationBar) ? .visible : .hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Text(IOSFormat.stopwatch(elapsed))
@@ -148,7 +174,9 @@ struct RideSessionView: View {
                 }
             }
             .onChange(of: position.isFinished, initial: true) { _, finished in
-                guard finished, !isReady else { return }
+                // A discarded ride lets go of the stopwatch and, from the library, of its segments
+                // too; an empty plan reads as run out, but there is no ride left to sum up.
+                guard finished, !isReady, state != nil else { return }
                 pauseAtPlanEnd()
                 sensors.saveRecording()
                 onEnd(false)
@@ -168,31 +196,6 @@ struct RideSessionView: View {
                     endMenu
                 }
             }
-        }
-        .confirmationDialog(
-            String(localized: "Discard this ride?"),
-            isPresented: $showDiscardConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Discard ride"), role: .destructive) {
-                CapyHaptics.play(.deleteConfirmed)
-                discard()
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: {
-            Text(day.rideOrigin == nil
-                ? "The ride time is thrown away and the day stays planned."
-                : "The ride time and its recording are thrown away.")
-        }
-        .confirmationDialog(
-            String(localized: "Skip this interval?"),
-            isPresented: Binding(get: { skipToConfirm != nil }, set: { if !$0 { skipToConfirm = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Skip interval"), role: .destructive, action: confirmSkip)
-            Button(String(localized: "Keep riding"), role: .cancel) { skipToConfirm = nil }
-        } message: {
-            Text("The rest of this interval is left out and the ride goes on with the next one.")
         }
         .onAppear {
             activeSince = Date()
@@ -244,13 +247,30 @@ struct RideSessionView: View {
         } label: {
             Text("End")
         }
+        // Issue #1098: the question hangs on the menu that asked it.
+        .confirmationDialog(
+            String(localized: "Discard this ride?"),
+            isPresented: $showDiscardConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "Discard ride"), role: .destructive) {
+                CapyHaptics.play(.deleteConfirmed)
+                discard()
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(day.rideOrigin == nil
+                ? "The ride time is thrown away and the day stays planned."
+                : "The ride time and its recording are thrown away.")
+        }
     }
 
     // MARK: - Interval card
 
     private func intervalCard(segments: [RideSegment], position: RideTimeline.Position) -> some View {
         RideIntervalCard(
-            segments: segments, position: position, mode: mode(segments, index: position.index),
+            segments: segments, position: position, efforts: efforts(segments),
+            mode: mode(segments, index: position.index),
             title: isPaused && !isReady ? String(localized: "Paused") : segments[position.index].name,
             holdSteers: holdSteers(position.index),
             // Before the start the trainer isn't steered, so there's nothing to switch yet.
@@ -347,10 +367,23 @@ struct RideSessionView: View {
                     systemImage: isPaused ? "play.fill" : "pause.fill",
                     action: togglePause
                 )
+                // Issue #1094: the quieter of the two, a grey secondary button.
                 RideActionButton(
-                    title: String(localized: "Skip interval"), systemImage: "forward.end.fill", action: skip
+                    title: String(localized: "Skip interval"), systemImage: "forward.end.fill", isProminent: false,
+                    action: skip
                 )
-                    .disabled(isPaused)
+                .disabled(isPaused)
+                // Issue #1098: asked at the button.
+                .confirmationDialog(
+                    String(localized: "Skip this interval?"),
+                    isPresented: Binding(get: { skipToConfirm != nil }, set: { if !$0 { skipToConfirm = nil } }),
+                    titleVisibility: .visible
+                ) {
+                    Button(String(localized: "Skip interval"), role: .destructive, action: confirmSkip)
+                    Button(String(localized: "Keep riding"), role: .cancel) { skipToConfirm = nil }
+                } message: {
+                    Text("The ride goes on with the next one.")
+                }
             }
         }
     }
@@ -420,7 +453,7 @@ extension RideSessionView {
 // MARK: - Form hint (issue #468)
 
 extension RideSessionView {
-    private var formAdvice: RideFormAdvisor.Memory {
+    var formAdvice: RideFormAdvisor.Memory {
         ActiveRideState.formAdvice(in: rideStateRaw, forDayID: day.id)
     }
 
@@ -436,7 +469,7 @@ extension RideSessionView {
         )
         if let advice = RideFormAdvisor.advice(
             at: advisorPosition, second: recording.count, samples: recording, profile: zoneProfile, memory: memory,
-            brakeWorks: brakeWorks(in: position.index)
+            brakeWorks: brakeWorks(in: position.index), movedByHand: day.hasEffortChange
         ) {
             memory.show(advice)
         }
@@ -465,7 +498,7 @@ extension RideSessionView {
         storeFormAdvice(memory)
     }
 
-    private func storeFormAdvice(_ memory: RideFormAdvisor.Memory) {
+    func storeFormAdvice(_ memory: RideFormAdvisor.Memory) {
         guard formAdvice != memory else { return }
         flow.updateRideState(dayID: day.id) { $0.formAdvice = memory }
     }
@@ -485,8 +518,8 @@ extension RideSessionView {
         segments: [RideSegment], position: RideTimeline.Position, mode: RideSegment.Mode, second: Int
     ) -> some View {
         let segment = segments[position.index]
-        // Issue #936: while the heart-rate hold steers, the power card names the target it set.
-        let holdSuffix = holdPowerSuffix(segment, index: position.index)
+        // Issue #936: while the heart-rate hold steers, the power card shows the target it set.
+        let holdTarget = holdPowerTarget(segment, index: position.index)
         let recording = sensors.recording(for: day.id)
         let profile = zoneProfile
         let isHolding = mode == .erg && sensors.trainerStatus == .erg
@@ -499,14 +532,13 @@ extension RideSessionView {
             metricCard(
                 .power, target: segment.power?.displayed(for: .power), zones: powerZones,
                 graph: graphs.columns(.power, values: recording.power, zones: powerZones),
-                suffix: holdSuffix ?? (mode == .erg ? segment.ergTarget.map { String(localized: "ERG \($0)") } : nil),
+                targetText: holdTarget ?? (mode == .erg ? segment.ergTarget.map { "\($0)" } : nil),
                 inTargetText: isHolding ? String(localized: "Holding") : nil
             )
             // The heart rate sits on its fixed zone scale (issue #836).
             metricCard(
                 .heartRate, target: segment.heartRate, zones: heartRateZones,
                 graph: graphs.columns(.heartRate, values: recording.heartRate, zones: heartRateZones),
-                suffix: holdSuffix == nil ? nil : String(localized: "leads"),
                 noTargetText: heartRateShare(profile: profile)
             )
             // A planned ride's cadence target comes from the plan and can't be changed here.
@@ -514,15 +546,14 @@ extension RideSessionView {
                 .cadence, target: segment.cadence, zones: [],
                 graph: graphs.segmentSpread(
                     recording.cadence, target: segment.cadence, value: trackers[.cadence]?.displayedValue
-                ),
-                suffix: segment.cadence == nil ? nil : String(localized: "from plan")
+                )
             )
         }
     }
 
     private func metricCard(
         _ metric: TargetCorridor.Metric, target: TargetCorridor.Range?,
-        zones: [TrainingZones.Zone], graph: RideCardGraphModel, suffix: String? = nil,
+        zones: [TrainingZones.Zone], graph: RideCardGraphModel, targetText: String? = nil,
         inTargetText: String? = nil, noTargetText: String? = nil
     ) -> some View {
         let tracker = trackers[metric]
@@ -530,7 +561,7 @@ extension RideSessionView {
         return RideMetricCard(
             metric: metric,
             source: sensors.paired.isEmpty ? nil : sensors.value(metric).map { $0.source.title },
-            target: target, targetSuffix: suffix, value: value,
+            target: target, targetText: targetText, value: value,
             state: value == nil && target == nil ? .noTarget : tracker?.state ?? .noSignal,
             zones: zones,
             zone: value.flatMap { value in zones.last { value >= $0.lower } },

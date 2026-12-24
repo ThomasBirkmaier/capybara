@@ -9,6 +9,8 @@ acceptance-criteria:
     text: Given a finished day, when it is reopened, then it is planned again, the stored time is handed back, and the finish figures stay so that finishing again keeps them.
   - key: t0ts
     text: Given another day holds the stopwatch, when a day is reopened, then its time stays recoverable and its start is cleared; with a free stopwatch it runs on from the stored time.
+  - key: s6cc
+    text: Given a finished day whose start is known, when it is reopened with a free stopwatch, then its start stays as it was.
 packages:
   - { id: 517ffd01-1331-4312-b758-e159745dcf07, version: n2:fb0ec387d004d0c9, title: Strength session }
 verification-method: test

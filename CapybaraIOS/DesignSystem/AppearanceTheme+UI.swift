@@ -16,11 +16,11 @@ extension AppearanceTheme {
     /// One line on what the scheme looks like.
     var summary: String {
         switch self {
-        case .lavender: String(localized: "Capybara’s violet, without the gradient")
+        case .lavender: String(localized: "Capybara’s calm violet")
         case .graphite: String(localized: "Black and white, color only for data")
-        case .fjord: String(localized: "Cool petrol blue")
-        case .moss: String(localized: "Calm forest green")
-        case .ember: String(localized: "Warm signal orange")
+        case .fjord: String(localized: "Glacier blue and pale sand")
+        case .moss: String(localized: "Lichen green and clay")
+        case .ember: String(localized: "Glowing orange")
         }
     }
 }

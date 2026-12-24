@@ -121,7 +121,11 @@ nonisolated public enum ActivityFileReader {
             Plausible.maxActivitySeconds
         )
 
-        let (seriesData, hasBalance) = sport.isCycling
+        // Issue #1116 (review F9): a file that names no sport (a GPX without `<type>`, Apple
+        // Health's export) keeps its series too, so it can be counted as a ride later
+        // (`ExternalActivity.countAsRide`) with its curves and map.
+        let namesNoSport = fileSport == nil && (entry?.type).flatMap(ActivitySport.fromName) == nil
+        let (seriesData, hasBalance) = sport.isCycling || namesNoSport
             ? storedSeries(points, start: start, lapStarts: content.lapStarts)
             : (nil, false)
         return ParsedActivity(

@@ -136,6 +136,8 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case revisionNewDayExists
         case revisionOverlapsBlock
         case revisionWeekNotRemovable
+        /// Issue #1062: a week's percentage for all its rides; a ride carries its own.
+        case weekRideScaleRetired
         // Issue #579: whose plan it is
         case athleteMissing
         case wrongAthlete
@@ -154,13 +156,16 @@ nonisolated public struct InterchangePlanIssue: Equatable, Hashable, Sendable {
         case rideTemplateReplaced
         case rideTemplateBaseAdded
         case rideTemplateNewVersion
-        case rideScaleClamped
+        /// Issue #1062: a ride's target rises more than 3 % above the last ride of its workout.
+        case rideTargetJump
         case blockAlreadyImported
         case blockOverlaps
         case replaceAmbiguous
         case focusGoalDateInPast
         case focusLimitedWithoutNote
         case focusUnchanged
+        /// Issue #1146: the focus's `from` lies before today; it applies at once.
+        case focusStartInPast
         case revisionChangesNothing
         case revisionExtendsBlock
         case revisionEndsBlock

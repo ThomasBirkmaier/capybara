@@ -2,8 +2,8 @@ import SwiftUI
 
 /// One figure with its caption, free on its card ("52 min" over "Duration"): the one way to show
 /// a number with a label in a row of figures (design language §6 "Figures", issue #1033), on a ride,
-/// a trained day, an import, a block's "Done" page and Progress › Bike. Formerly `CapyFigure`;
-/// the grey `KPITile` boxes gave way to it. The value renders as `ValueUnitText` (the number loud,
+/// a trained day, an import, a block's "Done" page and Progress › Bike. The grey `KPITile` boxes
+/// gave way to it. The value renders as `ValueUnitText` (the number loud,
 /// its unit small); `tint` colors only a figure that deviates (`cautionText`).
 struct CapyFigure: View {
     let title: String

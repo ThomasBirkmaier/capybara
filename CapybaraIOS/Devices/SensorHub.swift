@@ -74,37 +74,6 @@ protocol SensorBackend: AnyObject {
 /// way back to the foreground; the hub logs (category `ride`) how long the first screen tick
 /// took to follow and every tick slower than `slowTick`, to find the stall of the first real ride.
 @Observable @MainActor final class SensorHub {
-    enum Availability: Equatable {
-        case unknown
-        case ready
-        case poweredOff
-        case unauthorized
-        case unsupported
-    }
-
-    enum LinkState: Equatable {
-        /// Waiting for the device to appear (also after a drop — CoreBluetooth retries on its own).
-        case connecting
-        case connected
-        /// Issue #896: the phone doesn't know the device and a scan didn't find it; it needs
-        /// pairing again (a new iPhone, reset network settings).
-        case notFound
-    }
-
-    struct Discovered: Identifiable, Equatable {
-        let id: UUID
-        var name: String
-        /// The roles the device advertises a service for.
-        var roles: Set<PairedSensors.Role>
-        var rssi: Int
-        /// False when the device gave no name and `name` is a stand-in.
-        var isNamed = true
-        /// Issue #928: Shimano's maker data — offered as electronic shifting.
-        var isShimano = false
-        /// Issue #928: advertises the Battery Service (the right Assioma pedal does, alone).
-        var offersBattery = false
-    }
-
     /// Recorded seconds between two saves of the recording file (review R-8: 10 instead of 30,
     /// so an app kill costs at most that much).
     static let saveEvery = 10
@@ -190,6 +159,8 @@ protocol SensorBackend: AnyObject {
     @ObservationIgnored private(set) var isResting = false
     /// Issue #962: the ride's Live Activity, shown while a ride screen holds the devices.
     @ObservationIgnored private let rideActivity = RideLiveActivityController()
+    /// Issue #1058: the notification that calls the rider back once the app stops recording a ride.
+    @ObservationIgnored let callBack = RideWatchdogNotice()
 
     init(
         defaults: UserDefaults = .standard,
@@ -202,6 +173,13 @@ protocol SensorBackend: AnyObject {
         self.makeBackend = makeBackend ?? SensorHub.defaultBackend
         paired = PairedSensors.decode(defaults.string(forKey: PairedSensors.storageKey) ?? "")
         batteries = DeviceBatteryStore(defaults: defaults)
+        #if DEBUG
+        // Design shots (issue #1078): a ride the tour starts finds the simulated devices paired,
+        // for this launch only (nothing is written), so its screen shows live values.
+        if CommandLine.arguments.contains("-pairSimulatedSensors"), paired.isEmpty {
+            paired = SimulatedSensorBackend.pairedForTour
+        }
+        #endif
     }
 
     private static func defaultBackend() -> SensorBackend {
@@ -266,6 +244,9 @@ protocol SensorBackend: AnyObject {
             }
             recorder = RideRecorder(dayID: dayID, resuming: resumed)
             savedCount = resumed.count
+            // Issue #1112 (review F5): a clock change since another ride's last tick isn't a jump
+            // of this ride's stopwatch.
+            lastTickClock = nil
         }
         if isResting {
             wake()
@@ -289,6 +270,8 @@ protocol SensorBackend: AnyObject {
         recorder = nil
         clock = nil
         segments = []
+        lastTickClock = nil
+        callBack.cancel()
         guard linkHolds == 0 else { return }
         disconnect(afterTrainerReset: handedBack)
     }
@@ -415,11 +398,20 @@ protocol SensorBackend: AnyObject {
         }
         followPickedUpRide()
         pollBatteries()
+        // Issue #1058: a pick-up still waiting for the rider keeps what the ended app left pending.
+        if pickUp.map({ $0 == .riding }) ?? true {
+            callBack.refresh(clock: clock, dayID: recorder?.dayID, links: links)
+        }
         if !isResting, rideHolds > 0, pickUp == nil,
            rest.devicesRest(isRunning: clock?.isRunning == true, at: now) {
             restDevices()
         }
-        guard var recorder, var clock, clock.dayId == recorder.dayID else { return }
+        // Issue #1112 (review F5): a tick without a ride to follow forgets the last one, so a clock
+        // change before the next start isn't taken for a jump of its stopwatch.
+        guard var recorder, var clock, clock.dayId == recorder.dayID else {
+            lastTickClock = nil
+            return
+        }
         let wall = Date()
         if let corrected = correctClockJump(clock, at: wall) { clock = corrected }
         // Review R-7: the plan's end pauses the ride here too, so a locked screen ends it alike.
@@ -561,6 +553,7 @@ protocol SensorBackend: AnyObject {
             savedCount = 0
             clock = nil
             releaseTrainer()
+            callBack.cancel()
         }
     }
 
@@ -823,6 +816,10 @@ extension SensorHub {
             pickUp = nil
             Self.log.notice("Picked-up ride not ridden on; letting the devices go")
             release(dayID: dayID)
+            // Issue #1058: iOS brought the app back without the rider; they hear of it now. Issue
+            // #1112 (review F2): only when the rider never came back; a ride followed to its
+            // plan's end (or saved elsewhere) was recorded in full.
+            if case .waiting = phase { callBack.postIfInBackground() }
         }
     }
 

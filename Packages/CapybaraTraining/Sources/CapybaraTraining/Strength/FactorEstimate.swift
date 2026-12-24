@@ -66,7 +66,8 @@ nonisolated public enum FactorEstimate {
             var weighted = 0.0
             var smallest = Double.infinity
             for set in sets {
-                let noise = set.error * set.error
+                // The set's own error: the day already counts as one (issue #1091).
+                let noise = set.setError * set.setError
                 weightSum += 1 / noise
                 weighted += set.logValue / noise
                 smallest = min(smallest, noise)

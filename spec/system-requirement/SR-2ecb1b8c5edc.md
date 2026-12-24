@@ -11,6 +11,8 @@ acceptance-criteria:
     text: Given the 1RM tables of a snapshot and a block, when they are read again and again, then each decodes once, a write and an outside change show on the next read, and nil and empty read the same.
   - key: hgwq
     text: Given set plans, power profile, its history, form changes, muscle shares and ride samples, when they are read again and again, then each decodes once and follows a write.
+  - key: c5fz
+    text: Given a ride's recording, when the load, the training time, the power curve or the export reads it, then the recording is not kept decoded afterwards, and one that a screen already holds is not decoded again.
 packages:
   - { id: a31e6b73-6b69-4412-b906-9de4ce5d8430, version: n2:44bc9a6906409a84, title: Backup and stored data }
 verification-method: test

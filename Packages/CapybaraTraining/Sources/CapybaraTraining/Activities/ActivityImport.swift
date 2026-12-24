@@ -15,16 +15,20 @@ nonisolated public struct KnownActivity: Equatable, Sendable {
     public var activityID: UUID?
     /// nil when unknown; then any sport matches.
     public var sport: ActivitySport?
+    /// Issue #1116: a ride ticked off by hand without a recording (`TrainingDay.isHandLoggedRide`),
+    /// whose time is only its day: an imported ride of that day is it (`HandLoggedRide`).
+    public var isHandLoggedRide: Bool
 
     public init(
         start: Date, durationSeconds: Double?, externalID: String = "", activityID: UUID? = nil,
-        sport: ActivitySport? = nil
+        sport: ActivitySport? = nil, isHandLoggedRide: Bool = false
     ) {
         self.start = start
         self.durationSeconds = durationSeconds
         self.externalID = externalID
         self.activityID = activityID
         self.sport = sport
+        self.isHandLoggedRide = isHandLoggedRide
     }
 }
 
@@ -146,6 +150,12 @@ public enum ActivityImport {
     }
 
     nonisolated public static func isSame(_ activity: ParsedActivity, as known: KnownActivity) -> Bool {
+        // Issue #1116: a ride logged by hand is the imported ride of its day.
+        if known.isHandLoggedRide {
+            return HandLoggedRide.isSame(
+                known, start: activity.start, seconds: activity.elapsedSeconds, sport: activity.sport
+            )
+        }
         if isSameRecording(activity, as: known) { return true }
         // Overlap only between known sports: an untyped "workout" during a ride stays its own.
         return isSameSport(activity.sport, known.sport, strict: true)
@@ -180,14 +190,18 @@ public enum ActivityImport {
         _ parsed: [ParsedActivity], failures: [ActivityImportFailure] = [], withoutFileCount: Int = 0,
         known: [KnownActivity]
     ) -> ActivityImportPreview {
-        var known = known.sorted { $0.start < $1.start }
+        // Issue #1116: rides logged by hand are matched by their day, apart from the others.
+        var logged = known.filter(\.isHandLoggedRide)
+        var known = known.filter { !$0.isHandLoggedRide }.sorted { $0.start < $1.start }
         var longest = known.compactMap(\.durationSeconds).max() ?? 0
         var toImport: [ParsedActivity] = []
         var toRefresh: [ActivityRefresh] = []
         var duplicates = 0
         for activity in parsed.sorted(by: { $0.start < $1.start }) {
-            if let match = knownMatch(activity, in: known, longest: longest) {
+            if let match = knownMatch(activity, in: known, logged: logged, longest: longest) {
                 duplicates += 1
+                // Issue #1116: a ride logged by hand is one ride: a second import that day is new.
+                if match.isHandLoggedRide, let index = logged.firstIndex(of: match) { logged.remove(at: index) }
                 // Only a copy of the same recording can refresh it: a parallel one (another device,
                 // started minutes apart) has its series on another clock.
                 if let id = match.activityID, isSameRecording(activity, as: match) {
@@ -229,11 +243,18 @@ public enum ActivityImport {
     /// by time, the one starting nearest to it first; nil when it is new. Only those starting
     /// between `longest` (the longest known duration) before it and its end can overlap it, so
     /// the search stays within that window.
+    ///
+    /// Issue #1116: `logged` are the rides logged by hand, which lie anywhere on their day.
     nonisolated private static func knownMatch(
-        _ activity: ParsedActivity, in known: [KnownActivity], longest: Double
+        _ activity: ParsedActivity, in known: [KnownActivity], logged: [KnownActivity], longest: Double
     ) -> KnownActivity? {
         if !activity.externalID.isEmpty, let match = known.first(where: { $0.externalID == activity.externalID }) {
             return match
+        }
+        // Issue #1116: a ride logged by hand lies anywhere on its day, outside the window below.
+        let gap = { (known: KnownActivity) in abs((known.durationSeconds ?? 0) - activity.elapsedSeconds) }
+        if let logged = logged.filter({ isSame(activity, as: $0) }).min(by: { gap($0) < gap($1) }) {
+            return logged
         }
         let earliest = activity.start.addingTimeInterval(-(max(longest, 0) + startTolerance))
         let latest = activity.start.addingTimeInterval(max(activity.elapsedSeconds, 0) + startTolerance)
@@ -303,7 +324,7 @@ public enum ActivityImport {
             return KnownActivity(
                 start: result.startedAt,
                 durationSeconds: max(result.durationSeconds, result.finishedAt.timeIntervalSince(result.startedAt)),
-                sport: .indoorRide
+                sport: .indoorRide, isHandLoggedRide: day.isHandLoggedRide
             )
         }
         guard let start = CalendarEventWindow.resolvedStart(
@@ -315,12 +336,28 @@ public enum ActivityImport {
 
     /// Inserts `activities`, gives the activities of `refreshes` their new series (issue #593)
     /// and names and descriptions (issue #622), and saves once: all of it or, when the save
-    /// fails, nothing (the context is rolled back and the error rethrown). A refresh for an
-    /// activity no longer in the store is skipped.
+    /// fails, nothing (rolled back, the error rethrown); what was still waiting to be saved stays.
+    /// A refresh for an activity no longer in the store is skipped.
     @discardableResult
     public static func insert(
         _ activities: [ParsedActivity], refreshing refreshes: [ActivityRefresh] = [],
         into context: ModelContext, importedAt: Date = Date()
+    ) throws -> [ExternalActivity] {
+        try insert(activities, refreshing: refreshes, into: context, importedAt: importedAt) { try $0.save() }
+    }
+
+    static func insert(
+        _ activities: [ParsedActivity], refreshing refreshes: [ActivityRefresh] = [],
+        into context: ModelContext, importedAt: Date = Date(), save: (ModelContext) throws -> Void
+    ) throws -> [ExternalActivity] {
+        try context.allOrNothing(save: save) {
+            try add(activities, refreshing: refreshes, into: context, importedAt: importedAt)
+        }
+    }
+
+    private static func add(
+        _ activities: [ParsedActivity], refreshing refreshes: [ActivityRefresh],
+        into context: ModelContext, importedAt: Date
     ) throws -> [ExternalActivity] {
         if !refreshes.isEmpty {
             let byID = Dictionary(refreshes.map { ($0.activityID, $0) }) { first, _ in first }
@@ -358,12 +395,6 @@ public enum ActivityImport {
             model.replaceSeries(activity.seriesData)
             context.insert(model)
             return model
-        }
-        do {
-            try context.saveChangesOrThrow()
-        } catch {
-            context.rollback()
-            throw error
         }
         return models
     }

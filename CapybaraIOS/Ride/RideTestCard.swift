@@ -21,7 +21,12 @@ struct RideTestCard: View {
                         .font(.capyCardTitle)
                         .foregroundStyle(CapyTheme.ink)
                     Spacer(minLength: CapyTheme.space8)
-                    CapyTag(label: RideTestText.status(evaluation), tint: statusTint)
+                    if evaluation.failure != nil {
+                        // System red is a fill: as text on its wash it reaches only 3:1 in light mode.
+                        CapyTag(label: RideTestText.status(evaluation), fill: CapyTheme.destructive)
+                    } else {
+                        CapyTag(label: RideTestText.status(evaluation), tint: statusTint)
+                    }
                 }
                 efforts
                 if let ftp = evaluation.ftp {
@@ -45,8 +50,7 @@ struct RideTestCard: View {
     }
 
     private var statusTint: Color {
-        if evaluation.failure != nil { return CapyTheme.destructive }
-        return evaluation.hints.isEmpty ? CapyTheme.success : CapyTheme.cautionText
+        evaluation.hints.isEmpty ? CapyTheme.success : CapyTheme.cautionText
     }
 
     private var efforts: some View {
@@ -133,7 +137,8 @@ struct RideTestCard: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.capyLabel.weight(.semibold))
-                .foregroundStyle(tint == CapyTheme.caution ? CapyTheme.cautionText : tint)
+                // Caution and system red are fills; their titles need a text color (≥ 4.5:1).
+                .foregroundStyle(tint == CapyTheme.caution ? CapyTheme.cautionText : CapyTheme.ink)
             Text(message)
                 .font(.capyCaption)
                 .foregroundStyle(CapyTheme.ink)
@@ -157,7 +162,7 @@ struct RideTestCard: View {
                     .font(.capyCardTitle)
             }
             .buttonStyle(PrimaryTintButtonStyle(expands: true))
-            Text("Applying updates your power profile in Progress › Bike. Zones and templates follow.")
+            Text("Applying updates your power profile; zones and templates follow.")
                 .font(.capyCaption)
                 .foregroundStyle(CapyTheme.muted)
         }
